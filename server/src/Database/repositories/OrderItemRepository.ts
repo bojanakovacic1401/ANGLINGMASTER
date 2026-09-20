@@ -1,11 +1,8 @@
 import { Pool } from "mysql2/promise";
 import { CreateOrderItemInput,IOrderItemRepository} from "../../Domain/repositories/IOrderItemRepository";
 import { OrderItem } from "../../Domain/models/OrderItem";
-
 export class OrderItemRepository implements IOrderItemRepository {
     public constructor(private db: Pool) {}
-
-
     public async create(item: CreateOrderItemInput): Promise<OrderItem> {
         const [result]: any = await this.db.query(
             `
@@ -44,7 +41,6 @@ export class OrderItemRepository implements IOrderItemRepository {
             (row: any) => this.mapRowToOrderItem(row)
         );
     }
-
 
     private mapRowToOrderItem(row: any): OrderItem {
         return new OrderItem(
