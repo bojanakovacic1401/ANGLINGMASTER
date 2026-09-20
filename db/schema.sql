@@ -110,7 +110,6 @@ CREATE TABLE IF NOT EXISTS orders (
     CHECK (shipping_cost >= 0),
     CHECK (total_amount >= 0),
     CHECK (currency = 'RSD'),
-    CHECK (country_code = 'RS'),
     CHECK (
         status IN (
             'pending',
@@ -195,7 +194,6 @@ CREATE TABLE IF NOT EXISTS payments (
 
     CHECK (amount >= 0),
     CHECK (currency = 'RSD'),
-    CHECK (country_code = 'RS'),
     CHECK (
         status IN (
             'pending',

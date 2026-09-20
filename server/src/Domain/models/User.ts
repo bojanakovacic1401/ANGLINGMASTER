@@ -12,6 +12,8 @@ export class User {
         public role: UserRole = UserRole.USER,
         public isActive: boolean = true,
         public emailVerifiedAt: Date | null = null,
+        public mfaEnabled: boolean = false,
+        public mfaSecretEncrypted: string | null = null,
         public createdAt: Date | null = null
     ) {}
 }
@@ -25,4 +27,5 @@ export type PublicUser = {
     avatarUrl: string | null;
     role: UserRole;
     emailVerifiedAt: Date | null;
+    mfaEnabled: boolean;
 };

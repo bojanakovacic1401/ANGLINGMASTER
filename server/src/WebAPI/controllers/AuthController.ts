@@ -6,7 +6,7 @@ import {
     REFRESH_COOKIE_NAME,
     setAccessCookie,
     setRefreshCookie
-} from "../../utils/cookies.ts";
+} from "../../utils/cookies";
 import { HttpError } from "../../Middleware/errorMiddleware";
 
 export class AuthController {

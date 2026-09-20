@@ -7,232 +7,54 @@ import { IUserRepository } from "../Domain/repositories/IUserRepository";
 import { IAuthSessionRepository } from "../Domain/repositories/IAuthSessionRepository";
 import { HttpError } from "../Middleware/errorMiddleware";
 import { env } from "../config/env";
+import { MfaService } from "./MfaService";
+import { AccountService } from "./AccountService";
 
-export type RegisterInput = {
-    name: string;
-    lastname: string;
-    username: string;
-    email: string;
-    password: string;
-    avatarUrl?: string | null;
-};
-
-export type LoginInput = {
-    email: string;
-    password: string;
-};
-
-export type AuthResponse = {
-    user: PublicUser;
-    accessToken: string;
-    refreshToken: string;
-    refreshExpiresAt: Date;
-};
-
+export type RegisterInput = { name: string; lastname: string; username: string; email: string; password: string; avatarUrl?: string | null };
+export type LoginInput = { email: string; password: string; mfaCode?: string; recoveryCode?: string };
+export type AuthResponse = { user: PublicUser; accessToken: string; refreshToken: string; refreshExpiresAt: Date };
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const REFRESH_DAYS = 30;
 
 export class UserService {
-    public constructor(
-        private userRepository: IUserRepository,
-        private authSessionRepository: IAuthSessionRepository
-    ) {}
+    public constructor(private users: IUserRepository, private sessions: IAuthSessionRepository, private mfa: MfaService, private account: AccountService) {}
 
     public async register(input: RegisterInput): Promise<AuthResponse> {
-        const name = input.name?.trim();
-        const lastname = input.lastname?.trim();
-        const username = input.username?.trim();
-        const email = input.email?.trim().toLowerCase();
-        const password = input.password;
-
-        if (!name || !lastname || !username || !email || !password) {
-            throw new HttpError(400, "All registration fields are required.");
-        }
-
-        if (name.length > 60 || lastname.length > 60) {
-            throw new HttpError(400, "Name is too long.");
-        }
-
-        if (username.length < 3 || username.length > 40) {
-            throw new HttpError(400, "Username must contain 3 to 40 characters.");
-        }
-
-        if (!EMAIL_PATTERN.test(email) || email.length > 120) {
-            throw new HttpError(400, "Invalid email address.");
-        }
-
-        if (password.length < 12 || password.length > 128) {
-            throw new HttpError(400, "Password must contain 12 to 128 characters.");
-        }
-
-        const alreadyExists = await this.userRepository.existsByEmailOrUsername(
-            email,
-            username
-        );
-
-        if (alreadyExists) {
-            throw new HttpError(409, "Email or username is already taken.");
-        }
-
-        const passwordHash = await bcrypt.hash(password, 12);
-
-        const user = await this.userRepository.create({
-            name,
-            lastname,
-            username,
-            email,
-            avatarUrl: input.avatarUrl?.trim() || null,
-            passwordHash,
-            role: UserRole.USER
-        });
-
+        const name = input.name?.trim(); const lastname = input.lastname?.trim(); const username = input.username?.trim(); const email = input.email?.trim().toLowerCase(); const password = input.password;
+        if (!name || !lastname || !username || !email || !password) throw new HttpError(400, "All registration fields are required.");
+        if (name.length > 60 || lastname.length > 60 || username.length < 3 || username.length > 40 || !EMAIL_PATTERN.test(email) || email.length > 120 || password.length < 12 || password.length > 128) throw new HttpError(400, "Invalid registration data.");
+        if (await this.users.existsByEmailOrUsername(email, username)) throw new HttpError(409, "Email or username is already taken.");
+        const user = await this.users.create({ name, lastname, username, email, avatarUrl: input.avatarUrl?.trim() || null, passwordHash: await bcrypt.hash(password, 12), role: UserRole.USER });
+        try { await this.account.sendVerification(user.id); } catch (error) { console.error("Verification email failed", error); }
         return this.createAuthResponse(user);
     }
 
     public async login(input: LoginInput): Promise<AuthResponse> {
-        const email = input.email?.trim().toLowerCase();
-        const password = input.password;
-
-        if (!email || !password) {
-            throw new HttpError(400, "Email and password are required.");
-        }
-
-        const user = await this.userRepository.findByEmail(email);
-
-        if (!user || !user.isActive) {
-            throw new HttpError(401, "Invalid email or password.");
-        }
-
-        const passwordMatches = await bcrypt.compare(password, user.passwordHash);
-
-        if (!passwordMatches) {
-            throw new HttpError(401, "Invalid email or password.");
-        }
-
+        const user = await this.users.findByEmail(input.email?.trim().toLowerCase());
+        if (!user?.isActive || !await bcrypt.compare(input.password ?? "", user.passwordHash)) throw new HttpError(401, "Invalid email or password.");
+        await this.mfa.verifyLogin(user, input.mfaCode, input.recoveryCode);
         return this.createAuthResponse(user);
     }
 
-    public async refresh(rawRefreshToken: string): Promise<AuthResponse> {
-        if (!rawRefreshToken) {
-            throw new HttpError(401, "Refresh token is required.");
-        }
-
-        const oldHash = this.hashRefreshToken(rawRefreshToken);
-        const session = await this.authSessionRepository.findByRefreshTokenHash(oldHash);
-
-        if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
-            throw new HttpError(401, "Refresh session is invalid or expired.");
-        }
-
-        const user = await this.userRepository.findById(session.userId);
-
-        if (!user || !user.isActive) {
-            throw new HttpError(401, "User account is not available.");
-        }
-
-        const newRefreshToken = this.generateRefreshToken();
-        const newHash = this.hashRefreshToken(newRefreshToken);
-        const newExpiresAt = this.refreshExpiry();
-
-        const rotated = await this.authSessionRepository.rotate(
-            session.sessionId,
-            newHash,
-            newExpiresAt
-        );
-
-        if (!rotated) {
-            throw new HttpError(401, "Refresh session is invalid or expired.");
-        }
-
-        return {
-            user: this.toPublicUser(user),
-            accessToken: this.signAccessToken(user),
-            refreshToken: newRefreshToken,
-            refreshExpiresAt: newExpiresAt
-        };
+    public async refresh(raw: string): Promise<AuthResponse> {
+        const session = await this.sessions.findByRefreshTokenHash(this.hash(raw));
+        if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) throw new HttpError(401, "Refresh session is invalid or expired.");
+        const user = await this.users.findById(session.userId);
+        if (!user?.isActive) throw new HttpError(401, "User account is not available.");
+        const token = randomBytes(48).toString("base64url"); const expires = this.refreshExpiry();
+        if (!await this.sessions.rotate(session.sessionId, this.hash(token), expires)) throw new HttpError(401, "Refresh session is invalid or expired.");
+        return { user: this.toPublic(user), accessToken: this.sign(user), refreshToken: token, refreshExpiresAt: expires };
     }
 
-    public async logout(rawRefreshToken: string | null): Promise<void> {
-        if (!rawRefreshToken) {
-            return;
-        }
-
-        await this.authSessionRepository.revokeByRefreshTokenHash(
-            this.hashRefreshToken(rawRefreshToken)
-        );
-    }
-
-    public async getMe(userId: number): Promise<PublicUser> {
-        const user = await this.userRepository.findById(userId);
-
-        if (!user || !user.isActive) {
-            throw new HttpError(404, "User not found.");
-        }
-
-        return this.toPublicUser(user);
-    }
+    public async logout(raw: string | null): Promise<void> { if (raw) await this.sessions.revokeByRefreshTokenHash(this.hash(raw)); }
+    public async getMe(id: number): Promise<PublicUser> { const user = await this.users.findById(id); if (!user?.isActive) throw new HttpError(404, "User not found."); return this.toPublic(user); }
 
     private async createAuthResponse(user: User): Promise<AuthResponse> {
-        const refreshToken = this.generateRefreshToken();
-        const refreshExpiresAt = this.refreshExpiry();
-
-        await this.authSessionRepository.create({
-            sessionId: randomUUID(),
-            userId: user.id,
-            refreshTokenHash: this.hashRefreshToken(refreshToken),
-            expiresAt: refreshExpiresAt,
-            revokedAt: null
-        });
-
-        return {
-            user: this.toPublicUser(user),
-            accessToken: this.signAccessToken(user),
-            refreshToken,
-            refreshExpiresAt
-        };
+        const refreshToken = randomBytes(48).toString("base64url"); const refreshExpiresAt = this.refreshExpiry();
+        await this.sessions.create({ sessionId: randomUUID(), userId: user.id, refreshTokenHash: this.hash(refreshToken), expiresAt: refreshExpiresAt, revokedAt: null });
+        return { user: this.toPublic(user), accessToken: this.sign(user), refreshToken, refreshExpiresAt };
     }
-
-    private signAccessToken(user: User): string {
-        const options: SignOptions = {
-            expiresIn: "15m",
-            issuer: "anglingmaster-api",
-            audience: "anglingmaster-web"
-        };
-
-        return jwt.sign(
-            {
-                userId: user.id,
-                role: user.role
-            },
-            env.JWT_SECRET,
-            options
-        );
-    }
-
-    private generateRefreshToken(): string {
-        return randomBytes(48).toString("base64url");
-    }
-
-    private hashRefreshToken(token: string): string {
-        return createHash("sha256").update(token).digest("hex");
-    }
-
-    private refreshExpiry(): Date {
-        const value = new Date();
-        value.setDate(value.getDate() + REFRESH_DAYS);
-        return value;
-    }
-
-    private toPublicUser(user: User): PublicUser {
-        return {
-            id: user.id,
-            name: user.name,
-            lastname: user.lastname,
-            username: user.username,
-            email: user.email,
-            avatarUrl: user.avatarUrl,
-            role: user.role,
-            emailVerifiedAt: user.emailVerifiedAt
-        };
-    }
+    private sign(user: User): string { const options: SignOptions = { expiresIn: "15m", issuer: "anglingmaster-api", audience: "anglingmaster-web" }; return jwt.sign({ userId: user.id, role: user.role }, env.JWT_SECRET, options); }
+    private hash(value: string): string { return createHash("sha256").update(value).digest("hex"); }
+    private refreshExpiry(): Date { const date = new Date(); date.setDate(date.getDate() + 30); return date; }
+    private toPublic(user: User): PublicUser { return { id: user.id, name: user.name, lastname: user.lastname, username: user.username, email: user.email, avatarUrl: user.avatarUrl, role: user.role, emailVerifiedAt: user.emailVerifiedAt, mfaEnabled: user.mfaEnabled }; }
 }

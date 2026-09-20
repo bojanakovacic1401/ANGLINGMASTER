@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "src/utils/cookies"]
+  "include": ["src/**/*.ts"]
 }
