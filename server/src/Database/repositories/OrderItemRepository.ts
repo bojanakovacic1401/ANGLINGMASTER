@@ -13,6 +13,7 @@ type OrderItemRow = RowDataPacket & {
     product_name: string;
     quantity: number;
     unit_price: string;
+    fiscal_tax_label: string;
 };
 
 export class OrderItemRepository implements IOrderItemRepository {
@@ -22,8 +23,16 @@ export class OrderItemRepository implements IOrderItemRepository {
         const [result] = await this.db.query<ResultSetHeader>(
             `
             INSERT INTO order_items
-                (order_id, product_id, sku, product_name, quantity, unit_price)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (
+                    order_id,
+                    product_id,
+                    sku,
+                    product_name,
+                    quantity,
+                    unit_price,
+                    fiscal_tax_label
+                )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             `,
             [
                 item.orderId,
@@ -31,7 +40,8 @@ export class OrderItemRepository implements IOrderItemRepository {
                 item.sku,
                 item.productName,
                 item.quantity,
-                item.unitPrice
+                item.unitPrice,
+                item.fiscalTaxLabel
             ]
         );
 
@@ -42,7 +52,8 @@ export class OrderItemRepository implements IOrderItemRepository {
             item.sku,
             item.productName,
             item.quantity,
-            item.unitPrice
+            item.unitPrice,
+            item.fiscalTaxLabel
         );
     }
 
@@ -56,7 +67,8 @@ export class OrderItemRepository implements IOrderItemRepository {
                 sku,
                 product_name,
                 quantity,
-                unit_price
+                unit_price,
+                fiscal_tax_label
             FROM order_items
             WHERE order_id = ?
             ORDER BY order_item_id ASC
@@ -75,7 +87,8 @@ export class OrderItemRepository implements IOrderItemRepository {
             row.sku,
             row.product_name,
             row.quantity,
-            row.unit_price
+            row.unit_price,
+            row.fiscal_tax_label
         );
     }
 }

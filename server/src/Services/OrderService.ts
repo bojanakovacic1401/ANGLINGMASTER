@@ -5,6 +5,7 @@ import {
     RowDataPacket
 } from "mysql2/promise";
 import {
+    InventoryReservationReleaseReason,
     InventoryReservationStatus,
     OrderStatus,
     PaymentMethod,
@@ -17,6 +18,8 @@ import { IOrderRepository } from "../Domain/repositories/IOrderRepository";
 import { IOrderItemRepository } from "../Domain/repositories/IOrderItemRepository";
 import { HttpError } from "../Middleware/errorMiddleware";
 import { env } from "../config/env";
+import { enqueueFiscalSaleJob } from "./FiscalJobQueue";
+import { EmailService } from "./EmailService";
 
 export type CheckoutItemInput = {
     productId: number;
@@ -50,6 +53,7 @@ type ProductRow = RowDataPacket & {
     sku: string;
     product_name: string;
     product_price: string;
+    fiscal_tax_label: string | null;
     stock: number;
     is_active: number | boolean;
 };
@@ -57,6 +61,7 @@ type ProductRow = RowDataPacket & {
 type ReservationRow = RowDataPacket & {
     product_id: number;
     quantity: number;
+    expires_at: Date;
 };
 
 type OrderStateRow = RowDataPacket & {
@@ -77,12 +82,12 @@ const COUNTRY_PATTERN = /^[A-Z]{2}$/;
 export class OrderService {
     private static readonly FREE_SHIPPING_LIMIT_MINOR = 500_000n; // 5000.00 RSD
     private static readonly SHIPPING_PRICE_MINOR = 35_000n; // 350.00 RSD
-    private static readonly CARD_RESERVATION_MINUTES = 15;
 
     public constructor(
         private db: Pool,
         private orderRepository: IOrderRepository,
-        private orderItemRepository: IOrderItemRepository
+        private orderItemRepository: IOrderItemRepository,
+        private emailService: EmailService
     ) {}
 
     /**
@@ -90,10 +95,30 @@ export class OrderService {
      */
     public async createOrder(
         userId: number,
-        input: CheckoutInput
+        input: CheckoutInput,
+        checkoutKey: string
     ): Promise<CreatedOrder> {
         this.validateUserId(userId);
         this.validateCheckout(input);
+        this.validateCheckoutKey(checkoutKey);
+
+        const [existingRows] = await this.db.query<(RowDataPacket & { order_id: number })[]>(
+            `
+            SELECT order_id
+            FROM orders
+            WHERE checkout_key = ?
+              AND user_id = ?
+            LIMIT 1
+            `,
+            [checkoutKey, userId]
+        );
+
+        if (existingRows.length > 0) {
+            return this.getOrderForUser(
+                existingRows[0].order_id,
+                userId
+            );
+        }
 
         const normalizedItems = this.normalizeItems(input.items);
         const customerName = input.customerName.trim();
@@ -141,6 +166,7 @@ export class OrderService {
                 productName: string;
                 quantity: number;
                 unitPrice: string;
+                fiscalTaxLabel: string;
             }> = [];
 
             // Ordered locking lowers the chance of deadlocks during concurrent checkout.
@@ -152,6 +178,7 @@ export class OrderService {
                         sku,
                         product_name,
                         product_price,
+                        fiscal_tax_label,
                         stock,
                         is_active
                     FROM product
@@ -166,6 +193,15 @@ export class OrderService {
                 }
 
                 const product = rows[0];
+
+                const fiscalTaxLabel = product.fiscal_tax_label?.trim();
+
+                if (!fiscalTaxLabel) {
+                    throw new HttpError(
+                        409,
+                        `Product ${product.product_name} is missing a fiscal tax label.`
+                    );
+                }
 
                 if (product.stock < item.quantity) {
                     throw new HttpError(
@@ -182,7 +218,8 @@ export class OrderService {
                     sku: product.sku,
                     productName: product.product_name,
                     quantity: item.quantity,
-                    unitPrice: this.minorToDecimal(unitMinor)
+                    unitPrice: this.minorToDecimal(unitMinor),
+                    fiscalTaxLabel
                 });
             }
 
@@ -215,6 +252,7 @@ export class OrderService {
                 INSERT INTO orders
                 (
                     order_number,
+                    checkout_key,
                     user_id,
                     customer_name,
                     customer_email,
@@ -233,10 +271,11 @@ export class OrderService {
                     shipping_method,
                     terms_version
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, ?, ?, ?, ?)
                 `,
                 [
                     orderNumber,
+                    checkoutKey,
                     userId,
                     customerName,
                     customerEmail,
@@ -269,9 +308,10 @@ export class OrderService {
                         sku,
                         product_name,
                         quantity,
-                        unit_price
+                        unit_price,
+                        fiscal_tax_label
                     )
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     `,
                     [
                         orderId,
@@ -279,7 +319,8 @@ export class OrderService {
                         product.sku,
                         product.productName,
                         product.quantity,
-                        product.unitPrice
+                        product.unitPrice,
+                        product.fiscalTaxLabel
                     ]
                 );
 
@@ -323,7 +364,7 @@ export class OrderService {
                             product.productId,
                             product.quantity,
                             InventoryReservationStatus.ACTIVE,
-                            OrderService.CARD_RESERVATION_MINUTES
+                            env.RESERVATION_MINUTES
                         ]
                     );
                 }
@@ -336,7 +377,8 @@ export class OrderService {
                         product.sku,
                         product.productName,
                         product.quantity,
-                        product.unitPrice
+                        product.unitPrice,
+                        product.fiscalTaxLabel
                     )
                 );
             }
@@ -369,9 +411,40 @@ export class OrderService {
                 now
             );
 
+            try {
+                await this.emailService.sendOrderCreated(order);
+            } catch (emailError) {
+                console.error(
+                    "Failed to queue order-created email",
+                    order.id,
+                    emailError
+                );
+            }
+
             return { order, items: createdItems };
         } catch (error) {
             await connection.rollback();
+
+            if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
+                const [rows] = await this.db.query<(RowDataPacket & { order_id: number })[]>(
+                    `
+                    SELECT order_id
+                    FROM orders
+                    WHERE checkout_key = ?
+                      AND user_id = ?
+                    LIMIT 1
+                    `,
+                    [checkoutKey, userId]
+                );
+
+                if (rows.length > 0) {
+                    return this.getOrderForUser(
+                        rows[0].order_id,
+                        userId
+                    );
+                }
+            }
+
             throw error;
         } finally {
             connection.release();
@@ -470,8 +543,12 @@ export class OrderService {
             await connection.query<ResultSetHeader>(
                 `
                 UPDATE inventory_reservations
-                SET status = ?
-                WHERE order_id = ? AND status = ?
+                SET status = ?,
+                    consumed_at = COALESCE(consumed_at, CURRENT_TIMESTAMP),
+                    released_at = NULL,
+                    release_reason = NULL
+                WHERE order_id = ?
+                  AND status = ?
                 `,
                 [
                     InventoryReservationStatus.CONSUMED,
@@ -494,6 +571,59 @@ export class OrderService {
      * This method is idempotent and returns reserved stock exactly once.
      */
     public async releaseUnpaidCardOrder(orderId: number): Promise<void> {
+        await this.releaseCardReservation(
+            orderId,
+            InventoryReservationStatus.RELEASED,
+            InventoryReservationReleaseReason.PAYMENT_FAILED,
+            false
+        );
+    }
+
+    private async expireCardOrderReservation(
+        orderId: number
+    ): Promise<boolean> {
+        const released = await this.releaseCardReservation(
+            orderId,
+            InventoryReservationStatus.EXPIRED,
+            InventoryReservationReleaseReason.PAYMENT_TIMEOUT,
+            true
+        );
+
+        if (released) {
+            const refreshed = await this.orderRepository.findById(orderId);
+
+            if (refreshed) {
+                try {
+                    await this.emailService.sendPaymentFailed(refreshed);
+                } catch (emailError) {
+                    console.error(
+                        "Failed to queue reservation-expired email",
+                        orderId,
+                        emailError
+                    );
+                }
+            }
+        }
+
+        return released;
+    }
+
+    /**
+     * Restores stock for an unpaid card order exactly once.
+     *
+     * When requireExpired=true, every still-active reservation is rechecked
+     * against the database clock while the order and reservation rows are
+     * locked. This prevents a cleanup worker from releasing a reservation that
+     * was extended or consumed concurrently by the payment flow.
+     */
+    private async releaseCardReservation(
+        orderId: number,
+        targetReservationStatus:
+            | InventoryReservationStatus.RELEASED
+            | InventoryReservationStatus.EXPIRED,
+        releaseReason: InventoryReservationReleaseReason,
+        requireExpired: boolean
+    ): Promise<boolean> {
         this.validateOrderId(orderId);
         const connection = await this.db.getConnection();
 
@@ -521,14 +651,49 @@ export class OrderService {
             }
 
             if (order.payment_status === PaymentStatus.PAID) {
-                throw new HttpError(409, "Paid order cannot release its stock reservation.");
+                if (!requireExpired) {
+                    throw new HttpError(
+                        409,
+                        "Paid order cannot release its stock reservation."
+                    );
+                }
+
+                // Repair a rare race/inconsistent state: payment won before the
+                // cleanup transaction, so active reservations belong to a paid
+                // order and must be consumed, never returned to stock.
+                await connection.query<ResultSetHeader>(
+                    `
+                    UPDATE inventory_reservations
+                    SET status = ?,
+                        consumed_at = COALESCE(consumed_at, CURRENT_TIMESTAMP),
+                        released_at = NULL,
+                        release_reason = NULL
+                    WHERE order_id = ?
+                      AND status = ?
+                    `,
+                    [
+                        InventoryReservationStatus.CONSUMED,
+                        orderId,
+                        InventoryReservationStatus.ACTIVE
+                    ]
+                );
+
+                await connection.commit();
+                return false;
             }
 
-            const [reservations] = await connection.query<ReservationRow[]>(
+            const [reservations] = await connection.query<
+                (ReservationRow & { is_expired: number | boolean })[]
+            >(
                 `
-                SELECT product_id, quantity
+                SELECT
+                    product_id,
+                    quantity,
+                    expires_at,
+                    (expires_at <= CURRENT_TIMESTAMP) AS is_expired
                 FROM inventory_reservations
-                WHERE order_id = ? AND status = ?
+                WHERE order_id = ?
+                  AND status = ?
                 FOR UPDATE
                 `,
                 [orderId, InventoryReservationStatus.ACTIVE]
@@ -536,7 +701,17 @@ export class OrderService {
 
             if (reservations.length === 0) {
                 await connection.commit();
-                return;
+                return false;
+            }
+
+            if (
+                requireExpired &&
+                reservations.some(
+                    (reservation) => !Boolean(reservation.is_expired)
+                )
+            ) {
+                await connection.commit();
+                return false;
             }
 
             for (const reservation of reservations) {
@@ -553,11 +728,16 @@ export class OrderService {
             await connection.query<ResultSetHeader>(
                 `
                 UPDATE inventory_reservations
-                SET status = ?
-                WHERE order_id = ? AND status = ?
+                SET status = ?,
+                    released_at = COALESCE(released_at, CURRENT_TIMESTAMP),
+                    consumed_at = NULL,
+                    release_reason = ?
+                WHERE order_id = ?
+                  AND status = ?
                 `,
                 [
-                    InventoryReservationStatus.RELEASED,
+                    targetReservationStatus,
+                    releaseReason,
                     orderId,
                     InventoryReservationStatus.ACTIVE
                 ]
@@ -566,13 +746,23 @@ export class OrderService {
             await connection.query<ResultSetHeader>(
                 `
                 UPDATE orders
-                SET payment_status = ?, status = ?
+                SET payment_status = CASE
+                        WHEN payment_status IN ('refunded', 'partially_refunded')
+                            THEN payment_status
+                        ELSE ?
+                    END,
+                    status = ?
                 WHERE order_id = ?
                 `,
-                [PaymentStatus.FAILED, OrderStatus.CANCELLED, orderId]
+                [
+                    PaymentStatus.FAILED,
+                    OrderStatus.CANCELLED,
+                    orderId
+                ]
             );
 
             await connection.commit();
+            return true;
         } catch (error) {
             await connection.rollback();
             throw error;
@@ -606,35 +796,90 @@ export class OrderService {
         if (!updated) {
             throw new HttpError(404, "Order not found.");
         }
+
+        const refreshed = await this.orderRepository.findById(orderId);
+
+        if (refreshed) {
+            try {
+                await this.emailService.sendOrderStatus(refreshed);
+            } catch (emailError) {
+                console.error(
+                    "Failed to queue order-status email",
+                    orderId,
+                    emailError
+                );
+            }
+        }
     }
 
     public async markCashPaymentPaid(orderId: number): Promise<void> {
         this.validateOrderId(orderId);
 
-        const order = await this.orderRepository.findById(orderId);
-        if (!order) {
-            throw new HttpError(404, "Order not found.");
+        const connection = await this.db.getConnection();
+
+        try {
+            await connection.beginTransaction();
+
+            const [rows] = await connection.query<OrderStateRow[]>(
+                `
+                SELECT order_id, payment_method, payment_status, status
+                FROM orders
+                WHERE order_id = ?
+                FOR UPDATE
+                `,
+                [orderId]
+            );
+
+            if (rows.length === 0) {
+                throw new HttpError(404, "Order not found.");
+            }
+
+            const order = rows[0];
+
+            if (order.payment_method !== PaymentMethod.CASH) {
+                throw new HttpError(409, "Order is not a cash payment.");
+            }
+
+            if (order.status === OrderStatus.CANCELLED) {
+                throw new HttpError(
+                    409,
+                    "Cancelled order cannot be marked as paid."
+                );
+            }
+
+            if (order.payment_status !== PaymentStatus.PAID) {
+                await connection.query<ResultSetHeader>(
+                    `
+                    UPDATE orders
+                    SET payment_status = ?
+                    WHERE order_id = ?
+                    `,
+                    [PaymentStatus.PAID, orderId]
+                );
+            }
+
+            await enqueueFiscalSaleJob(connection, orderId);
+
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
         }
 
-        if (order.paymentMethod !== PaymentMethod.CASH) {
-            throw new HttpError(409, "Order is not a cash payment.");
-        }
+        const refreshed = await this.orderRepository.findById(orderId);
 
-        if (order.status === OrderStatus.CANCELLED) {
-            throw new HttpError(409, "Cancelled order cannot be marked as paid.");
-        }
-
-        if (order.paymentStatus === PaymentStatus.PAID) {
-            return;
-        }
-
-        const updated = await this.orderRepository.updatePaymentStatus(
-            orderId,
-            PaymentStatus.PAID
-        );
-
-        if (!updated) {
-            throw new HttpError(404, "Order not found.");
+        if (refreshed) {
+            try {
+                await this.emailService.sendPaymentPaid(refreshed);
+            } catch (emailError) {
+                console.error(
+                    "Failed to queue cash-payment confirmation email",
+                    orderId,
+                    emailError
+                );
+            }
         }
     }
 
@@ -674,40 +919,70 @@ export class OrderService {
                 throw new HttpError(409, "Shipped or delivered order cannot be cancelled with this operation.");
             }
 
-            if (order.payment_status === PaymentStatus.PAID) {
-                throw new HttpError(409, "Paid order must be refunded before it can be cancelled.");
+            if (
+                order.payment_status === PaymentStatus.PAID ||
+                order.payment_status === PaymentStatus.PARTIALLY_REFUNDED
+            ) {
+                throw new HttpError(
+                    409,
+                    "Order must be fully refunded before it can be cancelled."
+                );
             }
 
             if (order.payment_method === PaymentMethod.CARD) {
-                const [reservations] = await connection.query<ReservationRow[]>(
-                    `
-                    SELECT product_id, quantity
-                    FROM inventory_reservations
-                    WHERE order_id = ? AND status = ?
-                    FOR UPDATE
-                    `,
-                    [orderId, InventoryReservationStatus.ACTIVE]
-                );
+                if (order.payment_status === PaymentStatus.REFUNDED) {
+                    const [items] = await connection.query<OrderItemStockRow[]>(
+                        `
+                        SELECT product_id, quantity
+                        FROM order_items
+                        WHERE order_id = ?
+                        FOR UPDATE
+                        `,
+                        [orderId]
+                    );
 
-                for (const reservation of reservations) {
+                    for (const item of items) {
+                        await connection.query<ResultSetHeader>(
+                            `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
+                            [item.quantity, item.product_id]
+                        );
+                    }
+                } else {
+                    const [reservations] = await connection.query<ReservationRow[]>(
+                        `
+                        SELECT product_id, quantity, expires_at
+                        FROM inventory_reservations
+                        WHERE order_id = ? AND status = ?
+                        FOR UPDATE
+                        `,
+                        [orderId, InventoryReservationStatus.ACTIVE]
+                    );
+
+                    for (const reservation of reservations) {
+                        await connection.query<ResultSetHeader>(
+                            `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
+                            [reservation.quantity, reservation.product_id]
+                        );
+                    }
+
                     await connection.query<ResultSetHeader>(
-                        `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
-                        [reservation.quantity, reservation.product_id]
+                        `
+                        UPDATE inventory_reservations
+                        SET status = ?,
+                            released_at = COALESCE(released_at, CURRENT_TIMESTAMP),
+                            consumed_at = NULL,
+                            release_reason = ?
+                        WHERE order_id = ?
+                          AND status = ?
+                        `,
+                        [
+                            InventoryReservationStatus.RELEASED,
+                            InventoryReservationReleaseReason.ADMIN_CANCELLED,
+                            orderId,
+                            InventoryReservationStatus.ACTIVE
+                        ]
                     );
                 }
-
-                await connection.query<ResultSetHeader>(
-                    `
-                    UPDATE inventory_reservations
-                    SET status = ?
-                    WHERE order_id = ? AND status = ?
-                    `,
-                    [
-                        InventoryReservationStatus.RELEASED,
-                        orderId,
-                        InventoryReservationStatus.ACTIVE
-                    ]
-                );
             } else {
                 const [items] = await connection.query<OrderItemStockRow[]>(
                     `
@@ -727,17 +1002,20 @@ export class OrderService {
                 }
             }
 
+            const cancelledPaymentStatus =
+                order.payment_method === PaymentMethod.CARD &&
+                order.payment_status !== PaymentStatus.REFUNDED
+                    ? PaymentStatus.FAILED
+                    : order.payment_status;
+
             await connection.query<ResultSetHeader>(
                 `
                 UPDATE orders
                 SET status = ?,
-                    payment_status = CASE
-                        WHEN payment_method = 'card' THEN ?
-                        ELSE payment_status
-                    END
+                    payment_status = ?
                 WHERE order_id = ?
                 `,
-                [OrderStatus.CANCELLED, PaymentStatus.FAILED, orderId]
+                [OrderStatus.CANCELLED, cancelledPaymentStatus, orderId]
             );
 
             await connection.commit();
@@ -747,42 +1025,117 @@ export class OrderService {
         } finally {
             connection.release();
         }
+
+        const refreshed = await this.orderRepository.findById(orderId);
+
+        if (refreshed) {
+            try {
+                await this.emailService.sendOrderStatus(refreshed);
+            } catch (emailError) {
+                console.error(
+                    "Failed to queue cancellation email",
+                    orderId,
+                    emailError
+                );
+            }
+        }
     }
 
     /**
      * Call this from a scheduled worker/cron. It is safe to run repeatedly;
      * releaseUnpaidCardOrder is idempotent for already-released orders.
      */
-    public async releaseExpiredCardReservations(limit = 100): Promise<number> {
+    public async releaseExpiredCardReservations(
+        limit = env.RESERVATION_CLEANUP_BATCH_SIZE
+    ): Promise<number> {
         if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
             throw new HttpError(400, "Invalid cleanup limit.");
         }
 
-        const [rows] = await this.db.query<(RowDataPacket & { order_id: number })[]>(
-            `
-            SELECT DISTINCT order_id
-            FROM inventory_reservations
-            WHERE status = ?
-              AND expires_at <= CURRENT_TIMESTAMP
-            ORDER BY order_id ASC
-            LIMIT ?
-            `,
-            [InventoryReservationStatus.ACTIVE, limit]
-        );
+        const lockConnection = await this.db.getConnection();
+        const advisoryLockName = "anglingmaster:reservation-cleanup";
+        let acquired = false;
 
-        let released = 0;
+        try {
+            const [lockRows] = await lockConnection.query<
+                (RowDataPacket & { acquired: number | null })[]
+            >(
+                `SELECT GET_LOCK(?, 0) AS acquired`,
+                [advisoryLockName]
+            );
 
-        for (const row of rows) {
-            try {
-                await this.releaseUnpaidCardOrder(row.order_id);
-                released += 1;
-            } catch (error) {
-                // One bad order must not stop cleanup for every other order.
-                console.error("Failed to release expired reservation", row.order_id, error);
+            acquired = Number(lockRows[0]?.acquired ?? 0) === 1;
+
+            if (!acquired) {
+                return 0;
             }
-        }
 
-        return released;
+            const [rows] = await lockConnection.query<
+                (RowDataPacket & { order_id: number })[]
+            >(
+                `
+                SELECT DISTINCT order_id
+                FROM inventory_reservations
+                WHERE status = ?
+                  AND expires_at <= CURRENT_TIMESTAMP
+                ORDER BY order_id ASC
+                LIMIT ?
+                `,
+                [InventoryReservationStatus.ACTIVE, limit]
+            );
+
+            let released = 0;
+
+            for (const row of rows) {
+                try {
+                    const didRelease =
+                        await this.expireCardOrderReservation(
+                            row.order_id
+                        );
+
+                    if (didRelease) {
+                        released += 1;
+                    }
+                } catch (error) {
+                    // One bad order must not stop cleanup for every other order.
+                    console.error(
+                        "Failed to release expired reservation",
+                        row.order_id,
+                        error
+                    );
+                }
+            }
+
+            return released;
+        } finally {
+            if (acquired) {
+                try {
+                    await lockConnection.query(
+                        `SELECT RELEASE_LOCK(?)`,
+                        [advisoryLockName]
+                    );
+                } catch (error) {
+                    console.error(
+                        "Failed to release reservation cleanup advisory lock",
+                        error
+                    );
+                }
+            }
+
+            lockConnection.release();
+        }
+    }
+
+    private validateCheckoutKey(checkoutKey: string): void {
+        if (
+            typeof checkoutKey !== "string" ||
+            !/^[A-Za-z0-9._:-]{16,100}$/.test(checkoutKey)
+        ) {
+            throw new HttpError(
+                400,
+                "A valid Idempotency-Key header is required for checkout."
+            );
+        }
     }
 
     private validateCheckout(input: CheckoutInput): void {

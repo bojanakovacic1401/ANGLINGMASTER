@@ -1,0 +1,101 @@
+import { randomUUID } from "crypto";
+import { IEmailOutboxRepository } from "../Domain/repositories/IEmailOutboxRepository";
+import { IEmailProvider, EmailMessage } from "../Integrations/email/IEmailProvider";
+import { decryptSecret } from "../utils/security";
+
+export class EmailWorker {
+    private readonly workerId = randomUUID();
+
+    public constructor(
+        private outbox: IEmailOutboxRepository,
+        private provider: IEmailProvider
+    ) {}
+
+    public async processPending(
+        limit = 10
+    ): Promise<number> {
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+            throw new Error("Email worker limit must be between 1 and 100.");
+        }
+
+        let processed = 0;
+
+        for (let index = 0; index < limit; index += 1) {
+            const job = await this.outbox.claimNext(this.workerId);
+
+            if (!job) {
+                break;
+            }
+
+            try {
+                const message = this.parseMessage(
+                    decryptSecret(job.encryptedPayload)
+                );
+
+                const result = await this.provider.send(
+                    message,
+                    job.dedupeKey
+                );
+
+                await this.outbox.markSent(
+                    job.id,
+                    result.providerMessageId
+                );
+            } catch (error) {
+                const message = this.errorMessage(error);
+
+                if (job.attempts >= job.maxAttempts) {
+                    await this.outbox.markFailed(
+                        job.id,
+                        message
+                    );
+                } else {
+                    await this.outbox.markForRetry(
+                        job.id,
+                        message,
+                        this.nextAttemptAt(job.attempts)
+                    );
+                }
+            }
+
+            processed += 1;
+        }
+
+        return processed;
+    }
+
+    private parseMessage(value: string): EmailMessage {
+        const parsed = JSON.parse(value) as Partial<EmailMessage>;
+
+        if (
+            !parsed ||
+            typeof parsed.to !== "string" ||
+            typeof parsed.subject !== "string" ||
+            typeof parsed.text !== "string" ||
+            (parsed.html !== undefined && typeof parsed.html !== "string")
+        ) {
+            throw new Error("Invalid email outbox payload.");
+        }
+
+        return {
+            to: parsed.to,
+            subject: parsed.subject,
+            text: parsed.text,
+            ...(parsed.html ? { html: parsed.html } : {})
+        };
+    }
+
+    private nextAttemptAt(attempt: number): Date {
+        const delaysMinutes = [1, 5, 15, 60, 180, 360, 720, 1440];
+        const minutes = delaysMinutes[Math.min(attempt - 1, delaysMinutes.length - 1)];
+        return new Date(Date.now() + minutes * 60_000);
+    }
+
+    private errorMessage(error: unknown): string {
+        if (error instanceof Error) {
+            return error.message.slice(0, 500);
+        }
+
+        return "Unknown email delivery error.";
+    }
+}

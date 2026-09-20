@@ -6,6 +6,7 @@ export class OrderItem {
         public sku: string = "",
         public productName: string = "",
         public quantity: number = 1,
-        public unitPrice: string = "0.00"
+        public unitPrice: string = "0.00",
+        public fiscalTaxLabel: string = ""
     ) {}
 }

@@ -1,3 +1,5 @@
+import { RefundOperation } from "../../Domain/enums/PaymentLifecycle";
+
 export type StartPaymentInput = {
     orderId: number;
     providerOrderReference: string;
@@ -47,16 +49,31 @@ export type RefundPaymentInput = {
     amount: string;
     currency: string;
     reason: string | null;
-    idempotencyKey: string;
+    providerRequestId: string;
+    operation: RefundOperation;
 };
 
 export type RefundPaymentResult = {
     providerRefundId: string;
-    succeeded: boolean;
+    succeeded: true;
+    operation: RefundOperation;
 };
+
+export class PaymentGatewayOperationError extends Error {
+    public constructor(
+        message: string,
+        public readonly retryable: boolean
+    ) {
+        super(message);
+        this.name = "PaymentGatewayOperationError";
+    }
+}
+
+export type RefundExecutionMode = "automatic" | "manual";
 
 export interface IPaymentGateway {
     readonly name: string;
+    readonly refundExecutionMode: RefundExecutionMode;
 
     startPayment(input: StartPaymentInput): Promise<StartPaymentResult>;
 

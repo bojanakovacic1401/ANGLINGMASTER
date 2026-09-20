@@ -4,7 +4,6 @@ import {
     RowDataPacket
 } from "mysql2/promise";
 import { PaymentStatus } from "../../Domain/enums/OrderStatus";
-import { RefundStatus } from "../../Domain/enums/AccountTokenType";
 import {
     IPaymentRepository,
     PaymentRecord
@@ -259,45 +258,6 @@ export class PaymentRepository implements IPaymentRepository {
               AND provider_event_id = ?
             `,
             [processingError, provider, eventId]
-        );
-    }
-
-    public async createRefund(
-        paymentId: number,
-        amount: string,
-        reason: string | null,
-        status: RefundStatus
-    ): Promise<number> {
-        const [result] = await this.db.query<ResultSetHeader>(
-            `
-            INSERT INTO refunds
-            (
-                payment_id,
-                amount,
-                reason,
-                status
-            )
-            VALUES (?, ?, ?, ?)
-            `,
-            [paymentId, amount, reason, status]
-        );
-
-        return result.insertId;
-    }
-
-    public async updateRefund(
-        refundId: number,
-        providerRefundId: string | null,
-        status: RefundStatus
-    ): Promise<void> {
-        await this.db.query<ResultSetHeader>(
-            `
-            UPDATE refunds
-            SET provider_refund_id = ?,
-                status = ?
-            WHERE refund_id = ?
-            `,
-            [providerRefundId, status, refundId]
         );
     }
 

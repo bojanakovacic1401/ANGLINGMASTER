@@ -1,5 +1,4 @@
 import { PaymentStatus } from "../enums/OrderStatus";
-import { RefundStatus } from "../enums/AccountTokenType";
 
 export type PaymentRecord = {
     paymentId: number;
@@ -82,16 +81,4 @@ export interface IPaymentRepository {
         processingError?: string | null
     ): Promise<void>;
 
-    createRefund(
-        paymentId: number,
-        amount: string,
-        reason: string | null,
-        status: RefundStatus
-    ): Promise<number>;
-
-    updateRefund(
-        refundId: number,
-        providerRefundId: string | null,
-        status: RefundStatus
-    ): Promise<void>;
 }

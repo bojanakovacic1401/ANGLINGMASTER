@@ -3,6 +3,7 @@ import { env } from "../../config/env";
 import { safeEqual, sha256 } from "../../utils/security";
 import {
     IPaymentGateway,
+    PaymentGatewayOperationError,
     PaymentWebhookEvent,
     RefundPaymentInput,
     RefundPaymentResult,
@@ -25,6 +26,8 @@ const NUMERIC_TO_CURRENCY: Record<string, string> = {
 
 export class OtpPaymentGateway implements IPaymentGateway {
     public readonly name = "otp";
+    public readonly refundExecutionMode =
+        env.OTP_REFUND_MODE === "api" ? "automatic" as const : "manual" as const;
 
     public async startPayment(
         input: StartPaymentInput
@@ -224,12 +227,159 @@ export class OtpPaymentGateway implements IPaymentGateway {
     }
 
     public async refund(
-        _input: RefundPaymentInput
+        input: RefundPaymentInput
     ): Promise<RefundPaymentResult> {
-        throw new Error(
-            "OTP refund/void is not implemented in payment item 1. " +
-            "It belongs to item 5 after OTP enables the merchant operations and supplies test credentials/documentation."
+        if (this.refundExecutionMode !== "automatic") {
+            throw new PaymentGatewayOperationError(
+                "OTP refund/void is configured for merchant-portal execution.",
+                false
+            );
+        }
+
+        const apiBaseUrl = this.requireOtpValue(
+            env.OTP_API_BASE_URL,
+            "OTP_API_BASE_URL"
         );
+
+        const apiKey = this.requireOtpValue(
+            env.OTP_API_KEY,
+            "OTP_API_KEY"
+        );
+
+        const apiSecret = this.requireOtpValue(
+            env.OTP_API_SECRET,
+            "OTP_API_SECRET"
+        );
+
+        if (!input.providerPaymentId || input.providerPaymentId.length > 180) {
+            throw new Error("OTP provider payment id is invalid.");
+        }
+
+        if (!MONEY_PATTERN.test(input.amount)) {
+            throw new Error("OTP refund amount has invalid format.");
+        }
+
+        const currency = input.currency.toUpperCase();
+
+        if (!CURRENCY_TO_NUMERIC[currency]) {
+            throw new Error(`OTP refund currency ${currency} is not configured.`);
+        }
+
+        const body: Record<string, unknown> =
+            input.operation === "void"
+                ? {
+                    requestType: "VoidTransaction",
+                    ...(input.reason ? { comments: input.reason } : {})
+                }
+                : {
+                    requestType: "ReturnTransaction",
+                    transactionAmount: {
+                        total: this.normalizeAmount(input.amount),
+                        currency
+                    },
+                    ...(input.reason ? { comments: input.reason } : {})
+                };
+
+        const requestBody = JSON.stringify(body);
+        const timestamp = Date.now().toString();
+        const rawSignature =
+            apiKey +
+            input.providerRequestId +
+            timestamp +
+            requestBody;
+
+        const messageSignature = createHmac(
+            "sha256",
+            apiSecret
+        )
+            .update(rawSignature, "utf8")
+            .digest("base64");
+
+        const base = apiBaseUrl.replace(/\/$/, "");
+        const url = new URL(
+            `${base}/payments/${encodeURIComponent(input.providerPaymentId)}`
+        );
+
+        if (env.OTP_STORE_ID) {
+            url.searchParams.set("storeId", env.OTP_STORE_ID);
+        }
+
+        let response: Response;
+
+        try {
+            response = await fetch(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Client-Request-Id": input.providerRequestId,
+                    "Api-Key": apiKey,
+                    "Timestamp": timestamp,
+                    "Message-Signature": messageSignature
+                },
+                body: requestBody,
+                signal: AbortSignal.timeout(15_000)
+            });
+        } catch (error) {
+            throw new PaymentGatewayOperationError(
+                `OTP refund request could not be completed: ${
+                    error instanceof Error ? error.message : "network error"
+                }`,
+                true
+            );
+        }
+
+        const responseText = await response.text();
+        let payload: Record<string, unknown> = {};
+
+        if (responseText) {
+            try {
+                const parsed = JSON.parse(responseText) as unknown;
+
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                    payload = parsed as Record<string, unknown>;
+                }
+            } catch {
+                // Keep a generic error below; never expose raw provider HTML/body.
+            }
+        }
+
+        if (!response.ok) {
+            const retryable =
+                response.status === 429 || response.status >= 500;
+
+            throw new PaymentGatewayOperationError(
+                `OTP refund request was rejected with HTTP ${response.status}.`,
+                retryable
+            );
+        }
+
+        const transactionStatus = String(
+            payload.transactionStatus ?? payload.transactionResult ?? ""
+        ).toUpperCase();
+
+        if (transactionStatus && transactionStatus !== "APPROVED") {
+            throw new PaymentGatewayOperationError(
+                "OTP did not approve the refund operation.",
+                false
+            );
+        }
+
+        const providerRefundId = String(
+            payload.ipgTransactionId ?? ""
+        ).trim();
+
+        if (!providerRefundId || providerRefundId.length > 180) {
+            throw new PaymentGatewayOperationError(
+                "OTP refund response did not contain a valid transaction id.",
+                true
+            );
+        }
+
+        return {
+            providerRefundId,
+            succeeded: true,
+            operation: input.operation
+        };
     }
 
     private createRequestHash(

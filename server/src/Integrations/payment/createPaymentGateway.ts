@@ -3,6 +3,7 @@ import {
     createHmac,
     randomUUID
 } from "crypto";
+import { RefundOperation } from "../../Domain/enums/PaymentLifecycle";
 import { env } from "../../config/env";
 import { safeEqual } from "../../utils/security";
 import {
@@ -20,6 +21,7 @@ const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
 class MockPaymentGateway implements IPaymentGateway {
     public readonly name = "mock";
+    public readonly refundExecutionMode = "automatic" as const;
 
     public async startPayment(
         input: StartPaymentInput
@@ -89,11 +91,12 @@ class MockPaymentGateway implements IPaymentGateway {
     }
 
     public async refund(
-        _input: RefundPaymentInput
+        input: RefundPaymentInput
     ): Promise<RefundPaymentResult> {
         return {
             providerRefundId: `mock_refund_${randomUUID()}`,
-            succeeded: true
+            succeeded: true,
+            operation: input.operation ?? RefundOperation.RETURN
         };
     }
 

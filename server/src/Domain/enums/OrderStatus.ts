@@ -32,3 +32,10 @@ export enum InventoryReservationStatus {
     RELEASED = "released",
     EXPIRED = "expired"
 }
+
+export enum InventoryReservationReleaseReason {
+    PAYMENT_TIMEOUT = "payment_timeout",
+    PAYMENT_FAILED = "payment_failed",
+    ADMIN_CANCELLED = "admin_cancelled",
+    MANUAL = "manual"
+}

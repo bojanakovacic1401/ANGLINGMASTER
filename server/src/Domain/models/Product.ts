@@ -9,6 +9,8 @@ export class Product {
         public image: string | null = null,
         public stock: number = 0,
         public category: string = "",
+        /** Fiscal tax label assigned by the merchant/accountant for Serbian eFiscalization. */
+        public fiscalTaxLabel: string | null = null,
         public isActive: boolean = true,
         public createdAt: Date | null = null,
         public updatedAt: Date | null = null

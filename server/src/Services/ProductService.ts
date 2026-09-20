@@ -7,6 +7,7 @@ import { HttpError } from "../Middleware/errorMiddleware";
 
 const MONEY_PATTERN = /^\d{1,10}(\.\d{1,2})?$/;
 const SKU_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/;
+const FISCAL_TAX_LABEL_PATTERN = /^\S{1,10}$/u;
 
 export class ProductService {
     public constructor(private productRepository: IProductRepository) {}
@@ -15,6 +16,9 @@ export class ProductService {
         const sku = input.sku?.trim().toUpperCase();
         const name = input.name?.trim();
         const category = input.category?.trim();
+        const fiscalTaxLabel = this.normalizeFiscalTaxLabel(
+            input.fiscalTaxLabel
+        );
         const price = this.normalizeMoney(input.price);
 
         if (!sku || !SKU_PATTERN.test(sku)) {
@@ -40,7 +44,8 @@ export class ProductService {
             description: input.description?.trim() || null,
             image: input.image?.trim() || null,
             stock: input.stock,
-            category
+            category,
+            fiscalTaxLabel
         });
     }
 
@@ -103,6 +108,10 @@ export class ProductService {
             ? current.price
             : this.normalizeMoney(input.price);
 
+        const fiscalTaxLabel = this.normalizeFiscalTaxLabel(
+            input.fiscalTaxLabel ?? current.fiscalTaxLabel ?? ""
+        );
+
         if (!SKU_PATTERN.test(sku)) {
             throw new HttpError(400, "Invalid SKU.");
         }
@@ -129,7 +138,8 @@ export class ProductService {
             price,
             description,
             image,
-            category
+            category,
+            fiscalTaxLabel
         });
 
         if (!updated) {
@@ -161,6 +171,19 @@ export class ProductService {
         if (!updated) {
             throw new HttpError(404, "Product not found.");
         }
+    }
+
+    private normalizeFiscalTaxLabel(value: string): string {
+        const normalized = String(value ?? "").trim();
+
+        if (!FISCAL_TAX_LABEL_PATTERN.test(normalized)) {
+            throw new HttpError(
+                400,
+                "A valid fiscal tax label is required for every product."
+            );
+        }
+
+        return normalized;
     }
 
     private normalizeMoney(value: string): string {

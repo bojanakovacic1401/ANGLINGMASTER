@@ -9,6 +9,7 @@ export type CreateProductInput = {
     image: string | null;
     stock: number;
     category: string;
+    fiscalTaxLabel: string;
 };
 
 export type UpdateProductDetailsInput = {
@@ -18,6 +19,7 @@ export type UpdateProductDetailsInput = {
     description: string | null;
     image: string | null;
     category: string;
+    fiscalTaxLabel: string;
 };
 
 export interface IProductRepository {

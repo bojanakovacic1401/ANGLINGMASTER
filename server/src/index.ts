@@ -14,6 +14,10 @@ import { ProductRepository } from "./Database/repositories/ProductRepository";
 import { OrderRepository } from "./Database/repositories/OrderRepository";
 import { OrderItemRepository } from "./Database/repositories/OrderItemRepository";
 import { PaymentRepository } from "./Database/repositories/PaymentRepository";
+import { FiscalReceiptRepository } from "./Database/repositories/FiscalReceiptRepository";
+import { EmailOutboxRepository } from "./Database/repositories/EmailOutboxRepository";
+import { RefundRepository } from "./Database/repositories/RefundRepository";
+import { AuditRepository } from "./Database/repositories/AuditRepository";
 
 import { UserService } from "./Services/UserService";
 import { AccountService } from "./Services/AccountService";
@@ -22,19 +26,29 @@ import { EmailService } from "./Services/EmailService";
 import { ProductService } from "./Services/ProductService";
 import { OrderService } from "./Services/OrderService";
 import { PaymentService } from "./Services/PaymentService";
+import { FiscalService } from "./Services/FiscalService";
+import { EmailWorker } from "./Services/EmailWorker";
+import { RefundService } from "./Services/RefundService";
 
 import { createEmailProvider } from "./Integrations/email/createEmailProvider";
 import { createPaymentGateway } from "./Integrations/payment/createPaymentGateway";
+import { createFiscalProvider } from "./Integrations/fiscal/createFiscalProvider";
 
 import { AuthController } from "./WebAPI/controllers/AuthController";
 import { ProductController } from "./WebAPI/controllers/ProductController";
 import { OrderController } from "./WebAPI/controllers/OrderController";
 import { PaymentController } from "./WebAPI/controllers/PaymentController";
+import { FiscalController } from "./WebAPI/controllers/FiscalController";
+import { AccountSecurityController } from "./WebAPI/controllers/AccountSecurityController";
+import { RefundController } from "./WebAPI/controllers/RefundController";
 
 import { createAuthRoutes } from "./WebAPI/routes/authRoutes";
 import { createProductRoutes } from "./WebAPI/routes/productRoutes";
 import { createOrderRoutes } from "./WebAPI/routes/orderRoutes";
 import { createPaymentRoutes } from "./WebAPI/routes/paymentRoutes";
+import { createFiscalRoutes } from "./WebAPI/routes/fiscalRoutes";
+import { createAccountSecurityRoutes } from "./WebAPI/routes/accountSecurityRoutes";
+import { createRefundRoutes } from "./WebAPI/routes/refundRoutes";
 
 import { createRateLimiter } from "./Middleware/rateLimitMiddleware";
 import {
@@ -75,6 +89,18 @@ const orderItemRepository =
 const paymentRepository =
     new PaymentRepository(db);
 
+const fiscalReceiptRepository =
+    new FiscalReceiptRepository(db);
+
+const emailOutboxRepository =
+    new EmailOutboxRepository(db);
+
+const refundRepository =
+    new RefundRepository(db);
+
+const auditRepository =
+    new AuditRepository(db);
+
 // ==========================
 // INTEGRATIONS
 // ==========================
@@ -85,12 +111,21 @@ const emailProvider =
 const paymentGateway =
     createPaymentGateway();
 
+const fiscalProvider =
+    createFiscalProvider();
+
 // ==========================
 // SERVICES
 // ==========================
 
 const emailService =
-    new EmailService(emailProvider);
+    new EmailService(emailOutboxRepository);
+
+const emailWorker =
+    new EmailWorker(
+        emailOutboxRepository,
+        emailProvider
+    );
 
 const mfaService =
     new MfaService(userRepository);
@@ -119,7 +154,8 @@ const orderService =
     new OrderService(
         db,
         orderRepository,
-        orderItemRepository
+        orderItemRepository,
+        emailService
     );
 
 const paymentService =
@@ -127,7 +163,29 @@ const paymentService =
         db,
         paymentRepository,
         orderRepository,
-        paymentGateway
+        paymentGateway,
+        emailService
+    );
+
+const fiscalService =
+    new FiscalService(
+        db,
+        fiscalReceiptRepository,
+        orderRepository,
+        orderItemRepository,
+        fiscalProvider,
+        emailService
+    );
+
+const refundService =
+    new RefundService(
+        db,
+        refundRepository,
+        paymentRepository,
+        orderRepository,
+        paymentGateway,
+        emailService,
+        auditRepository
     );
 
 // ==========================
@@ -145,6 +203,15 @@ const orderController =
 
 const paymentController =
     new PaymentController(paymentService);
+
+const fiscalController =
+    new FiscalController(fiscalService);
+
+const accountSecurityController =
+    new AccountSecurityController(accountService);
+
+const refundController =
+    new RefundController(refundService);
 
 // ==========================
 // RATE LIMITERS
@@ -301,7 +368,9 @@ app.get(
 
             res.status(200).json({
                 status: "ok",
-                paymentProvider: paymentGateway.name
+                paymentProvider: paymentGateway.name,
+                fiscalProvider: fiscalProvider.name,
+                emailProvider: emailProvider.name
             });
         } catch (error) {
             next(error);
@@ -320,6 +389,11 @@ app.use(
 );
 
 app.use(
+    "/api/account",
+    createAccountSecurityRoutes(accountSecurityController)
+);
+
+app.use(
     "/api/products",
     createProductRoutes(productController)
 );
@@ -333,6 +407,17 @@ app.use(
     "/api/payments",
     paymentLimiter,
     createPaymentRoutes(paymentController)
+);
+
+app.use(
+    "/api/fiscal",
+    createFiscalRoutes(fiscalController)
+);
+
+app.use(
+    "/api/refunds",
+    paymentLimiter,
+    createRefundRoutes(refundController)
 );
 
 // ==========================
@@ -356,6 +441,14 @@ const server = app.listen(
         console.log(
             `Payment provider: ${paymentGateway.name}`
         );
+
+        console.log(
+            `Fiscal provider: ${fiscalProvider.name}`
+        );
+
+        console.log(
+            `Email provider: ${emailProvider.name}`
+        );
     }
 );
 
@@ -363,19 +456,81 @@ const server = app.listen(
 // ORDER RESERVATION CLEANUP
 // ==========================
 
+let reservationCleanupRunning = false;
+
+async function runReservationCleanup(): Promise<void> {
+    if (reservationCleanupRunning) {
+        return;
+    }
+
+    reservationCleanupRunning = true;
+
+    try {
+        const released =
+            await orderService.releaseExpiredCardReservations(
+                env.RESERVATION_CLEANUP_BATCH_SIZE
+            );
+
+        if (released > 0) {
+            console.log(
+                `Released ${released} expired stock reservation(s).`
+            );
+        }
+    } catch (error) {
+        console.error(
+            "Reservation cleanup failed",
+            error
+        );
+    } finally {
+        reservationCleanupRunning = false;
+    }
+}
+
+void runReservationCleanup();
+
 const reservationCleanupTimer =
+    setInterval(
+        () => void runReservationCleanup(),
+        env.RESERVATION_CLEANUP_INTERVAL_SECONDS * 1000
+    );
+
+reservationCleanupTimer.unref();
+
+// ==========================
+// FISCAL JOB WORKER
+// ==========================
+
+const fiscalWorkerTimer =
     setInterval(() => {
-        void orderService
-            .releaseExpiredCardReservations()
+        void fiscalService
+            .processPendingJobs(10)
             .catch((error) => {
                 console.error(
-                    "Reservation cleanup failed",
+                    "Fiscal worker failed",
                     error
                 );
             });
-    }, 60_000);
+    }, 15_000);
 
-reservationCleanupTimer.unref();
+fiscalWorkerTimer.unref();
+
+// ==========================
+// EMAIL OUTBOX WORKER
+// ==========================
+
+const emailWorkerTimer =
+    setInterval(() => {
+        void emailWorker
+            .processPending(20)
+            .catch((error) => {
+                console.error(
+                    "Email worker failed",
+                    error
+                );
+            });
+    }, 5_000);
+
+emailWorkerTimer.unref();
 
 // ==========================
 // ACCOUNT TOKEN CLEANUP
@@ -408,6 +563,14 @@ async function shutdown(
 
     clearInterval(
         reservationCleanupTimer
+    );
+
+    clearInterval(
+        fiscalWorkerTimer
+    );
+
+    clearInterval(
+        emailWorkerTimer
     );
 
     clearInterval(

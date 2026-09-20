@@ -15,6 +15,7 @@ type ProductRow = RowDataPacket & {
     product_image: string | null;
     stock: number;
     product_category: string;
+    fiscal_tax_label: string | null;
     is_active: number | boolean;
     created_at: Date;
     updated_at: Date;
@@ -27,8 +28,17 @@ export class ProductRepository implements IProductRepository {
         const [result] = await this.db.query<ResultSetHeader>(
             `
             INSERT INTO product
-                (sku, product_name, product_price, product_description, product_image, stock, product_category)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (
+                    sku,
+                    product_name,
+                    product_price,
+                    product_description,
+                    product_image,
+                    stock,
+                    product_category,
+                    fiscal_tax_label
+                )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             `,
             [
                 product.sku,
@@ -37,7 +47,8 @@ export class ProductRepository implements IProductRepository {
                 product.description,
                 product.image,
                 product.stock,
-                product.category
+                product.category,
+                product.fiscalTaxLabel
             ]
         );
 
@@ -50,6 +61,7 @@ export class ProductRepository implements IProductRepository {
             product.image,
             product.stock,
             product.category,
+            product.fiscalTaxLabel,
             true,
             new Date(),
             new Date()
@@ -71,6 +83,7 @@ export class ProductRepository implements IProductRepository {
                 product_image,
                 stock,
                 product_category,
+                fiscal_tax_label,
                 is_active,
                 created_at,
                 updated_at
@@ -97,6 +110,7 @@ export class ProductRepository implements IProductRepository {
                 product_image,
                 stock,
                 product_category,
+                fiscal_tax_label,
                 is_active,
                 created_at,
                 updated_at
@@ -123,6 +137,7 @@ export class ProductRepository implements IProductRepository {
                 product_image,
                 stock,
                 product_category,
+                fiscal_tax_label,
                 is_active,
                 created_at,
                 updated_at
@@ -149,7 +164,8 @@ export class ProductRepository implements IProductRepository {
                 product_price = ?,
                 product_description = ?,
                 product_image = ?,
-                product_category = ?
+                product_category = ?,
+                fiscal_tax_label = ?
             WHERE product_id = ?
             `,
             [
@@ -159,6 +175,7 @@ export class ProductRepository implements IProductRepository {
                 product.description,
                 product.image,
                 product.category,
+                product.fiscalTaxLabel,
                 id
             ]
         );
@@ -192,6 +209,7 @@ export class ProductRepository implements IProductRepository {
                 product_image,
                 stock,
                 product_category,
+                fiscal_tax_label,
                 is_active,
                 created_at,
                 updated_at
@@ -235,6 +253,7 @@ export class ProductRepository implements IProductRepository {
             row.product_image,
             row.stock,
             row.product_category,
+            row.fiscal_tax_label,
             Boolean(row.is_active),
             row.created_at,
             row.updated_at

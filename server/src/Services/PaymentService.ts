@@ -28,6 +28,8 @@ import { HttpError } from "../Middleware/errorMiddleware";
 import { env } from "../config/env";
 import { decimalToMinor } from "../utils/money";
 import { sha256 } from "../utils/security";
+import { enqueueFiscalSaleJob } from "./FiscalJobQueue";
+import { EmailService } from "./EmailService";
 
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{16,100}$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
@@ -83,6 +85,7 @@ type PaymentOrderRow = RowDataPacket & {
 };
 
 type ReservationCountRow = RowDataPacket & {
+    item_count: number;
     reservation_count: number;
 };
 
@@ -95,7 +98,8 @@ export class PaymentService {
         private db: Pool,
         private payments: IPaymentRepository,
         private orders: IOrderRepository,
-        private gateway: IPaymentGateway
+        private gateway: IPaymentGateway,
+        private emailService: EmailService
     ) {}
 
     public async startCheckout(
@@ -143,6 +147,8 @@ export class PaymentService {
             };
         }
 
+        await this.ensureActiveReservation(orderId);
+        await this.startPaymentReservationWindow(orderId);
         await this.ensureActiveReservation(orderId);
 
         const byKey = await this.payments.findByIdempotencyKey(
@@ -394,6 +400,13 @@ export class PaymentService {
                 );
             }
 
+            if (outcome === "paid") {
+                await enqueueFiscalSaleJob(
+                    connection,
+                    row.payment_order_id
+                );
+            }
+
             await this.finishWebhookEvent(
                 connection,
                 event.eventId,
@@ -401,6 +414,32 @@ export class PaymentService {
             );
 
             await connection.commit();
+
+            if (outcome === "paid" || outcome === "failed") {
+                const refreshedOrder = await this.orders.findById(
+                    row.payment_order_id
+                );
+
+                if (refreshedOrder) {
+                    try {
+                        if (outcome === "paid") {
+                            await this.emailService.sendPaymentPaid(
+                                refreshedOrder
+                            );
+                        } else {
+                            await this.emailService.sendPaymentFailed(
+                                refreshedOrder
+                            );
+                        }
+                    } catch (emailError) {
+                        console.error(
+                            "Failed to queue payment email",
+                            row.payment_order_id,
+                            emailError
+                        );
+                    }
+                }
+            }
 
             return {
                 accepted: true,
@@ -653,7 +692,6 @@ export class PaymentService {
                 FROM inventory_reservations
                 WHERE order_id = ?
                   AND status = ?
-                  AND expires_at > CURRENT_TIMESTAMP
                 FOR UPDATE
                 `,
                 [
@@ -662,7 +700,24 @@ export class PaymentService {
                 ]
             );
 
-        if (reservationRows.length === 0) {
+        const [itemCountRows] = await connection.query<
+            (RowDataPacket & { item_count: number })[]
+        >(
+            `
+            SELECT COUNT(*) AS item_count
+            FROM order_items
+            WHERE order_id = ?
+            `,
+            [row.payment_order_id]
+        );
+
+        const itemCount = Number(itemCountRows[0]?.item_count ?? 0);
+
+        if (
+            reservationRows.length === 0 ||
+            itemCount === 0 ||
+            reservationRows.length !== itemCount
+        ) {
             await connection.query<ResultSetHeader>(
                 `
                 UPDATE orders
@@ -692,7 +747,10 @@ export class PaymentService {
         await connection.query<ResultSetHeader>(
             `
             UPDATE inventory_reservations
-            SET status = ?
+            SET status = ?,
+                consumed_at = COALESCE(consumed_at, CURRENT_TIMESTAMP),
+                released_at = NULL,
+                release_reason = NULL
             WHERE order_id = ?
               AND status = ?
             `,
@@ -850,22 +908,71 @@ export class PaymentService {
         return order;
     }
 
-    private async ensureActiveReservation(orderId: number): Promise<void> {
-        const [rows] = await this.db.query<ReservationCountRow[]>(
+    private async startPaymentReservationWindow(
+        orderId: number
+    ): Promise<void> {
+        await this.db.query<ResultSetHeader>(
             `
-            SELECT COUNT(*) AS reservation_count
-            FROM inventory_reservations
+            UPDATE inventory_reservations
+            SET payment_started_at = CURRENT_TIMESTAMP,
+                expires_at = LEAST(
+                    DATE_ADD(created_at, INTERVAL ? MINUTE),
+                    GREATEST(
+                        expires_at,
+                        DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? MINUTE)
+                    )
+                )
             WHERE order_id = ?
               AND status = ?
               AND expires_at > CURRENT_TIMESTAMP
+              AND payment_started_at IS NULL
             `,
-            [orderId, InventoryReservationStatus.ACTIVE]
+            [
+                env.RESERVATION_MAX_MINUTES,
+                env.PAYMENT_RESERVATION_GRACE_MINUTES,
+                orderId,
+                InventoryReservationStatus.ACTIVE
+            ]
+        );
+    }
+
+    private async ensureActiveReservation(orderId: number): Promise<void> {
+        const [rows] = await this.db.query<ReservationCountRow[]>(
+            `
+            SELECT
+                (
+                    SELECT COUNT(*)
+                    FROM order_items
+                    WHERE order_id = ?
+                ) AS item_count,
+                (
+                    SELECT COUNT(*)
+                    FROM inventory_reservations
+                    WHERE order_id = ?
+                      AND status = ?
+                      AND expires_at > CURRENT_TIMESTAMP
+                ) AS reservation_count
+            `,
+            [
+                orderId,
+                orderId,
+                InventoryReservationStatus.ACTIVE
+            ]
         );
 
-        if ((rows[0]?.reservation_count ?? 0) === 0) {
+        const itemCount = Number(rows[0]?.item_count ?? 0);
+        const reservationCount = Number(
+            rows[0]?.reservation_count ?? 0
+        );
+
+        if (
+            itemCount === 0 ||
+            reservationCount === 0 ||
+            reservationCount !== itemCount
+        ) {
             throw new HttpError(
                 409,
-                "The stock reservation for this order has expired. Create a new order before paying."
+                "The complete stock reservation for this order has expired. Create a new order before paying."
             );
         }
     }

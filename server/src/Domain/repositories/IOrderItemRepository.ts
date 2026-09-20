@@ -7,6 +7,7 @@ export type CreateOrderItemInput = {
     productName: string;
     quantity: number;
     unitPrice: string;
+    fiscalTaxLabel: string;
 };
 
 export interface IOrderItemRepository {

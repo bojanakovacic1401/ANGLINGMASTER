@@ -4,10 +4,11 @@ CREATE DATABASE IF NOT EXISTS AnglingMaster
 
 USE AnglingMaster;
 
--- IMPORTANT:
--- This file is for FIRST-TIME setup only.
--- Do NOT add DROP TABLE statements here and do NOT rerun it on a live database.
--- Future database changes should be made with versioned migrations.
+-- =========================================================
+-- FIRST-TIME SETUP ONLY
+-- Do not rerun this file over a live database.
+-- Use versioned migrations for existing databases.
+-- =========================================================
 
 CREATE TABLE IF NOT EXISTS users (
     user_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -20,12 +21,14 @@ CREATE TABLE IF NOT EXISTS users (
     role VARCHAR(20) NOT NULL DEFAULT 'user',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     email_verified_at TIMESTAMP NULL,
+    mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    mfa_secret_encrypted TEXT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     CHECK (CHAR_LENGTH(TRIM(username)) BETWEEN 3 AND 40),
     CHECK (CHAR_LENGTH(TRIM(email)) > 0),
-    CHECK (role IN ('user', 'admin'))
+    CHECK (role IN ('user','admin'))
 );
 
 CREATE TABLE IF NOT EXISTS user_sessions (
@@ -49,6 +52,45 @@ CREATE INDEX idx_user_sessions_user
 CREATE INDEX idx_user_sessions_expiry
     ON user_sessions(expires_at, revoked_at);
 
+CREATE TABLE IF NOT EXISTS account_tokens (
+    token_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    token_type VARCHAR(30) NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    used_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_account_tokens_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    CHECK (token_type IN ('email_verification','password_reset'))
+);
+
+CREATE INDEX idx_account_tokens_user_type
+    ON account_tokens(user_id, token_type, used_at);
+
+CREATE INDEX idx_account_tokens_expiry
+    ON account_tokens(expires_at, used_at);
+
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+    recovery_code_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    code_hash CHAR(64) NOT NULL,
+    used_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_mfa_recovery_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT uq_mfa_recovery_code
+        UNIQUE (user_id, code_hash)
+);
+
 CREATE TABLE IF NOT EXISTS product (
     product_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     sku VARCHAR(80) NOT NULL UNIQUE,
@@ -58,6 +100,7 @@ CREATE TABLE IF NOT EXISTS product (
     product_image VARCHAR(500) NULL,
     stock INT UNSIGNED NOT NULL DEFAULT 0,
     product_category VARCHAR(80) NOT NULL,
+    fiscal_tax_label VARCHAR(10) NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -71,9 +114,27 @@ CREATE INDEX idx_product_category_active
 CREATE INDEX idx_product_active_created
     ON product(is_active, created_at);
 
+CREATE TABLE IF NOT EXISTS product_images (
+    product_image_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    product_id INT UNSIGNED NOT NULL,
+    image_url VARCHAR(1000) NOT NULL,
+    alt_text VARCHAR(200) NOT NULL DEFAULT '',
+    sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_product_images_product
+        FOREIGN KEY (product_id)
+        REFERENCES product(product_id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX idx_product_images_product_sort
+    ON product_images(product_id, sort_order);
+
 CREATE TABLE IF NOT EXISTS orders (
     order_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     order_number CHAR(36) NOT NULL UNIQUE,
+    checkout_key VARCHAR(100) NOT NULL UNIQUE,
     user_id INT UNSIGNED NULL,
 
     customer_name VARCHAR(120) NOT NULL,
@@ -95,6 +156,12 @@ CREATE TABLE IF NOT EXISTS orders (
     payment_method VARCHAR(20) NOT NULL,
     shipping_method VARCHAR(20) NOT NULL,
 
+    carrier VARCHAR(80) NULL,
+    tracking_number VARCHAR(120) NULL,
+    shipped_at TIMESTAMP NULL,
+    delivered_at TIMESTAMP NULL,
+    cancelled_at TIMESTAMP NULL,
+
     terms_version VARCHAR(40) NOT NULL,
     terms_accepted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -110,28 +177,11 @@ CREATE TABLE IF NOT EXISTS orders (
     CHECK (shipping_cost >= 0),
     CHECK (total_amount >= 0),
     CHECK (currency = 'RSD'),
-    CHECK (
-        status IN (
-            'pending',
-            'confirmed',
-            'processing',
-            'shipped',
-            'delivered',
-            'cancelled'
-        )
-    ),
-    CHECK (
-        payment_status IN (
-            'unpaid',
-            'pending',
-            'paid',
-            'failed',
-            'refunded',
-            'partially_refunded'
-        )
-    ),
-    CHECK (payment_method IN ('cash', 'card')),
-    CHECK (shipping_method IN ('store', 'delivery')),
+    CHECK (country_code = 'RS'),
+    CHECK (status IN ('pending','confirmed','processing','shipped','delivered','cancelled')),
+    CHECK (payment_status IN ('unpaid','pending','paid','failed','refunded','partially_refunded')),
+    CHECK (payment_method IN ('cash','card')),
+    CHECK (shipping_method IN ('store','delivery')),
     CHECK (
         shipping_method = 'store'
         OR (
@@ -148,15 +198,21 @@ CREATE INDEX idx_orders_user_created
 CREATE INDEX idx_orders_status_created
     ON orders(status, created_at);
 
+CREATE INDEX idx_orders_payment_created
+    ON orders(payment_status, created_at);
+
+CREATE INDEX idx_orders_customer_email
+    ON orders(customer_email);
+
 CREATE TABLE IF NOT EXISTS order_items (
     order_item_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     order_id BIGINT UNSIGNED NOT NULL,
     product_id INT UNSIGNED NOT NULL,
-
     sku VARCHAR(80) NOT NULL,
     product_name VARCHAR(120) NOT NULL,
     quantity INT UNSIGNED NOT NULL,
     unit_price DECIMAL(12,2) NOT NULL,
+    fiscal_tax_label VARCHAR(10) NULL,
 
     CONSTRAINT fk_order_items_order
         FOREIGN KEY (order_id)
@@ -179,11 +235,16 @@ CREATE TABLE IF NOT EXISTS payments (
     payment_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     order_id BIGINT UNSIGNED NOT NULL,
     provider VARCHAR(50) NOT NULL,
-    provider_payment_id VARCHAR(150) NULL,
+    provider_payment_id VARCHAR(180) NULL,
+    provider_order_reference VARCHAR(100) NULL,
     idempotency_key VARCHAR(100) NOT NULL UNIQUE,
     amount DECIMAL(12,2) NOT NULL,
     currency CHAR(3) NOT NULL DEFAULT 'RSD',
     status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    checkout_url VARCHAR(1000) NULL,
+    checkout_json JSON NULL,
+    failure_reason VARCHAR(500) NULL,
+    paid_at TIMESTAMP NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -194,22 +255,109 @@ CREATE TABLE IF NOT EXISTS payments (
 
     CHECK (amount >= 0),
     CHECK (currency = 'RSD'),
-    CHECK (
-        status IN (
-            'pending',
-            'paid',
-            'failed',
-            'refunded',
-            'partially_refunded'
-        )
-    )
+    CHECK (status IN ('pending','paid','failed','refunded','partially_refunded')),
+
+    CONSTRAINT uq_payments_provider_payment
+        UNIQUE (provider, provider_payment_id),
+
+    CONSTRAINT uq_payments_provider_order_reference
+        UNIQUE (provider, provider_order_reference)
 );
 
 CREATE INDEX idx_payments_order
     ON payments(order_id);
 
-CREATE INDEX idx_payments_provider_payment
-    ON payments(provider, provider_payment_id);
+CREATE INDEX idx_payments_provider_reference
+    ON payments(provider, provider_order_reference);
+
+CREATE TABLE IF NOT EXISTS payment_webhook_events (
+    webhook_event_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    provider VARCHAR(50) NOT NULL,
+    provider_event_id VARCHAR(180) NOT NULL,
+    payload_sha256 CHAR(64) NOT NULL,
+    processed_at TIMESTAMP NULL,
+    processing_error VARCHAR(500) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_payment_webhook_event
+        UNIQUE (provider, provider_event_id)
+);
+
+CREATE TABLE IF NOT EXISTS refunds (
+    refund_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    payment_id BIGINT UNSIGNED NOT NULL,
+    provider_refund_id VARCHAR(180) NULL,
+    idempotency_key VARCHAR(100) NOT NULL UNIQUE,
+    provider_request_id CHAR(36) NOT NULL UNIQUE,
+    operation VARCHAR(20) NOT NULL DEFAULT 'return',
+    execution_mode VARCHAR(20) NOT NULL DEFAULT 'automatic',
+    items_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    shipping_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    amount DECIMAL(12,2) NOT NULL,
+    currency CHAR(3) NOT NULL DEFAULT 'RSD',
+    reason VARCHAR(500) NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    failure_reason VARCHAR(500) NULL,
+    manual_confirmed_by INT UNSIGNED NULL,
+    manual_confirmed_at TIMESTAMP NULL,
+    completed_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_refunds_payment
+        FOREIGN KEY (payment_id)
+        REFERENCES payments(payment_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_refunds_manual_confirmer
+        FOREIGN KEY (manual_confirmed_by)
+        REFERENCES users(user_id)
+        ON DELETE SET NULL,
+
+    CHECK (operation IN ('return','void')),
+    CHECK (execution_mode IN ('automatic','manual')),
+    CHECK (items_amount >= 0),
+    CHECK (shipping_amount >= 0),
+    CHECK (amount > 0),
+    CHECK (currency = 'RSD'),
+    CHECK (status IN ('pending','succeeded','failed'))
+);
+
+CREATE INDEX idx_refunds_payment
+    ON refunds(payment_id);
+
+CREATE INDEX idx_refunds_status_created
+    ON refunds(status, created_at);
+
+CREATE TABLE IF NOT EXISTS refund_items (
+    refund_item_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    refund_id BIGINT UNSIGNED NOT NULL,
+    order_item_id BIGINT UNSIGNED NOT NULL,
+    sku VARCHAR(80) NOT NULL,
+    product_name VARCHAR(120) NOT NULL,
+    quantity INT UNSIGNED NOT NULL,
+    unit_price DECIMAL(12,2) NOT NULL,
+    fiscal_tax_label VARCHAR(10) NULL,
+
+    CONSTRAINT fk_refund_items_refund
+        FOREIGN KEY (refund_id)
+        REFERENCES refunds(refund_id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_refund_items_order_item
+        FOREIGN KEY (order_item_id)
+        REFERENCES order_items(order_item_id)
+        ON DELETE RESTRICT,
+
+    CHECK (quantity > 0),
+    CHECK (unit_price >= 0)
+);
+
+CREATE INDEX idx_refund_items_refund
+    ON refund_items(refund_id);
+
+CREATE INDEX idx_refund_items_order_item
+    ON refund_items(order_item_id);
 
 CREATE TABLE IF NOT EXISTS inventory_reservations (
     reservation_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -218,6 +366,10 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
     quantity INT UNSIGNED NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'active',
     expires_at TIMESTAMP NOT NULL,
+    payment_started_at TIMESTAMP NULL,
+    consumed_at TIMESTAMP NULL,
+    released_at TIMESTAMP NULL,
+    release_reason VARCHAR(40) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -235,8 +387,183 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
         UNIQUE (order_id, product_id),
 
     CHECK (quantity > 0),
-    CHECK (status IN ('active', 'consumed', 'released', 'expired'))
+    CHECK (status IN ('active','consumed','released','expired')),
+    CHECK (
+        release_reason IS NULL
+        OR release_reason IN (
+            'payment_timeout',
+            'payment_failed',
+            'admin_cancelled',
+            'manual'
+        )
+    )
 );
 
 CREATE INDEX idx_reservations_expiry
     ON inventory_reservations(status, expires_at);
+
+CREATE INDEX idx_reservations_order_status
+    ON inventory_reservations(order_id, status);
+
+CREATE TABLE IF NOT EXISTS fiscal_receipts (
+    fiscal_receipt_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT UNSIGNED NOT NULL,
+    refund_id BIGINT UNSIGNED NULL,
+    provider VARCHAR(50) NOT NULL,
+    receipt_type VARCHAR(20) NOT NULL DEFAULT 'sale',
+    idempotency_key VARCHAR(120) NULL UNIQUE,
+    external_id VARCHAR(180) NULL,
+    fiscal_number VARCHAR(180) NULL,
+    receipt_url VARCHAR(1000) NULL,
+    amount DECIMAL(12,2) NULL,
+    currency CHAR(3) NOT NULL DEFAULT 'RSD',
+    status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    failure_reason VARCHAR(500) NULL,
+    issued_at TIMESTAMP NULL,
+    attempt_count INT UNSIGNED NOT NULL DEFAULT 0,
+    last_attempt_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_fiscal_receipts_order
+        FOREIGN KEY (order_id)
+        REFERENCES orders(order_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_fiscal_receipts_refund
+        FOREIGN KEY (refund_id)
+        REFERENCES refunds(refund_id)
+        ON DELETE RESTRICT,
+
+    CHECK (receipt_type IN ('sale','refund')),
+    CHECK (status IN ('pending','issued','failed')),
+    CHECK (amount IS NULL OR amount >= 0),
+    CHECK (currency = 'RSD')
+);
+
+CREATE INDEX idx_fiscal_receipts_order_status
+    ON fiscal_receipts(order_id, status, created_at);
+
+CREATE INDEX idx_fiscal_receipts_refund
+    ON fiscal_receipts(refund_id);
+
+CREATE TABLE IF NOT EXISTS fiscal_jobs (
+    fiscal_job_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT UNSIGNED NOT NULL,
+    job_type VARCHAR(20) NOT NULL,
+    idempotency_key VARCHAR(120) NOT NULL UNIQUE,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    max_attempts INT UNSIGNED NOT NULL DEFAULT 8,
+    next_attempt_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    locked_at TIMESTAMP NULL,
+    locked_by CHAR(36) NULL,
+    last_error VARCHAR(500) NULL,
+    completed_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_fiscal_jobs_order
+        FOREIGN KEY (order_id)
+        REFERENCES orders(order_id)
+        ON DELETE RESTRICT,
+
+    CHECK (job_type IN ('sale')),
+    CHECK (status IN ('pending','processing','done','failed')),
+    CHECK (max_attempts > 0)
+);
+
+CREATE INDEX idx_fiscal_jobs_worker
+    ON fiscal_jobs(status, next_attempt_at, fiscal_job_id);
+
+CREATE TABLE IF NOT EXISTS fiscal_refund_jobs (
+    fiscal_refund_job_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT UNSIGNED NOT NULL,
+    refund_id BIGINT UNSIGNED NOT NULL UNIQUE,
+    idempotency_key VARCHAR(120) NOT NULL UNIQUE,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    max_attempts INT UNSIGNED NOT NULL DEFAULT 8,
+    next_attempt_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    locked_at TIMESTAMP NULL,
+    locked_by CHAR(36) NULL,
+    last_error VARCHAR(500) NULL,
+    completed_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_fiscal_refund_jobs_order
+        FOREIGN KEY (order_id)
+        REFERENCES orders(order_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_fiscal_refund_jobs_refund
+        FOREIGN KEY (refund_id)
+        REFERENCES refunds(refund_id)
+        ON DELETE RESTRICT,
+
+    CHECK (status IN ('pending','processing','done','failed')),
+    CHECK (max_attempts > 0)
+);
+
+CREATE INDEX idx_fiscal_refund_jobs_worker
+    ON fiscal_refund_jobs(status, next_attempt_at, fiscal_refund_job_id);
+
+CREATE TABLE IF NOT EXISTS email_outbox (
+    email_outbox_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    recipient VARCHAR(320) NOT NULL,
+    template VARCHAR(40) NOT NULL,
+    encrypted_payload LONGTEXT NOT NULL,
+    dedupe_key VARCHAR(160) NOT NULL UNIQUE,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    max_attempts INT UNSIGNED NOT NULL DEFAULT 8,
+    provider_message_id VARCHAR(180) NULL,
+    next_attempt_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    locked_at TIMESTAMP NULL,
+    locked_by CHAR(36) NULL,
+    last_error VARCHAR(500) NULL,
+    sent_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CHECK (
+        template IN (
+            'email_verification',
+            'password_reset',
+            'order_created',
+            'payment_paid',
+            'payment_failed',
+            'order_status',
+            'fiscal_receipt'
+        )
+    ),
+    CHECK (status IN ('pending','processing','sent','failed')),
+    CHECK (max_attempts > 0)
+);
+
+CREATE INDEX idx_email_outbox_worker
+    ON email_outbox(status, next_attempt_at, email_outbox_id);
+
+CREATE INDEX idx_email_outbox_recipient_created
+    ON email_outbox(recipient, created_at);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    audit_log_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    actor_user_id INT UNSIGNED NULL,
+    action VARCHAR(120) NOT NULL,
+    entity_type VARCHAR(80) NOT NULL,
+    entity_id VARCHAR(120) NULL,
+    request_id VARCHAR(80) NULL,
+    ip_address VARCHAR(64) NULL,
+    metadata_json JSON NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_audit_logs_user
+        FOREIGN KEY (actor_user_id)
+        REFERENCES users(user_id)
+        ON DELETE SET NULL
+);
+
+CREATE INDEX idx_audit_entity
+    ON audit_logs(entity_type, entity_id, created_at);

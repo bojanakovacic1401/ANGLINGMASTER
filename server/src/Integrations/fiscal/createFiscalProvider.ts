@@ -1,20 +1,61 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { env } from "../../config/env";
-import { IFiscalProvider } from "./IFiscalProvider";
+import {
+    FiscalIssueInput,
+    FiscalIssueResult,
+    IFiscalProvider
+} from "./IFiscalProvider";
 
 class MockFiscalProvider implements IFiscalProvider {
     public readonly name = "mock";
-    public async issue(): Promise<{ externalId: string; fiscalNumber: string; receiptUrl: null }> {
-        const id = randomUUID();
-        return { externalId: id, fiscalNumber: `DEV-${id.slice(0, 8)}`, receiptUrl: null };
+
+    public async issueSale(input: FiscalIssueInput): Promise<FiscalIssueResult> {
+        return this.issue("SALE", input);
+    }
+
+    public async issueRefund(input: FiscalIssueInput): Promise<FiscalIssueResult> {
+        return this.issue("REFUND", input);
+    }
+
+    private async issue(
+        prefix: "SALE" | "REFUND",
+        input: FiscalIssueInput
+    ): Promise<FiscalIssueResult> {
+        const stable = createHash("sha256")
+            .update(`${prefix}:${input.idempotencyKey}`)
+            .digest("hex")
+            .slice(0, 16)
+            .toUpperCase();
+
+        return {
+            externalId: `mock-${randomUUID()}`,
+            fiscalNumber: `DEV-${prefix}-${stable}`,
+            receiptUrl: null
+        };
     }
 }
 
 class ExternalFiscalProvider implements IFiscalProvider {
     public readonly name = "external";
-    public async issue(): Promise<never> { throw new Error("Real eFiscalization adapter is not configured yet."); }
+
+    public async issueSale(_input: FiscalIssueInput): Promise<never> {
+        throw new Error(
+            "Real Serbian eFiscalization adapter is not configured yet. " +
+            "Connect the merchant's approved ESIR/PFR provider before production."
+        );
+    }
+
+    public async issueRefund(_input: FiscalIssueInput): Promise<never> {
+        throw new Error(
+            "Real Serbian eFiscalization refund adapter is not configured yet."
+        );
+    }
 }
 
 export function createFiscalProvider(): IFiscalProvider {
-    return env.FISCAL_PROVIDER === "mock" ? new MockFiscalProvider() : new ExternalFiscalProvider();
+    if (env.FISCAL_PROVIDER === "mock") {
+        return new MockFiscalProvider();
+    }
+
+    return new ExternalFiscalProvider();
 }
