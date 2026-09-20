@@ -1,5 +1,6 @@
 export enum OrderStatus {
     PENDING = "pending",
+    CONFIRMED = "confirmed",
     PROCESSING = "processing",
     SHIPPED = "shipped",
     DELIVERED = "delivered",
@@ -8,8 +9,11 @@ export enum OrderStatus {
 
 export enum PaymentStatus {
     UNPAID = "unpaid",
+    PENDING = "pending",
     PAID = "paid",
-    REFUNDED = "refunded"
+    FAILED = "failed",
+    REFUNDED = "refunded",
+    PARTIALLY_REFUNDED = "partially_refunded"
 }
 
 export enum PaymentMethod {
@@ -17,7 +21,14 @@ export enum PaymentMethod {
     CARD = "card"
 }
 
-export enum ShippingMethod{
+export enum ShippingMethod {
     IN_STORE = "store",
     DELIVERY = "delivery"
+}
+
+export enum InventoryReservationStatus {
+    ACTIVE = "active",
+    CONSUMED = "consumed",
+    RELEASED = "released",
+    EXPIRED = "expired"
 }

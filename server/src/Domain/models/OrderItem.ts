@@ -3,8 +3,9 @@ export class OrderItem {
         public id: number = 0,
         public orderId: number = 0,
         public productId: number = 0,
+        public sku: string = "",
+        public productName: string = "",
         public quantity: number = 1,
-        public unitPrice: number = 0
+        public unitPrice: string = "0.00"
     ) {}
-
 }

@@ -1,18 +1,33 @@
-import { OrderStatus, PaymentStatus, PaymentMethod, ShippingMethod } from "../enums/OrderStatus";
+import {
+    OrderStatus,
+    PaymentMethod,
+    PaymentStatus,
+    ShippingMethod
+} from "../enums/OrderStatus";
 
 export class Order {
-
     public constructor(
         public id: number = 0,
-        public userId: number = 0,
-        public subtotal: number = 0,
-        public shippingCost: number = 0,
-        public totalAmount: number = 0,
+        public orderNumber: string = "",
+        public userId: number | null = null,
+        public customerName: string = "",
+        public customerEmail: string = "",
+        public customerPhone: string = "",
+        public addressLine: string | null = null,
+        public city: string | null = null,
+        public postalCode: string | null = null,
+        public countryCode: string = "RS",
+        public subtotal: string = "0.00",
+        public shippingCost: string = "0.00",
+        public totalAmount: string = "0.00",
+        public currency: string = "RSD",
         public status: OrderStatus = OrderStatus.PENDING,
         public paymentStatus: PaymentStatus = PaymentStatus.UNPAID,
         public paymentMethod: PaymentMethod = PaymentMethod.CASH,
         public shippingMethod: ShippingMethod = ShippingMethod.DELIVERY,
-        public createdAt: Date | null = null
+        public termsVersion: string = "",
+        public termsAcceptedAt: Date | null = null,
+        public createdAt: Date | null = null,
+        public updatedAt: Date | null = null
     ) {}
-
 }

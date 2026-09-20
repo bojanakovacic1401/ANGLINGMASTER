@@ -1,23 +1,37 @@
 import { Order } from "../models/Order";
+import {
+    OrderStatus,
+    PaymentMethod,
+    PaymentStatus,
+    ShippingMethod
+} from "../enums/OrderStatus";
 
-import { OrderStatus, PaymentStatus, PaymentMethod, ShippingMethod } from "../enums/OrderStatus";
-
-export type CreateOrderInput = {
-    userId: number;
-    subtotal: number;
-    shippingCost: number;
-    totalAmount: number;
-    status?: OrderStatus;
-    paymentStatus?: PaymentStatus;
+export type CreateOrderRecordInput = {
+    orderNumber: string;
+    userId: number | null;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    addressLine: string | null;
+    city: string | null;
+    postalCode: string | null;
+    countryCode: string;
+    subtotal: string;
+    shippingCost: string;
+    totalAmount: string;
+    currency: "RSD";
+    status: OrderStatus;
+    paymentStatus: PaymentStatus;
     paymentMethod: PaymentMethod;
     shippingMethod: ShippingMethod;
+    termsVersion: string;
 };
 
 export interface IOrderRepository {
-    create(order: CreateOrderInput): Promise<Order>;
+    create(order: CreateOrderRecordInput): Promise<Order>;
     findById(id: number): Promise<Order | null>;
-    findByUserId(userId: number): Promise<Order[]>;
-    findAll(): Promise<Order[]>;
-    updateStatus(id: number, status: OrderStatus ): Promise<boolean>;
-    updatePaymentStatus( id: number, status: PaymentStatus): Promise<boolean>;
+    findByUserId(userId: number, limit?: number, offset?: number): Promise<Order[]>;
+    findAll(limit?: number, offset?: number): Promise<Order[]>;
+    updateStatus(id: number, status: OrderStatus): Promise<boolean>;
+    updatePaymentStatus(id: number, status: PaymentStatus): Promise<boolean>;
 }

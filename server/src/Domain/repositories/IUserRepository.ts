@@ -1,18 +1,19 @@
-import {User} from "../models/User";
+import { User } from "../models/User";
+import { UserRole } from "../enums/UserRole";
 
 export type CreateUserInput = {
     name: string;
     lastname: string;
     username: string;
     email: string;
-    avatar_url?: string | null;
-    password_hash: string;
-    role?: string;
+    avatarUrl?: string | null;
+    passwordHash: string;
+    role?: UserRole;
 };
 
-export interface IUserRepository{
+export interface IUserRepository {
     create(user: CreateUserInput): Promise<User>;
     findById(id: number): Promise<User | null>;
     findByEmail(email: string): Promise<User | null>;
-    existByEmailOrUsername(email: string, username: string): Promise<boolean>;
+    existsByEmailOrUsername(email: string, username: string): Promise<boolean>;
 }

@@ -1,4 +1,4 @@
-import {UserRole} from "../enums/UserRole";
+import { UserRole } from "../enums/UserRole";
 
 export class User {
     public constructor(
@@ -7,18 +7,22 @@ export class User {
         public lastname: string = "",
         public username: string = "",
         public email: string = "",
-        public avatar_url: string | null =null,
-        public password_hash : string = "",
-        public role: string = "user"
+        public avatarUrl: string | null = null,
+        public passwordHash: string = "",
+        public role: UserRole = UserRole.USER,
+        public isActive: boolean = true,
+        public emailVerifiedAt: Date | null = null,
+        public createdAt: Date | null = null
     ) {}
 }
 
-export type PublicUser={
-    id: number,
-    name: string,
-    lastname: string,
-    username: string,
-    email: string,
-    avatar_url: string | null,
-    role: string
-}
+export type PublicUser = {
+    id: number;
+    name: string;
+    lastname: string;
+    username: string;
+    email: string;
+    avatarUrl: string | null;
+    role: UserRole;
+    emailVerifiedAt: Date | null;
+};

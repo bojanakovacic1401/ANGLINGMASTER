@@ -1,20 +1,32 @@
-import {Product} from "../models/Product";
+import { Product } from "../models/Product";
 
 export type CreateProductInput = {
+    sku: string;
     name: string;
-    price: number;
+    /** Decimal string, e.g. "1299.90". */
+    price: string;
     description: string | null;
     image: string | null;
     stock: number;
     category: string;
 };
 
-export interface IProductRepository{
+export type UpdateProductDetailsInput = {
+    sku: string;
+    name: string;
+    price: string;
+    description: string | null;
+    image: string | null;
+    category: string;
+};
+
+export interface IProductRepository {
     create(product: CreateProductInput): Promise<Product>;
-    findById(id: number): Promise<Product | null>;
+    findById(id: number, includeInactive?: boolean): Promise<Product | null>;
     findByCategory(category: string): Promise<Product[]>;
-    delete(id: number): Promise<boolean>;
-    findAll(): Promise<Product[]>;
+    findAll(limit?: number, offset?: number): Promise<Product[]>;
+    updateDetails(id: number, product: UpdateProductDetailsInput): Promise<boolean>;
     updateStock(id: number, stock: number): Promise<boolean>;
-    search(searchTerm: string): Promise<Product[]>;
+    search(searchTerm: string, limit?: number): Promise<Product[]>;
+    deactivate(id: number): Promise<boolean>;
 }
