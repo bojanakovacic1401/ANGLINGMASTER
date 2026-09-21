@@ -6,6 +6,7 @@ import {
 import { validateRequest } from "../../Middleware/validateRequest";
 import { FiscalController } from "../controllers/FiscalController";
 import {
+    validateFiscalAdminOrderRequest,
     validateFiscalOrderIdRequest,
     validateFiscalProcessRequest,
     validateFiscalRefundRetryRequest
@@ -27,7 +28,7 @@ export function createFiscalRoutes(
     router.post(
         "/admin/orders/:orderId/retry-sale",
         requireAdmin,
-        validateRequest(validateFiscalOrderIdRequest),
+        validateRequest(validateFiscalAdminOrderRequest),
         controller.retrySaleForAdmin
     );
 

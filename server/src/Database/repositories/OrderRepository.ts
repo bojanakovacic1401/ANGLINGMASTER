@@ -30,6 +30,12 @@ type OrderRow = RowDataPacket & {
     payment_status: PaymentStatus;
     payment_method: PaymentMethod;
     shipping_method: ShippingMethod;
+    carrier: string | null;
+    tracking_number: string | null;
+    tracking_url: string | null;
+    shipped_at: Date | null;
+    delivered_at: Date | null;
+    cancelled_at: Date | null;
     terms_version: string;
     terms_accepted_at: Date;
     created_at: Date;
@@ -106,6 +112,12 @@ export class OrderRepository implements IOrderRepository {
             order.paymentStatus,
             order.paymentMethod,
             order.shippingMethod,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
             order.termsVersion,
             new Date(),
             new Date(),
@@ -156,8 +168,25 @@ export class OrderRepository implements IOrderRepository {
         status: OrderStatus
     ): Promise<boolean> {
         const [result] = await this.db.query<ResultSetHeader>(
-            `UPDATE orders SET status = ? WHERE order_id = ?`,
-            [status, id]
+            `
+            UPDATE orders
+            SET
+                status = ?,
+                shipped_at = CASE
+                    WHEN ? = 'shipped' THEN COALESCE(shipped_at, CURRENT_TIMESTAMP)
+                    ELSE shipped_at
+                END,
+                delivered_at = CASE
+                    WHEN ? = 'delivered' THEN COALESCE(delivered_at, CURRENT_TIMESTAMP)
+                    ELSE delivered_at
+                END,
+                cancelled_at = CASE
+                    WHEN ? = 'cancelled' THEN COALESCE(cancelled_at, CURRENT_TIMESTAMP)
+                    ELSE cancelled_at
+                END
+            WHERE order_id = ?
+            `,
+            [status, status, status, status, id]
         );
 
         return result.affectedRows > 0;
@@ -196,6 +225,12 @@ export class OrderRepository implements IOrderRepository {
                 payment_status,
                 payment_method,
                 shipping_method,
+                carrier,
+                tracking_number,
+                tracking_url,
+                shipped_at,
+                delivered_at,
+                cancelled_at,
                 terms_version,
                 terms_accepted_at,
                 created_at,
@@ -224,6 +259,12 @@ export class OrderRepository implements IOrderRepository {
             row.payment_status,
             row.payment_method,
             row.shipping_method,
+            row.carrier,
+            row.tracking_number,
+            row.tracking_url,
+            row.shipped_at,
+            row.delivered_at,
+            row.cancelled_at,
             row.terms_version,
             row.terms_accepted_at,
             row.created_at,

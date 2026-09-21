@@ -19,6 +19,9 @@ import { FiscalReceiptRepository } from "./Database/repositories/FiscalReceiptRe
 import { EmailOutboxRepository } from "./Database/repositories/EmailOutboxRepository";
 import { RefundRepository } from "./Database/repositories/RefundRepository";
 import { AuditRepository } from "./Database/repositories/AuditRepository";
+import { ShipmentRepository } from "./Database/repositories/ShipmentRepository";
+import { EmailChangeRepository } from "./Database/repositories/EmailChangeRepository";
+import { AdminRepository } from "./Database/repositories/AdminRepository";
 
 import { UserService } from "./Services/UserService";
 import { AccountService } from "./Services/AccountService";
@@ -31,11 +34,15 @@ import { PaymentService } from "./Services/PaymentService";
 import { FiscalService } from "./Services/FiscalService";
 import { EmailWorker } from "./Services/EmailWorker";
 import { RefundService } from "./Services/RefundService";
+import { ShippingService } from "./Services/ShippingService";
+import { AdminService } from "./Services/AdminService";
+import { PaymentReconciliationService } from "./Services/PaymentReconciliationService";
 
 import { createEmailProvider } from "./Integrations/email/createEmailProvider";
 import { createPaymentGateway } from "./Integrations/payment/createPaymentGateway";
 import { createFiscalProvider } from "./Integrations/fiscal/createFiscalProvider";
 import { createStorageProvider } from "./Integrations/storage/createStorageProvider";
+import { createShippingProvider } from "./Integrations/shipping/createShippingProvider";
 
 import { AuthController } from "./WebAPI/controllers/AuthController";
 import { ProductController } from "./WebAPI/controllers/ProductController";
@@ -45,6 +52,10 @@ import { PaymentController } from "./WebAPI/controllers/PaymentController";
 import { FiscalController } from "./WebAPI/controllers/FiscalController";
 import { AccountSecurityController } from "./WebAPI/controllers/AccountSecurityController";
 import { RefundController } from "./WebAPI/controllers/RefundController";
+import { ShippingController } from "./WebAPI/controllers/ShippingController";
+import { AccountManagementController } from "./WebAPI/controllers/AccountManagementController";
+import { AdminController } from "./WebAPI/controllers/AdminController";
+import { ReconciliationController } from "./WebAPI/controllers/ReconciliationController";
 
 import { createAuthRoutes } from "./WebAPI/routes/authRoutes";
 import { createProductRoutes } from "./WebAPI/routes/productRoutes";
@@ -53,8 +64,18 @@ import { createPaymentRoutes } from "./WebAPI/routes/paymentRoutes";
 import { createFiscalRoutes } from "./WebAPI/routes/fiscalRoutes";
 import { createAccountSecurityRoutes } from "./WebAPI/routes/accountSecurityRoutes";
 import { createRefundRoutes } from "./WebAPI/routes/refundRoutes";
+import { createShippingRoutes } from "./WebAPI/routes/shippingRoutes";
+import { createAccountManagementRoutes } from "./WebAPI/routes/accountManagementRoutes";
+import { createAdminRoutes } from "./WebAPI/routes/adminRoutes";
+import { createReconciliationRoutes } from "./WebAPI/routes/reconciliationRoutes";
 
-import { createRateLimiter } from "./Middleware/rateLimitMiddleware";
+import {
+    accountRateLimitKey,
+    createRateLimiter,
+    userAndIpRateLimitKey
+} from "./Middleware/rateLimitMiddleware";
+import { requestContextMiddleware } from "./Middleware/requestContextMiddleware";
+import { createAdminAuditMiddleware } from "./Middleware/adminAuditMiddleware";
 import {
     errorHandler,
     notFoundHandler
@@ -108,6 +129,15 @@ const refundRepository =
 const auditRepository =
     new AuditRepository(db);
 
+const shipmentRepository =
+    new ShipmentRepository(db);
+
+const emailChangeRepository =
+    new EmailChangeRepository(db);
+
+const adminRepository =
+    new AdminRepository(db);
+
 // ==========================
 // INTEGRATIONS
 // ==========================
@@ -123,6 +153,9 @@ const fiscalProvider =
 
 const storageProvider =
     createStorageProvider();
+
+const shippingProvider =
+    createShippingProvider();
 
 // ==========================
 // SERVICES
@@ -146,7 +179,9 @@ const accountService =
         authSessionRepository,
         accountTokenRepository,
         emailService,
-        mfaService
+        mfaService,
+        emailChangeRepository,
+        auditRepository
     );
 
 const userService =
@@ -205,6 +240,32 @@ const refundService =
         auditRepository
     );
 
+const shippingService =
+    new ShippingService(
+        db,
+        orderRepository,
+        shipmentRepository,
+        shippingProvider,
+        emailService,
+        auditRepository
+    );
+
+const adminService =
+    new AdminService(
+        adminRepository,
+        userRepository,
+        mfaService,
+        emailService
+    );
+
+const reconciliationService =
+    new PaymentReconciliationService(
+        db,
+        refundService,
+        auditRepository,
+        emailService
+    );
+
 // ==========================
 // CONTROLLERS
 // ==========================
@@ -219,41 +280,121 @@ const productImageController =
     new ProductImageController(productImageService);
 
 const orderController =
-    new OrderController(orderService);
+    new OrderController(
+        orderService,
+        adminService,
+        auditRepository
+    );
 
 const paymentController =
     new PaymentController(paymentService);
 
 const fiscalController =
-    new FiscalController(fiscalService);
+    new FiscalController(
+        fiscalService,
+        adminService
+    );
 
 const accountSecurityController =
     new AccountSecurityController(accountService);
 
 const refundController =
-    new RefundController(refundService);
+    new RefundController(
+        refundService,
+        adminService
+    );
+
+const shippingController =
+    new ShippingController(shippingService);
+
+const accountManagementController =
+    new AccountManagementController(accountService);
+
+const adminController =
+    new AdminController(adminService);
+
+const reconciliationController =
+    new ReconciliationController(
+        reconciliationService,
+        adminService
+    );
 
 // ==========================
 // RATE LIMITERS
 // ==========================
 
-const authLimiter =
-    createRateLimiter(
-        15 * 60 * 1000,
-        30
-    );
+const globalLimiter = createRateLimiter(
+    env.GLOBAL_RATE_LIMIT_WINDOW_MS,
+    env.GLOBAL_RATE_LIMIT_MAX,
+    {
+        maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
+        message: "Too many requests from this network. Try again later."
+    }
+);
 
-const paymentLimiter =
-    createRateLimiter(
-        15 * 60 * 1000,
-        120
-    );
+const authIpLimiter = createRateLimiter(
+    15 * 60 * 1000,
+    env.AUTH_RATE_LIMIT_MAX,
+    {
+        maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
+        message: "Too many authentication requests. Try again later."
+    }
+);
 
-const paymentWebhookLimiter =
-    createRateLimiter(
-        60 * 1000,
-        120
-    );
+const authAccountLimiter = createRateLimiter(
+    15 * 60 * 1000,
+    env.AUTH_ACCOUNT_RATE_LIMIT_MAX,
+    {
+        maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
+        keyGenerator: accountRateLimitKey,
+        message: "Too many authentication attempts for this account. Try again later."
+    }
+);
+
+const checkoutLimiter = createRateLimiter(
+    15 * 60 * 1000,
+    env.CHECKOUT_RATE_LIMIT_MAX,
+    {
+        maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
+        keyGenerator: userAndIpRateLimitKey,
+        message: "Too many checkout attempts. Try again later."
+    }
+);
+
+const listSearchLimiter = createRateLimiter(
+    60 * 1000,
+    env.SEARCH_RATE_LIMIT_MAX,
+    {
+        maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
+        keyGenerator: userAndIpRateLimitKey,
+        message: "Too many list/search requests. Try again later."
+    }
+);
+
+const paymentLimiter = createRateLimiter(
+    15 * 60 * 1000,
+    120,
+    { maxBuckets: env.RATE_LIMIT_MAX_BUCKETS }
+);
+
+const paymentWebhookLimiter = createRateLimiter(
+    60 * 1000,
+    120,
+    { maxBuckets: env.RATE_LIMIT_MAX_BUCKETS }
+);
+
+const adminLimiter = createRateLimiter(
+    15 * 60 * 1000,
+    600,
+    { maxBuckets: env.RATE_LIMIT_MAX_BUCKETS }
+);
+
+// ==========================
+// REQUEST CONTEXT
+// ==========================
+
+app.use(requestContextMiddleware);
+app.use(globalLimiter);
 
 // ==========================
 // SECURITY HEADERS
@@ -330,6 +471,11 @@ app.use(
             );
 
             res.setHeader(
+                "Access-Control-Expose-Headers",
+                "X-Request-Id"
+            );
+
+            res.setHeader(
                 "Access-Control-Allow-Methods",
                 "GET, POST, PATCH, DELETE, OPTIONS"
             );
@@ -372,6 +518,12 @@ app.use(
     })
 );
 
+// Records successful/failed admin mutations without ever storing request bodies,
+// passwords, MFA codes, card data or other secrets in the audit log.
+app.use(
+    createAdminAuditMiddleware(auditRepository)
+);
+
 // ==========================
 // HEALTH CHECK
 // ==========================
@@ -391,7 +543,8 @@ app.get(
                 paymentProvider: paymentGateway.name,
                 fiscalProvider: fiscalProvider.name,
                 emailProvider: emailProvider.name,
-                storageProvider: storageProvider.name
+                storageProvider: storageProvider.name,
+                shippingProvider: shippingProvider.name
             });
         } catch (error) {
             next(error);
@@ -405,7 +558,8 @@ app.get(
 
 app.use(
     "/api/auth",
-    authLimiter,
+    authIpLimiter,
+    authAccountLimiter,
     createAuthRoutes(authController)
 );
 
@@ -415,16 +569,38 @@ app.use(
 );
 
 app.use(
+    "/api/account",
+    createAccountManagementRoutes(accountManagementController)
+);
+
+app.use(
+    "/api/admin",
+    adminLimiter,
+    createAdminRoutes(adminController)
+);
+
+app.use(
+    "/api/admin/reconciliation",
+    adminLimiter,
+    createReconciliationRoutes(reconciliationController)
+);
+
+app.use(
     "/api/products",
     createProductRoutes(
         productController,
-        productImageController
+        productImageController,
+        listSearchLimiter
     )
 );
 
 app.use(
     "/api/orders",
-    createOrderRoutes(orderController)
+    createOrderRoutes(
+        orderController,
+        checkoutLimiter,
+        listSearchLimiter
+    )
 );
 
 app.use(
@@ -442,6 +618,11 @@ app.use(
     "/api/refunds",
     paymentLimiter,
     createRefundRoutes(refundController)
+);
+
+app.use(
+    "/api/shipping",
+    createShippingRoutes(shippingController)
 );
 
 // ==========================
@@ -477,8 +658,20 @@ const server = app.listen(
         console.log(
             `Storage provider: ${storageProvider.name}`
         );
+
+
+        console.log(
+            `Shipping provider: ${shippingProvider.name}`
+        );
     }
 );
+
+// Slow-client / request-hanging protection. Keep these below typical proxy
+// timeouts so the application does not hold sockets indefinitely.
+server.requestTimeout = 30_000;
+server.headersTimeout = 35_000;
+server.keepAliveTimeout = 5_000;
+server.maxRequestsPerSocket = 1000;
 
 // ==========================
 // ORDER RESERVATION CLEANUP
@@ -495,7 +688,7 @@ async function runReservationCleanup(): Promise<void> {
 
     try {
         const released =
-            await orderService.releaseExpiredCardReservations(
+            await orderService.releaseExpiredReservations(
                 env.RESERVATION_CLEANUP_BATCH_SIZE
             );
 
@@ -561,19 +754,39 @@ const emailWorkerTimer =
 emailWorkerTimer.unref();
 
 // ==========================
+// PAYMENT RECONCILIATION ALERTS
+// ==========================
+
+const reconciliationAlertTimer =
+    setInterval(() => {
+        void reconciliationService
+            .alertOpenJobs()
+            .catch((error) => {
+                console.error(
+                    "Payment reconciliation alert worker failed",
+                    error
+                );
+            });
+    }, env.RECONCILIATION_ALERT_INTERVAL_SECONDS * 1000);
+
+reconciliationAlertTimer.unref();
+
+// ==========================
 // ACCOUNT TOKEN CLEANUP
 // ==========================
 
 const accountTokenCleanupTimer =
     setInterval(() => {
-        void accountTokenRepository
-            .cleanupExpired()
-            .catch((error) => {
-                console.error(
-                    "Account token cleanup failed",
-                    error
-                );
-            });
+        void Promise.all([
+            accountTokenRepository.cleanupExpired(),
+            emailChangeRepository.cleanupExpired(),
+            authSessionRepository.cleanupExpired()
+        ]).catch((error) => {
+            console.error(
+                "Account/session cleanup failed",
+                error
+            );
+        });
     }, 60 * 60 * 1000);
 
 accountTokenCleanupTimer.unref();
@@ -599,6 +812,10 @@ async function shutdown(
 
     clearInterval(
         emailWorkerTimer
+    );
+
+    clearInterval(
+        reconciliationAlertTimer
     );
 
     clearInterval(

@@ -15,6 +15,7 @@ import {
     setRefreshCookie
 } from "../../utils/cookies";
 import { HttpError } from "../../Middleware/errorMiddleware";
+import { SessionClientContext } from "../../Domain/repositories/IAuthSessionRepository";
 
 export class AuthController {
     public constructor(
@@ -31,8 +32,6 @@ export class AuthController {
                 req.body
             );
 
-            // Registration deliberately does not authenticate the user.
-            // They must prove ownership of their email first.
             clearAuthCookies(res);
 
             res.status(201).json({
@@ -51,7 +50,8 @@ export class AuthController {
     ): Promise<void> => {
         try {
             const auth = await this.userService.login(
-                req.body
+                req.body,
+                this.clientContext(req)
             );
 
             this.writeAuthCookies(res, auth);
@@ -83,7 +83,8 @@ export class AuthController {
             }
 
             const auth = await this.userService.refresh(
-                refreshToken
+                refreshToken,
+                this.clientContext(req)
             );
 
             this.writeAuthCookies(res, auth);
@@ -159,5 +160,21 @@ export class AuthController {
             auth.refreshToken,
             auth.refreshExpiresAt
         );
+    }
+
+    private clientContext(
+        req: Request
+    ): SessionClientContext {
+        const rawUserAgent = req.headers["user-agent"];
+        const userAgent = typeof rawUserAgent === "string"
+            ? rawUserAgent.trim()
+            : null;
+
+        return {
+            ipAddress: req.ip?.slice(0, 64) ?? null,
+            userAgent: userAgent
+                ? userAgent.slice(0, 500)
+                : null
+        };
     }
 }

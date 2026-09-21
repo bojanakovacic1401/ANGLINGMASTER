@@ -27,13 +27,14 @@ export function notFoundHandler(
 
 export function errorHandler(
     error: Error | HttpError | RequestValidationError,
-    _req: Request,
+    req: Request,
     res: Response,
     _next: NextFunction
 ): void {
     if (error instanceof RequestValidationError) {
         res.status(400).json({
             message: "Request validation failed.",
+            requestId: req.requestId ?? null,
             errors: error.issues
         });
         return;
@@ -58,11 +59,17 @@ export function errorHandler(
         message = "The submitted data is invalid.";
     }
 
-    console.error(error);
+    console.error(
+        `[requestId=${req.requestId ?? "unknown"}]`,
+        error
+    );
 
     if (statusCode >= 500 && env.NODE_ENV === "production") {
         message = "Internal server error.";
     }
 
-    res.status(statusCode).json({ message });
+    res.status(statusCode).json({
+        message,
+        requestId: req.requestId ?? null
+    });
 }

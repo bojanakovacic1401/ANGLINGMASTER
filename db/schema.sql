@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash VARCHAR(255) NOT NULL,
     role VARCHAR(20) NOT NULL DEFAULT 'user',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    deactivated_at TIMESTAMP NULL,
     email_verified_at TIMESTAMP NULL,
     mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     mfa_secret_encrypted TEXT NULL,
@@ -35,8 +36,11 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     session_id CHAR(36) PRIMARY KEY,
     user_id INT UNSIGNED NOT NULL,
     refresh_token_hash CHAR(64) NOT NULL UNIQUE,
+    ip_address VARCHAR(64) NULL,
+    user_agent VARCHAR(500) NULL,
     expires_at TIMESTAMP NOT NULL,
     revoked_at TIMESTAMP NULL,
+    revoked_reason VARCHAR(40) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_used_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -51,6 +55,24 @@ CREATE INDEX idx_user_sessions_user
 
 CREATE INDEX idx_user_sessions_expiry
     ON user_sessions(expires_at, revoked_at);
+
+CREATE INDEX idx_user_sessions_user_active
+    ON user_sessions(user_id, revoked_at, expires_at);
+
+CREATE TABLE IF NOT EXISTS user_session_refresh_history (
+    refresh_history_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    session_id CHAR(36) NOT NULL,
+    refresh_token_hash CHAR(64) NOT NULL UNIQUE,
+    used_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_refresh_history_session
+        FOREIGN KEY (session_id)
+        REFERENCES user_sessions(session_id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX idx_refresh_history_session_used
+    ON user_session_refresh_history(session_id, used_at);
 
 CREATE TABLE IF NOT EXISTS account_tokens (
     token_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -74,6 +96,29 @@ CREATE INDEX idx_account_tokens_user_type
 
 CREATE INDEX idx_account_tokens_expiry
     ON account_tokens(expires_at, used_at);
+
+CREATE TABLE IF NOT EXISTS email_change_requests (
+    email_change_request_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    new_email VARCHAR(120) NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    used_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_email_change_requests_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    CHECK (CHAR_LENGTH(TRIM(new_email)) > 0)
+);
+
+CREATE INDEX idx_email_change_requests_user_active
+    ON email_change_requests(user_id, used_at, expires_at);
+
+CREATE INDEX idx_email_change_requests_expiry
+    ON email_change_requests(expires_at, used_at);
 
 CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
     recovery_code_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -165,9 +210,14 @@ CREATE TABLE IF NOT EXISTS orders (
 
     carrier VARCHAR(80) NULL,
     tracking_number VARCHAR(120) NULL,
+    tracking_url VARCHAR(1000) NULL,
     shipped_at TIMESTAMP NULL,
     delivered_at TIMESTAMP NULL,
     cancelled_at TIMESTAMP NULL,
+
+    cod_confirmation_expires_at TIMESTAMP NULL,
+    cod_confirmed_at TIMESTAMP NULL,
+    cod_confirmed_by INT UNSIGNED NULL,
 
     terms_version VARCHAR(40) NOT NULL,
     terms_accepted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -177,6 +227,11 @@ CREATE TABLE IF NOT EXISTS orders (
 
     CONSTRAINT fk_orders_user
         FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE SET NULL,
+
+    CONSTRAINT fk_orders_cod_confirmer
+        FOREIGN KEY (cod_confirmed_by)
         REFERENCES users(user_id)
         ON DELETE SET NULL,
 
@@ -210,6 +265,92 @@ CREATE INDEX idx_orders_payment_created
 
 CREATE INDEX idx_orders_customer_email
     ON orders(customer_email);
+
+CREATE INDEX idx_orders_abuse_user_state
+    ON orders(user_id, payment_method, payment_status, status, created_at);
+
+CREATE TABLE IF NOT EXISTS shipments (
+    shipment_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT UNSIGNED NOT NULL,
+    provider VARCHAR(50) NOT NULL,
+    provider_shipment_id VARCHAR(180) NULL,
+    idempotency_key VARCHAR(100) NOT NULL UNIQUE,
+    carrier VARCHAR(80) NOT NULL,
+    tracking_number VARCHAR(120) NOT NULL,
+    tracking_url VARCHAR(1000) NULL,
+    cash_on_delivery_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    currency CHAR(3) NOT NULL DEFAULT 'RSD',
+    status VARCHAR(30) NOT NULL DEFAULT 'label_created',
+    is_current BOOLEAN NOT NULL DEFAULT TRUE,
+    last_event_at TIMESTAMP NULL,
+    shipped_at TIMESTAMP NULL,
+    delivered_at TIMESTAMP NULL,
+    cancelled_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_shipments_order
+        FOREIGN KEY (order_id)
+        REFERENCES orders(order_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT uq_shipments_provider_id
+        UNIQUE (provider, provider_shipment_id),
+
+    CHECK (cash_on_delivery_amount >= 0),
+    CHECK (currency = 'RSD'),
+    CHECK (
+        status IN (
+            'label_created',
+            'in_transit',
+            'out_for_delivery',
+            'delivered',
+            'exception',
+            'returned',
+            'cancelled'
+        )
+    )
+);
+
+CREATE INDEX idx_shipments_order_current
+    ON shipments(order_id, is_current, shipment_id);
+
+CREATE INDEX idx_shipments_status_event
+    ON shipments(status, last_event_at, shipment_id);
+
+CREATE INDEX idx_shipments_tracking
+    ON shipments(carrier, tracking_number);
+
+CREATE TABLE IF NOT EXISTS shipment_events (
+    shipment_event_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    shipment_id BIGINT UNSIGNED NOT NULL,
+    idempotency_key VARCHAR(100) NOT NULL UNIQUE,
+    status VARCHAR(30) NOT NULL,
+    description VARCHAR(500) NULL,
+    location VARCHAR(160) NULL,
+    occurred_at TIMESTAMP NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_shipment_events_shipment
+        FOREIGN KEY (shipment_id)
+        REFERENCES shipments(shipment_id)
+        ON DELETE CASCADE,
+
+    CHECK (
+        status IN (
+            'label_created',
+            'in_transit',
+            'out_for_delivery',
+            'delivered',
+            'exception',
+            'returned',
+            'cancelled'
+        )
+    )
+);
+
+CREATE INDEX idx_shipment_events_shipment_time
+    ON shipment_events(shipment_id, occurred_at, shipment_event_id);
 
 CREATE TABLE IF NOT EXISTS order_items (
     order_item_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -298,6 +439,7 @@ CREATE TABLE IF NOT EXISTS refunds (
     provider_request_id CHAR(36) NOT NULL UNIQUE,
     operation VARCHAR(20) NOT NULL DEFAULT 'return',
     execution_mode VARCHAR(20) NOT NULL DEFAULT 'automatic',
+    fiscalization_required BOOLEAN NOT NULL DEFAULT TRUE,
     items_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
     shipping_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
     amount DECIMAL(12,2) NOT NULL,
@@ -366,11 +508,57 @@ CREATE INDEX idx_refund_items_refund
 CREATE INDEX idx_refund_items_order_item
     ON refund_items(order_item_id);
 
+CREATE TABLE IF NOT EXISTS payment_reconciliation_jobs (
+    reconciliation_job_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    payment_id BIGINT UNSIGNED NOT NULL UNIQUE,
+    order_id BIGINT UNSIGNED NOT NULL,
+    refund_id BIGINT UNSIGNED NULL UNIQUE,
+    reason VARCHAR(80) NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    last_error VARCHAR(500) NULL,
+    last_alerted_at TIMESTAMP NULL,
+    resolved_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_reconciliation_payment
+        FOREIGN KEY (payment_id)
+        REFERENCES payments(payment_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_reconciliation_order
+        FOREIGN KEY (order_id)
+        REFERENCES orders(order_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_reconciliation_refund
+        FOREIGN KEY (refund_id)
+        REFERENCES refunds(refund_id)
+        ON DELETE RESTRICT,
+
+    CHECK (
+        reason IN (
+            'late_payment_cancelled',
+            'late_payment_stock_released',
+            'duplicate_successful_payment'
+        )
+    ),
+    CHECK (status IN ('pending','awaiting_refund','resolved','failed'))
+);
+
+CREATE INDEX idx_reconciliation_open
+    ON payment_reconciliation_jobs(status, created_at, reconciliation_job_id);
+
+CREATE INDEX idx_reconciliation_order
+    ON payment_reconciliation_jobs(order_id, status);
+
 CREATE TABLE IF NOT EXISTS inventory_reservations (
     reservation_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     order_id BIGINT UNSIGNED NOT NULL,
     product_id INT UNSIGNED NOT NULL,
     quantity INT UNSIGNED NOT NULL,
+    reservation_type VARCHAR(20) NOT NULL DEFAULT 'card_payment',
     status VARCHAR(20) NOT NULL DEFAULT 'active',
     expires_at TIMESTAMP NOT NULL,
     payment_started_at TIMESTAMP NULL,
@@ -394,6 +582,7 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
         UNIQUE (order_id, product_id),
 
     CHECK (quantity > 0),
+    CHECK (reservation_type IN ('card_payment','cod_confirmation')),
     CHECK (status IN ('active','consumed','released','expired')),
     CHECK (
         release_reason IS NULL
@@ -401,6 +590,7 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
             'payment_timeout',
             'payment_failed',
             'admin_cancelled',
+            'cod_confirmation_timeout',
             'manual'
         )
     )
@@ -411,6 +601,9 @@ CREATE INDEX idx_reservations_expiry
 
 CREATE INDEX idx_reservations_order_status
     ON inventory_reservations(order_id, status);
+
+CREATE INDEX idx_reservations_type_expiry
+    ON inventory_reservations(reservation_type, status, expires_at, order_id);
 
 CREATE TABLE IF NOT EXISTS fiscal_receipts (
     fiscal_receipt_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -574,3 +767,28 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX idx_audit_entity
     ON audit_logs(entity_type, entity_id, created_at);
+
+-- =========================================================
+-- STEP 11 ADMIN / BACK-OFFICE PERFORMANCE INDEXES
+-- =========================================================
+
+CREATE INDEX idx_users_admin_listing
+    ON users(role, is_active, created_at);
+
+CREATE INDEX idx_users_verification_created
+    ON users(email_verified_at, created_at);
+
+CREATE INDEX idx_product_admin_stock
+    ON product(is_active, stock, created_at);
+
+CREATE INDEX idx_orders_admin_state
+    ON orders(status, payment_status, created_at);
+
+CREATE INDEX idx_payments_status_created
+    ON payments(status, created_at);
+
+CREATE INDEX idx_audit_actor_created
+    ON audit_logs(actor_user_id, created_at);
+
+CREATE INDEX idx_audit_action_created
+    ON audit_logs(action, created_at);

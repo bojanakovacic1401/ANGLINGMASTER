@@ -682,6 +682,14 @@ export class PaymentService {
                 [PaymentStatus.PAID, row.payment_order_id]
             );
 
+            await this.enqueueReconciliationJob(
+                connection,
+                row,
+                alreadyPaidByAnotherAttempt
+                    ? "duplicate_successful_payment"
+                    : "late_payment_cancelled"
+            );
+
             return "requires_refund";
         }
 
@@ -727,6 +735,12 @@ export class PaymentService {
                 [PaymentStatus.PAID, row.payment_order_id]
             );
 
+            await this.enqueueReconciliationJob(
+                connection,
+                row,
+                "late_payment_stock_released"
+            );
+
             return "requires_refund";
         }
 
@@ -762,6 +776,29 @@ export class PaymentService {
         );
 
         return "paid";
+    }
+
+    private async enqueueReconciliationJob(
+        connection: Awaited<ReturnType<Pool["getConnection"]>>,
+        row: PaymentOrderRow,
+        reason:
+            | "late_payment_cancelled"
+            | "late_payment_stock_released"
+            | "duplicate_successful_payment"
+    ): Promise<void> {
+        await connection.query<ResultSetHeader>(
+            `INSERT INTO payment_reconciliation_jobs
+                (payment_id, order_id, reason, status)
+             VALUES (?, ?, ?, 'pending')
+             ON DUPLICATE KEY UPDATE
+                reason = VALUES(reason),
+                status = CASE
+                    WHEN status = 'resolved' THEN status
+                    ELSE 'pending'
+                END,
+                last_error = NULL`,
+            [row.payment_id, row.payment_order_id, reason]
+        );
     }
 
     private async applyFailedWebhook(

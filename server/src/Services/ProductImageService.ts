@@ -174,13 +174,12 @@ export class ProductImageService {
 
         const altText = this.normalizeAltText(input.altText);
         const sortOrder = this.normalizeSortOrder(input.sortOrder, currentCount);
-        const extension = EXTENSIONS[claims.contentType];
-
-        if (!extension) {
+        if (!EXTENSIONS[claims.contentType]) {
             throw new HttpError(400, "Invalid image content type in upload token.");
         }
 
-        const finalKey = `products/${productId}/${randomUUID()}.${extension}`;
+        // All public product images are decoded and re-encoded as metadata-free WebP.
+        const finalKey = `products/${productId}/${randomUUID()}.webp`;
 
         const finalized = await this.storage.promoteProductImage({
             tempKey: claims.tempKey,

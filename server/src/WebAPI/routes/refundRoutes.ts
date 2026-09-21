@@ -6,9 +6,9 @@ import {
 import { validateRequest } from "../../Middleware/validateRequest";
 import { RefundController } from "../controllers/RefundController";
 import {
+    validateAdminFinancialRefundRequest,
     validateConfirmManualRefundRequest,
     validateCreateRefundRequest,
-    validateRefundIdRequest,
     validateRefundOrderIdRequest
 } from "../validation/requestSchemas";
 
@@ -35,7 +35,7 @@ export function createRefundRoutes(
     router.post(
         "/admin/:refundId/retry",
         requireAdmin,
-        validateRequest(validateRefundIdRequest),
+        validateRequest(validateAdminFinancialRefundRequest),
         controller.retry
     );
 

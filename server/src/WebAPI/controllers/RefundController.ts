@@ -9,10 +9,12 @@ import {
 } from "../../Domain/enums/PaymentLifecycle";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { RefundService } from "../../Services/RefundService";
+import { AdminService } from "../../Services/AdminService";
 
 export class RefundController {
     public constructor(
-        private refundService: RefundService
+        private refundService: RefundService,
+        private adminService: AdminService
     ) {}
 
     public create = async (
@@ -21,14 +23,7 @@ export class RefundController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            if (!req.user) {
-                throw new HttpError(401, "Authentication required.");
-            }
-
-            if (req.user.role !== UserRole.ADMIN) {
-                throw new HttpError(403, "Admin access required.");
-            }
-
+            const adminUserId = await this.requireFinancialAdmin(req);
             const orderId = this.paramNumber(
                 req.params.orderId,
                 "order id"
@@ -66,7 +61,7 @@ export class RefundController {
             }
 
             const refund = await this.refundService.createRefund(
-                req.user.id,
+                adminUserId,
                 orderId,
                 idempotencyKey,
                 {
@@ -94,21 +89,14 @@ export class RefundController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            if (!req.user) {
-                throw new HttpError(401, "Authentication required.");
-            }
-
-            if (req.user.role !== UserRole.ADMIN) {
-                throw new HttpError(403, "Admin access required.");
-            }
-
+            const adminUserId = await this.requireFinancialAdmin(req);
             const refundId = this.paramNumber(
                 req.params.refundId,
                 "refund id"
             );
 
             const refund = await this.refundService.retryPendingRefund(
-                req.user.id,
+                adminUserId,
                 refundId
             );
 
@@ -124,14 +112,7 @@ export class RefundController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            if (!req.user) {
-                throw new HttpError(401, "Authentication required.");
-            }
-
-            if (req.user.role !== UserRole.ADMIN) {
-                throw new HttpError(403, "Admin access required.");
-            }
-
+            const adminUserId = await this.requireFinancialAdmin(req);
             const refundId = this.paramNumber(
                 req.params.refundId,
                 "refund id"
@@ -143,7 +124,7 @@ export class RefundController {
                     : "";
 
             const refund = await this.refundService.confirmManualRefund(
-                req.user.id,
+                adminUserId,
                 refundId,
                 providerRefundId
             );
@@ -180,6 +161,24 @@ export class RefundController {
             next(error);
         }
     };
+
+    private async requireFinancialAdmin(req: Request): Promise<number> {
+        if (!req.user) {
+            throw new HttpError(401, "Authentication required.");
+        }
+
+        if (req.user.role !== UserRole.ADMIN) {
+            throw new HttpError(403, "Admin access required.");
+        }
+
+        await this.adminService.verifyStepUp(req.user.id, {
+            password: req.body?.password,
+            code: req.body?.code,
+            recoveryCode: req.body?.recoveryCode
+        });
+
+        return req.user.id;
+    }
 
     private paramNumber(
         raw: string | string[] | undefined,

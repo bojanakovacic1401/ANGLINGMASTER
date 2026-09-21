@@ -1,12 +1,13 @@
 import { randomUUID } from "crypto";
 import {
-    CopyObjectCommand,
     DeleteObjectCommand,
     GetObjectCommand,
     HeadObjectCommand,
+    PutObjectCommand,
     S3Client
 } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
+import sharp from "sharp";
 import { env } from "../../config/env";
 import {
     FinalizedProductImage,
@@ -25,10 +26,6 @@ function encodePublicKey(key: string): string {
         .split("/")
         .map((part) => encodeURIComponent(part))
         .join("/");
-}
-
-function encodeCopySource(bucket: string, key: string): string {
-    return `${encodeURIComponent(bucket)}/${encodePublicKey(key)}`;
 }
 
 function matchesMagicBytes(contentType: string, bytes: Uint8Array): boolean {
@@ -90,6 +87,8 @@ export class S3StorageProvider implements IStorageProvider {
             throw new Error("Unsupported product image content type.");
         }
 
+        // The bucket policy supplied in deploy/s3-product-images-policy.json
+        // exposes only products/* publicly. tmp/* therefore remains private.
         const tempKey = `tmp/product-images/${randomUUID()}.${extension}`;
 
         const presigned = await createPresignedPost(this.client, {
@@ -125,74 +124,147 @@ export class S3StorageProvider implements IStorageProvider {
         expectedContentType: string;
         expectedContentLength: number;
     }): Promise<FinalizedProductImage> {
-        const head = await this.client.send(
-            new HeadObjectCommand({
-                Bucket: env.S3_BUCKET!,
-                Key: input.tempKey
+        try {
+            const head = await this.client.send(
+                new HeadObjectCommand({
+                    Bucket: env.S3_BUCKET!,
+                    Key: input.tempKey
+                })
+            );
+
+            const contentLength = Number(head.ContentLength ?? 0);
+            const contentType = String(head.ContentType ?? "")
+                .split(";")[0]
+                .trim()
+                .toLowerCase();
+
+            if (contentLength !== input.expectedContentLength) {
+                throw new Error("Uploaded image size does not match the upload intent.");
+            }
+
+            if (contentLength < 1 || contentLength > env.PRODUCT_IMAGE_MAX_BYTES) {
+                throw new Error("Uploaded image exceeds the configured size limit.");
+            }
+
+            if (contentType !== input.expectedContentType) {
+                throw new Error("Uploaded image content type does not match the upload intent.");
+            }
+
+            const object = await this.client.send(
+                new GetObjectCommand({
+                    Bucket: env.S3_BUCKET!,
+                    Key: input.tempKey
+                })
+            );
+
+            if (!object.Body) {
+                throw new Error("Uploaded image could not be inspected.");
+            }
+
+            const sourceBytes = await object.Body.transformToByteArray();
+
+            if (sourceBytes.byteLength !== contentLength) {
+                throw new Error("Uploaded image changed while it was being inspected.");
+            }
+
+            if (!matchesMagicBytes(contentType, sourceBytes.subarray(0, 32))) {
+                throw new Error("Uploaded file content does not match its image type.");
+            }
+
+            const sourceBuffer = Buffer.from(sourceBytes);
+            const decoder = sharp(sourceBuffer, {
+                failOn: "error",
+                limitInputPixels: env.PRODUCT_IMAGE_MAX_PIXELS,
+                animated: false
+            });
+
+            const metadata = await decoder.metadata();
+            const width = metadata.width ?? 0;
+            const height = metadata.height ?? 0;
+            const pages = metadata.pages ?? 1;
+
+            if (!width || !height) {
+                throw new Error("Uploaded image dimensions could not be determined.");
+            }
+
+            if (pages > 1) {
+                throw new Error("Animated or multi-page product images are not allowed.");
+            }
+
+            if (
+                width > env.PRODUCT_IMAGE_MAX_WIDTH ||
+                height > env.PRODUCT_IMAGE_MAX_HEIGHT ||
+                width * height > env.PRODUCT_IMAGE_MAX_PIXELS
+            ) {
+                throw new Error(
+                    `Image dimensions exceed the allowed ${env.PRODUCT_IMAGE_MAX_WIDTH}x${env.PRODUCT_IMAGE_MAX_HEIGHT} / ${env.PRODUCT_IMAGE_MAX_PIXELS} pixel limit.`
+                );
+            }
+
+            // Decode -> auto-orient -> re-encode. Sharp does not preserve EXIF,
+            // GPS, ICC or other metadata unless withMetadata/keepMetadata is
+            // explicitly requested, so the public object is metadata-stripped.
+            const encoded = await sharp(sourceBuffer, {
+                failOn: "error",
+                limitInputPixels: env.PRODUCT_IMAGE_MAX_PIXELS,
+                animated: false
             })
-        );
+                .rotate()
+                .webp({
+                    quality: env.PRODUCT_IMAGE_WEBP_QUALITY,
+                    effort: 4
+                })
+                .toBuffer({ resolveWithObject: true });
 
-        const contentLength = Number(head.ContentLength ?? 0);
-        const contentType = String(head.ContentType ?? "")
-            .split(";")[0]
-            .trim()
-            .toLowerCase();
+            if (
+                !encoded.info.width ||
+                !encoded.info.height ||
+                encoded.info.width > env.PRODUCT_IMAGE_MAX_WIDTH ||
+                encoded.info.height > env.PRODUCT_IMAGE_MAX_HEIGHT
+            ) {
+                throw new Error("Re-encoded image dimensions are invalid.");
+            }
 
-        if (contentLength !== input.expectedContentLength) {
-            throw new Error("Uploaded image size does not match the upload intent.");
+            if (
+                encoded.data.byteLength < 1 ||
+                encoded.data.byteLength > env.PRODUCT_IMAGE_MAX_BYTES
+            ) {
+                throw new Error("Re-encoded image exceeds the configured size limit.");
+            }
+
+            await this.client.send(
+                new PutObjectCommand({
+                    Bucket: env.S3_BUCKET!,
+                    Key: input.finalKey,
+                    Body: encoded.data,
+                    ContentType: "image/webp",
+                    CacheControl: "public, max-age=31536000, immutable"
+                })
+            );
+
+            const publicBase = env.S3_PUBLIC_BASE_URL!.replace(/\/+$/, "");
+
+            return {
+                storageKey: input.finalKey,
+                publicUrl: `${publicBase}/${encodePublicKey(input.finalKey)}`,
+                contentType: "image/webp",
+                contentLength: encoded.data.byteLength
+            };
+        } finally {
+            // A failed validation/re-encode must not leave attacker-controlled
+            // uploads around indefinitely. The bucket lifecycle is a second line
+            // of defense for abandoned uploads that were never finalized.
+            try {
+                await this.client.send(
+                    new DeleteObjectCommand({
+                        Bucket: env.S3_BUCKET!,
+                        Key: input.tempKey
+                    })
+                );
+            } catch (error) {
+                console.error("Failed to delete temporary product image", error);
+            }
         }
-
-        if (contentType !== input.expectedContentType) {
-            throw new Error("Uploaded image content type does not match the upload intent.");
-        }
-
-        const sample = await this.client.send(
-            new GetObjectCommand({
-                Bucket: env.S3_BUCKET!,
-                Key: input.tempKey,
-                Range: "bytes=0-31"
-            })
-        );
-
-        if (!sample.Body) {
-            throw new Error("Uploaded image could not be inspected.");
-        }
-
-        const bytes = await sample.Body.transformToByteArray();
-
-        if (!matchesMagicBytes(contentType, bytes)) {
-            throw new Error("Uploaded file content does not match its image type.");
-        }
-
-        await this.client.send(
-            new CopyObjectCommand({
-                Bucket: env.S3_BUCKET!,
-                Key: input.finalKey,
-                CopySource: encodeCopySource(
-                    env.S3_BUCKET!,
-                    input.tempKey
-                ),
-                MetadataDirective: "REPLACE",
-                ContentType: contentType,
-                CacheControl: "public, max-age=31536000, immutable"
-            })
-        );
-
-        await this.client.send(
-            new DeleteObjectCommand({
-                Bucket: env.S3_BUCKET!,
-                Key: input.tempKey
-            })
-        );
-
-        const publicBase = env.S3_PUBLIC_BASE_URL!.replace(/\/+$/, "");
-
-        return {
-            storageKey: input.finalKey,
-            publicUrl: `${publicBase}/${encodePublicKey(input.finalKey)}`,
-            contentType,
-            contentLength
-        };
     }
 
     public async deleteObject(storageKey: string): Promise<void> {

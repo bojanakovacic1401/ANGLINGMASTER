@@ -1,0 +1,17 @@
+{
+  "Rules": [
+    {
+      "ID": "delete-abandoned-product-image-uploads",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "tmp/product-images/"
+      },
+      "Expiration": {
+        "Days": 1
+      },
+      "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 1
+      }
+    }
+  ]
+}

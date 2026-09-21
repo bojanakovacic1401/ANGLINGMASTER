@@ -12,6 +12,7 @@ export type RefundRecord = {
     providerRequestId: string;
     operation: RefundOperation;
     executionMode: "automatic" | "manual";
+    fiscalizationRequired: boolean;
     itemsAmount: string;
     shippingAmount: string;
     amount: string;

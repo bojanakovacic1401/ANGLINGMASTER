@@ -22,6 +22,7 @@ type RefundRow = RowDataPacket & {
     provider_request_id: string;
     operation: RefundOperation;
     execution_mode: "automatic" | "manual";
+    fiscalization_required: number | boolean;
     items_amount: string;
     shipping_amount: string;
     amount: string;
@@ -182,6 +183,7 @@ export class RefundRepository implements IRefundRepository {
                 r.provider_request_id,
                 r.operation,
                 r.execution_mode,
+                r.fiscalization_required,
                 r.items_amount,
                 r.shipping_amount,
                 r.amount,
@@ -210,6 +212,7 @@ export class RefundRepository implements IRefundRepository {
             providerRequestId: row.provider_request_id,
             operation: row.operation,
             executionMode: row.execution_mode,
+            fiscalizationRequired: Boolean(row.fiscalization_required),
             itemsAmount: row.items_amount,
             shippingAmount: row.shipping_amount,
             amount: row.amount,

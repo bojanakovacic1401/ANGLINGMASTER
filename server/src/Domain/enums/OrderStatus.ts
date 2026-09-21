@@ -37,5 +37,6 @@ export enum InventoryReservationReleaseReason {
     PAYMENT_TIMEOUT = "payment_timeout",
     PAYMENT_FAILED = "payment_failed",
     ADMIN_CANCELLED = "admin_cancelled",
+    COD_CONFIRMATION_TIMEOUT = "cod_confirmation_timeout",
     MANUAL = "manual"
 }

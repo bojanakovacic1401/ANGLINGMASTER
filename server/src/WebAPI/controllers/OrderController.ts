@@ -1,11 +1,17 @@
 import { NextFunction, Request, Response } from "express";
 import { UserRole } from "../../Domain/enums/UserRole";
 import { OrderStatus } from "../../Domain/enums/OrderStatus";
+import { IAuditRepository } from "../../Domain/repositories/IAuditRepository";
 import { HttpError } from "../../Middleware/errorMiddleware";
+import { AdminService } from "../../Services/AdminService";
 import { OrderService } from "../../Services/OrderService";
 
 export class OrderController {
-    public constructor(private orderService: OrderService) {}
+    public constructor(
+        private orderService: OrderService,
+        private adminService: AdminService,
+        private audit: IAuditRepository
+    ) {}
 
     public create = async (
         req: Request,
@@ -112,11 +118,49 @@ export class OrderController {
         next: NextFunction
     ): Promise<void> => {
         try {
+            const actorUserId = this.requireAdmin(req);
+            const orderId = Number(req.params.id);
             const status = req.body.status as OrderStatus;
-            await this.orderService.advanceOrderStatus(
-                Number(req.params.id),
-                status
+
+            await this.orderService.advanceOrderStatus(orderId, status);
+            await this.audit.create({
+                actorUserId,
+                action: "order.status_changed",
+                entityType: "order",
+                entityId: String(orderId),
+                requestId: req.requestId ?? null,
+                ipAddress: req.ip?.slice(0, 64) ?? null,
+                metadata: { status }
+            });
+
+            res.status(204).send();
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public confirmCodForAdmin = async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): Promise<void> => {
+        try {
+            const actorUserId = await this.requireFinancialAdmin(req);
+            const orderId = Number(req.params.id);
+
+            await this.orderService.confirmCashOnDeliveryOrder(
+                orderId,
+                actorUserId
             );
+
+            await this.audit.create({
+                actorUserId,
+                action: "order.cod_confirmed",
+                entityType: "order",
+                entityId: String(orderId),
+                requestId: req.requestId ?? null,
+                ipAddress: req.ip?.slice(0, 64) ?? null
+            });
 
             res.status(204).send();
         } catch (error) {
@@ -130,9 +174,19 @@ export class OrderController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            await this.orderService.markCashPaymentPaid(
-                Number(req.params.id)
-            );
+            const actorUserId = await this.requireFinancialAdmin(req);
+            const orderId = Number(req.params.id);
+
+            await this.orderService.markCashPaymentPaid(orderId);
+
+            await this.audit.create({
+                actorUserId,
+                action: "order.cash_marked_paid",
+                entityType: "order",
+                entityId: String(orderId),
+                requestId: req.requestId ?? null,
+                ipAddress: req.ip?.slice(0, 64) ?? null
+            });
 
             res.status(204).send();
         } catch (error) {
@@ -146,13 +200,47 @@ export class OrderController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            await this.orderService.cancelOrderByAdmin(
-                Number(req.params.id)
-            );
+            const actorUserId = await this.requireFinancialAdmin(req);
+            const orderId = Number(req.params.id);
+
+            await this.orderService.cancelOrderByAdmin(orderId);
+
+            await this.audit.create({
+                actorUserId,
+                action: "order.cancelled",
+                entityType: "order",
+                entityId: String(orderId),
+                requestId: req.requestId ?? null,
+                ipAddress: req.ip?.slice(0, 64) ?? null
+            });
 
             res.status(204).send();
         } catch (error) {
             next(error);
         }
     };
+
+    private requireAdmin(req: Request): number {
+        if (!req.user) {
+            throw new HttpError(401, "Authentication required.");
+        }
+
+        if (req.user.role !== UserRole.ADMIN) {
+            throw new HttpError(403, "Admin access required.");
+        }
+
+        return req.user.id;
+    }
+
+    private async requireFinancialAdmin(req: Request): Promise<number> {
+        const userId = this.requireAdmin(req);
+
+        await this.adminService.verifyStepUp(userId, {
+            password: req.body?.password,
+            code: req.body?.code,
+            recoveryCode: req.body?.recoveryCode
+        });
+
+        return userId;
+    }
 }

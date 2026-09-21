@@ -63,6 +63,7 @@ type RefundFiscalRow = RowDataPacket & {
     shipping_amount: string;
     currency: string;
     status: RefundStatus;
+    fiscalization_required: number | boolean;
     order_number: string;
     customer_email: string;
     payment_method: PaymentMethod;
@@ -150,6 +151,7 @@ export class FiscalService {
                 r.shipping_amount,
                 r.currency,
                 r.status,
+                r.fiscalization_required,
                 o.order_number,
                 o.customer_email,
                 o.payment_method
@@ -173,6 +175,13 @@ export class FiscalService {
             throw new HttpError(
                 409,
                 "Only a successfully completed payment refund can be fiscalized."
+            );
+        }
+
+        if (!Boolean(rows[0].fiscalization_required)) {
+            throw new HttpError(
+                409,
+                "This refund is a payment-only reconciliation and must not reverse the fiscal sale."
             );
         }
 
@@ -397,6 +406,7 @@ export class FiscalService {
                 r.shipping_amount,
                 r.currency,
                 r.status,
+                r.fiscalization_required,
                 o.order_number,
                 o.customer_email,
                 o.payment_method
@@ -421,6 +431,13 @@ export class FiscalService {
             throw new HttpError(
                 409,
                 "Fiscal refund cannot be issued before the payment refund succeeds."
+            );
+        }
+
+        if (!Boolean(refund.fiscalization_required)) {
+            throw new HttpError(
+                409,
+                "This refund is payment reconciliation only and has no fiscal refund job."
             );
         }
 

@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, RequestHandler } from "express";
 import { OrderController } from "../controllers/OrderController";
 import {
     requireAdmin,
@@ -6,6 +6,7 @@ import {
 } from "../../Middleware/authMiddleware";
 import { validateRequest } from "../../Middleware/validateRequest";
 import {
+    validateAdminFinancialOrderRequest,
     validateCheckoutRequest,
     validateOrderIdRequest,
     validateOrderStatusRequest,
@@ -14,7 +15,9 @@ import {
 } from "../validation/requestSchemas";
 
 export function createOrderRoutes(
-    controller: OrderController
+    controller: OrderController,
+    checkoutLimiter?: RequestHandler,
+    listLimiter?: RequestHandler
 ): Router {
     const router = Router();
 
@@ -22,12 +25,14 @@ export function createOrderRoutes(
 
     router.post(
         "/",
+        ...(checkoutLimiter ? [checkoutLimiter] : []),
         validateRequest(validateCheckoutRequest),
         controller.create
     );
 
     router.get(
         "/my",
+        ...(listLimiter ? [listLimiter] : []),
         validateRequest(validatePagination30Request),
         controller.mine
     );
@@ -35,6 +40,7 @@ export function createOrderRoutes(
     router.get(
         "/admin/all",
         requireAdmin,
+        ...(listLimiter ? [listLimiter] : []),
         validateRequest(validatePagination50Request),
         controller.allForAdmin
     );
@@ -47,16 +53,23 @@ export function createOrderRoutes(
     );
 
     router.patch(
+        "/admin/:id/confirm-cod",
+        requireAdmin,
+        validateRequest(validateAdminFinancialOrderRequest),
+        controller.confirmCodForAdmin
+    );
+
+    router.patch(
         "/admin/:id/cash-paid",
         requireAdmin,
-        validateRequest(validateOrderIdRequest),
+        validateRequest(validateAdminFinancialOrderRequest),
         controller.markCashPaidForAdmin
     );
 
     router.patch(
         "/admin/:id/cancel",
         requireAdmin,
-        validateRequest(validateOrderIdRequest),
+        validateRequest(validateAdminFinancialOrderRequest),
         controller.cancelForAdmin
     );
 

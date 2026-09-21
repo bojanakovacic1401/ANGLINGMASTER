@@ -1,0 +1,5 @@
+-- Run as a MySQL administrator and replace the placeholders.
+-- The API should NOT connect as root in production.
+CREATE USER 'anglingmaster_app'@'APP_HOST' IDENTIFIED BY 'GENERATE_A_LONG_RANDOM_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE ON AnglingMaster.* TO 'anglingmaster_app'@'APP_HOST';
+FLUSH PRIVILEGES;

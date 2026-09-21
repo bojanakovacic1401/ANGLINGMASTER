@@ -15,12 +15,53 @@ export interface IUserRepository {
     create(user: CreateUserInput): Promise<User>;
     findById(id: number): Promise<User | null>;
     findByEmail(email: string): Promise<User | null>;
-    existsByEmailOrUsername(email: string, username: string): Promise<boolean>;
-    updateProfile(id: number, input: { name: string; lastname: string; username: string; avatarUrl: string | null }): Promise<boolean>;
-    updatePassword(id: number, passwordHash: string): Promise<boolean>;
+
+    existsByEmailOrUsername(
+        email: string,
+        username: string
+    ): Promise<boolean>;
+
+    existsByEmailExcludingUser(
+        email: string,
+        userId: number
+    ): Promise<boolean>;
+
+    existsByUsernameExcludingUser(
+        username: string,
+        userId: number
+    ): Promise<boolean>;
+
+    updateProfile(
+        id: number,
+        input: {
+            name: string;
+            lastname: string;
+            username: string;
+            avatarUrl: string | null;
+        }
+    ): Promise<boolean>;
+
+    updatePassword(
+        id: number,
+        passwordHash: string
+    ): Promise<boolean>;
+
     markEmailVerified(id: number): Promise<boolean>;
     deactivate(id: number): Promise<boolean>;
-    setMfa(id: number, enabled: boolean, encryptedSecret: string | null): Promise<boolean>;
-    replaceRecoveryCodes(userId: number, codeHashes: string[]): Promise<void>;
-    consumeRecoveryCode(userId: number, codeHash: string): Promise<boolean>;
+
+    setMfa(
+        id: number,
+        enabled: boolean,
+        encryptedSecret: string | null
+    ): Promise<boolean>;
+
+    replaceRecoveryCodes(
+        userId: number,
+        codeHashes: string[]
+    ): Promise<void>;
+
+    consumeRecoveryCode(
+        userId: number,
+        codeHash: string
+    ): Promise<boolean>;
 }

@@ -6,9 +6,13 @@ import {
 import { UserRole } from "../../Domain/enums/UserRole";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { FiscalService } from "../../Services/FiscalService";
+import { AdminService } from "../../Services/AdminService";
 
 export class FiscalController {
-    public constructor(private fiscalService: FiscalService) {}
+    public constructor(
+        private fiscalService: FiscalService,
+        private adminService: AdminService
+    ) {}
 
     public receiptsForOrder = async (
         req: Request,
@@ -38,6 +42,7 @@ export class FiscalController {
         next: NextFunction
     ): Promise<void> => {
         try {
+            await this.requireFinancialAdmin(req);
             await this.fiscalService.retrySale(
                 Number(req.params.orderId)
             );
@@ -56,6 +61,7 @@ export class FiscalController {
         next: NextFunction
     ): Promise<void> => {
         try {
+            await this.requireFinancialAdmin(req);
             await this.fiscalService.retryRefund(
                 Number(req.params.orderId),
                 Number(req.params.refundId)
@@ -75,6 +81,7 @@ export class FiscalController {
         next: NextFunction
     ): Promise<void> => {
         try {
+            await this.requireFinancialAdmin(req);
             const processed = await this.fiscalService.processPendingJobs(
                 Number(req.body?.limit ?? 10)
             );
@@ -84,4 +91,16 @@ export class FiscalController {
             next(error);
         }
     };
+
+    private async requireFinancialAdmin(req: Request): Promise<void> {
+        if (!req.user || req.user.role !== UserRole.ADMIN) {
+            throw new HttpError(403, "Admin access required.");
+        }
+
+        await this.adminService.verifyStepUp(req.user.id, {
+            password: req.body?.password,
+            code: req.body?.code,
+            recoveryCode: req.body?.recoveryCode
+        });
+    }
 }

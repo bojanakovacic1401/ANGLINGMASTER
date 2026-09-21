@@ -44,6 +44,8 @@ export type CreateRefundInput = {
     refundShipping?: boolean;
     reason?: string | null;
     operation?: RefundOperation;
+    /** Internal-only: false for payment reconciliation refunds that must not alter the fiscal sale. */
+    fiscalizationRequired?: boolean;
 };
 
 export type RefundView = RefundRecord & {
@@ -85,6 +87,7 @@ type RefundLockRow = RowDataPacket & {
     refund_id: number;
     status: RefundStatus;
     payment_id: number;
+    fiscalization_required: number | boolean;
 };
 
 export class RefundService {
@@ -128,6 +131,7 @@ export class RefundService {
         const reason = this.normalizeReason(input.reason ?? null);
         const operation = input.operation ?? RefundOperation.RETURN;
         const executionMode = this.gateway.refundExecutionMode;
+        const fiscalizationRequired = input.fiscalizationRequired !== false;
 
         if (
             operation !== RefundOperation.RETURN &&
@@ -370,6 +374,7 @@ export class RefundService {
                         provider_request_id,
                         operation,
                         execution_mode,
+                        fiscalization_required,
                         items_amount,
                         shipping_amount,
                         amount,
@@ -378,7 +383,7 @@ export class RefundService {
                         status,
                         failure_reason
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     `,
                     [
                         payment.payment_id,
@@ -386,6 +391,7 @@ export class RefundService {
                         providerRequestId,
                         operation,
                         executionMode,
+                        fiscalizationRequired,
                         minorToDecimal(itemsMinor),
                         minorToDecimal(shippingMinor),
                         amount,
@@ -756,7 +762,7 @@ export class RefundService {
 
             const [refundRows] = await connection.query<RefundLockRow[]>(
                 `
-                SELECT refund_id, status, payment_id
+                SELECT refund_id, status, payment_id, fiscalization_required
                 FROM refunds
                 WHERE refund_id = ?
                 LIMIT 1
@@ -866,11 +872,26 @@ export class RefundService {
                 [nextPaymentStatus, payment.order_id]
             );
 
-            await enqueueFiscalRefundJob(
-                connection,
-                payment.order_id,
-                refundId
-            );
+            if (Boolean(lockedRefund.fiscalization_required)) {
+                await enqueueFiscalRefundJob(
+                    connection,
+                    payment.order_id,
+                    refundId
+                );
+            }
+
+            if (nextPaymentStatus === PaymentStatus.REFUNDED) {
+                await connection.query<ResultSetHeader>(
+                    `UPDATE payment_reconciliation_jobs
+                     SET refund_id = COALESCE(refund_id, ?),
+                         status = 'resolved',
+                         last_error = NULL,
+                         resolved_at = COALESCE(resolved_at, CURRENT_TIMESTAMP)
+                     WHERE payment_id = ?
+                       AND status <> 'resolved'`,
+                    [refundId, payment.payment_id]
+                );
+            }
 
             await connection.commit();
         } catch (error) {

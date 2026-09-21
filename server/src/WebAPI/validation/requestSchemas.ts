@@ -2,9 +2,15 @@ import { Request } from "express";
 import {
     OrderStatus,
     PaymentMethod,
+    PaymentStatus,
     ShippingMethod
 } from "../../Domain/enums/OrderStatus";
-import { RefundOperation } from "../../Domain/enums/PaymentLifecycle";
+import {
+    RefundOperation,
+    RefundStatus
+} from "../../Domain/enums/PaymentLifecycle";
+import { ShipmentStatus } from "../../Domain/enums/Shipping";
+import { UserRole } from "../../Domain/enums/UserRole";
 import {
     RequestValidator,
     ValidationIssue,
@@ -924,7 +930,6 @@ export const validateOrderStatusRequest: RequestValidator = (req) => {
     requiredString("body", body, "status", issues, {
         allowed: [
             OrderStatus.PROCESSING,
-            OrderStatus.SHIPPED,
             OrderStatus.DELIVERED
         ]
     });
@@ -1006,7 +1011,7 @@ export const validateCreateRefundRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["items", "refundShipping", "reason", "operation"],
+        ["items", "refundShipping", "reason", "operation", "password", "code", "recoveryCode"],
         issues
     );
 
@@ -1076,6 +1081,18 @@ export const validateCreateRefundRequest: RequestValidator = (req) => {
         );
     }
 
+    validateAdminStepUpBody(body, issues);
+    return issues;
+};
+
+export const validateAdminFinancialRefundRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "refundId", issues);
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys("body", body, ["password", "code", "recoveryCode"], issues);
+    validateAdminStepUpBody(body, issues);
     return issues;
 };
 
@@ -1086,12 +1103,18 @@ export const validateConfirmManualRefundRequest: RequestValidator = (req) => {
     const body = bodyObject(req, issues);
     if (!body) return issues;
 
-    rejectUnknownKeys("body", body, ["providerRefundId"], issues);
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["providerRefundId", "password", "code", "recoveryCode"],
+        issues
+    );
     requiredString("body", body, "providerRefundId", issues, {
         min: 1,
         max: 180
     });
 
+    validateAdminStepUpBody(body, issues);
     return issues;
 };
 
@@ -1101,10 +1124,38 @@ export const validateFiscalOrderIdRequest: RequestValidator = (req) => {
     return issues;
 };
 
+export const validateFiscalAdminOrderRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "orderId", issues);
+
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["password", "code", "recoveryCode"],
+        issues
+    );
+    validateAdminStepUpBody(body, issues);
+    return issues;
+};
+
 export const validateFiscalRefundRetryRequest: RequestValidator = (req) => {
     const issues: ValidationIssue[] = [];
     positiveRouteId(req, "orderId", issues);
     positiveRouteId(req, "refundId", issues);
+
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["password", "code", "recoveryCode"],
+        issues
+    );
+    validateAdminStepUpBody(body, issues);
     return issues;
 };
 
@@ -1114,8 +1165,725 @@ export const validateFiscalProcessRequest: RequestValidator = (req) => {
 
     if (!body) return issues;
 
-    rejectUnknownKeys("body", body, ["limit"], issues);
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["limit", "password", "code", "recoveryCode"],
+        issues
+    );
     optionalInteger("body", body, "limit", issues, 1, 50);
+    validateAdminStepUpBody(body, issues);
 
+    return issues;
+};
+
+export const validateShippingOrderIdRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "orderId", issues);
+    return issues;
+};
+
+export const validateCreateShipmentRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "orderId", issues);
+    validateIdempotencyHeader(req, issues);
+
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["carrier", "trackingNumber", "trackingUrl"],
+        issues
+    );
+
+    requiredString("body", body, "carrier", issues, {
+        min: 1,
+        max: 80
+    });
+
+    requiredString("body", body, "trackingNumber", issues, {
+        min: 1,
+        max: 120
+    });
+
+    const trackingUrl = optionalString(
+        "body",
+        body,
+        "trackingUrl",
+        issues,
+        { max: 1000, nullable: true }
+    );
+
+    if (trackingUrl) {
+        try {
+            const parsed = new URL(trackingUrl);
+            if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+                throw new Error();
+            }
+        } catch {
+            issues.push(issue("body", "trackingUrl", "Must be a valid HTTP(S) URL."));
+        }
+    }
+
+    return issues;
+};
+
+export const validateUpdateShipmentStatusRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "shipmentId", issues);
+    validateIdempotencyHeader(req, issues);
+
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["status", "description", "location", "occurredAt"],
+        issues
+    );
+
+    requiredString("body", body, "status", issues, {
+        allowed: Object.values(ShipmentStatus)
+    });
+
+    optionalString("body", body, "description", issues, {
+        max: 500,
+        nullable: true
+    });
+
+    optionalString("body", body, "location", issues, {
+        max: 160,
+        nullable: true
+    });
+
+    const occurredAt = optionalString(
+        "body",
+        body,
+        "occurredAt",
+        issues,
+        { max: 40, nullable: true }
+    );
+
+    if (occurredAt && Number.isNaN(Date.parse(occurredAt))) {
+        issues.push(
+            issue(
+                "body",
+                "occurredAt",
+                "Must be a valid ISO date-time."
+            )
+        );
+    }
+
+    return issues;
+};
+
+
+const ACCOUNT_SESSION_UUID_PATTERN =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export const validateAccountProfileUpdateRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    const body = bodyObject(req, issues);
+
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["name", "lastname", "username", "avatarUrl"],
+        issues
+    );
+
+    if (Object.keys(body).length === 0) {
+        issues.push(
+            issue(
+                "body",
+                "",
+                "At least one profile field is required."
+            )
+        );
+    }
+
+    optionalString("body", body, "name", issues, {
+        min: 1,
+        max: 60
+    });
+
+    optionalString("body", body, "lastname", issues, {
+        min: 1,
+        max: 60
+    });
+
+    optionalString("body", body, "username", issues, {
+        min: 3,
+        max: 40
+    });
+
+    const avatarUrl = optionalString(
+        "body",
+        body,
+        "avatarUrl",
+        issues,
+        {
+            max: 500,
+            nullable: true
+        }
+    );
+
+    if (avatarUrl) {
+        try {
+            const parsed = new URL(avatarUrl);
+
+            if (
+                parsed.protocol !== "https:" &&
+                parsed.protocol !== "http:"
+            ) {
+                throw new Error();
+            }
+        } catch {
+            issues.push(
+                issue(
+                    "body",
+                    "avatarUrl",
+                    "Must be a valid HTTP(S) URL."
+                )
+            );
+        }
+    }
+
+    return issues;
+};
+
+export const validateAccountEmailChangeRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    const body = bodyObject(req, issues);
+
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["newEmail", "password", "code", "recoveryCode"],
+        issues
+    );
+
+    requiredString("body", body, "newEmail", issues, {
+        min: 3,
+        max: 120,
+        pattern: EMAIL_PATTERN
+    });
+
+    requiredString("body", body, "password", issues, {
+        min: 1,
+        max: 128,
+        trim: false
+    });
+
+    optionalString("body", body, "code", issues, {
+        pattern: TOTP_PATTERN
+    });
+
+    optionalString("body", body, "recoveryCode", issues, {
+        pattern: RECOVERY_CODE_PATTERN
+    });
+
+    return issues;
+};
+
+export const validateAccountPasswordChangeRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    const body = bodyObject(req, issues);
+
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["currentPassword", "newPassword", "code", "recoveryCode"],
+        issues
+    );
+
+    requiredString("body", body, "currentPassword", issues, {
+        min: 1,
+        max: 128,
+        trim: false
+    });
+
+    requiredString("body", body, "newPassword", issues, {
+        min: 12,
+        max: 128,
+        trim: false
+    });
+
+    optionalString("body", body, "code", issues, {
+        pattern: TOTP_PATTERN
+    });
+
+    optionalString("body", body, "recoveryCode", issues, {
+        pattern: RECOVERY_CODE_PATTERN
+    });
+
+    return issues;
+};
+
+export const validateAccountSessionIdRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    const value = req.params.sessionId;
+
+    if (
+        typeof value !== "string" ||
+        !ACCOUNT_SESSION_UUID_PATTERN.test(value)
+    ) {
+        issues.push(
+            issue(
+                "params",
+                "sessionId",
+                "Must be a valid session UUID."
+            )
+        );
+    }
+
+    return issues;
+};
+
+export const validateAccountDeactivateRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    const body = bodyObject(req, issues);
+
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["password", "code", "recoveryCode"],
+        issues
+    );
+
+    requiredString("body", body, "password", issues, {
+        min: 1,
+        max: 128,
+        trim: false
+    });
+
+    optionalString("body", body, "code", issues, {
+        pattern: TOTP_PATTERN
+    });
+
+    optionalString("body", body, "recoveryCode", issues, {
+        pattern: RECOVERY_CODE_PATTERN
+    });
+
+    return issues;
+};
+
+
+// =========================================================
+// STEP 11: ADMIN VALIDATION
+// =========================================================
+
+function adminQueryString(
+    req: Request,
+    key: string,
+    issues: ValidationIssue[],
+    options: {
+        max?: number;
+        allowed?: readonly string[];
+    } = {}
+): string | undefined {
+    const raw = req.query[key];
+
+    if (raw === undefined) {
+        return undefined;
+    }
+
+    if (typeof raw !== "string") {
+        issues.push(issue("query", key, "Must be a single string value."));
+        return undefined;
+    }
+
+    const value = raw.trim();
+
+    if (options.max !== undefined && value.length > options.max) {
+        issues.push(
+            issue(
+                "query",
+                key,
+                `Must contain at most ${options.max} characters.`
+            )
+        );
+    }
+
+    if (options.allowed && !options.allowed.includes(value)) {
+        issues.push(issue("query", key, "Invalid value."));
+    }
+
+    return value || undefined;
+}
+
+function adminBooleanQuery(
+    req: Request,
+    key: string,
+    issues: ValidationIssue[]
+): void {
+    const value = adminQueryString(req, key, issues);
+
+    if (
+        value !== undefined &&
+        value !== "true" &&
+        value !== "false"
+    ) {
+        issues.push(issue("query", key, "Must be true or false."));
+    }
+}
+
+function adminPositiveIntegerQuery(
+    req: Request,
+    key: string,
+    issues: ValidationIssue[],
+    max = Number.MAX_SAFE_INTEGER
+): void {
+    const value = adminQueryString(req, key, issues);
+
+    if (value === undefined) {
+        return;
+    }
+
+    if (!/^\d+$/.test(value)) {
+        issues.push(issue("query", key, "Must be a positive integer."));
+        return;
+    }
+
+    const parsed = Number(value);
+
+    if (
+        !Number.isSafeInteger(parsed) ||
+        parsed < 1 ||
+        parsed > max
+    ) {
+        issues.push(
+            issue(
+                "query",
+                key,
+                `Must be between 1 and ${max}.`
+            )
+        );
+    }
+}
+
+function adminListQuery(
+    req: Request,
+    issues: ValidationIssue[],
+    additionalKeys: readonly string[]
+): void {
+    const allowed = new Set([
+        "page",
+        "pageSize",
+        ...additionalKeys
+    ]);
+
+    for (const key of Object.keys(req.query)) {
+        if (!allowed.has(key)) {
+            issues.push(issue("query", key, "Unknown query parameter."));
+        }
+    }
+
+    adminPositiveIntegerQuery(req, "page", issues, 1_000_000);
+    adminPositiveIntegerQuery(req, "pageSize", issues, 100);
+}
+
+function validateAdminStepUpBody(
+    body: Record<string, unknown>,
+    issues: ValidationIssue[]
+): void {
+    requiredString("body", body, "password", issues, {
+        min: 1,
+        max: 128,
+        trim: false
+    });
+
+    optionalString("body", body, "code", issues, {
+        pattern: TOTP_PATTERN
+    });
+
+    optionalString("body", body, "recoveryCode", issues, {
+        pattern: RECOVERY_CODE_PATTERN
+    });
+
+    oneOfSecondFactor(body, issues);
+}
+
+export const validateAdminUserListRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+
+    adminListQuery(
+        req,
+        issues,
+        ["search", "role", "isActive", "emailVerified"]
+    );
+
+    adminQueryString(req, "search", issues, { max: 120 });
+    adminQueryString(req, "role", issues, {
+        allowed: Object.values(UserRole)
+    });
+    adminBooleanQuery(req, "isActive", issues);
+    adminBooleanQuery(req, "emailVerified", issues);
+
+    return issues;
+};
+
+export const validateAdminUserIdRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "userId", issues);
+    return issues;
+};
+
+export const validateAdminUserActiveRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "userId", issues);
+
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["isActive", "password", "code", "recoveryCode"],
+        issues
+    );
+
+    requiredBoolean("body", body, "isActive", issues);
+    validateAdminStepUpBody(body, issues);
+
+    return issues;
+};
+
+export const validateAdminUserRoleRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "userId", issues);
+
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["role", "password", "code", "recoveryCode"],
+        issues
+    );
+
+    requiredString("body", body, "role", issues, {
+        allowed: Object.values(UserRole)
+    });
+    validateAdminStepUpBody(body, issues);
+
+    return issues;
+};
+
+export const validateAdminUserSessionRevokeRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "userId", issues);
+
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys(
+        "body",
+        body,
+        ["password", "code", "recoveryCode"],
+        issues
+    );
+
+    validateAdminStepUpBody(body, issues);
+    return issues;
+};
+
+export const validateAdminProductListRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+
+    adminListQuery(
+        req,
+        issues,
+        [
+            "search",
+            "category",
+            "isActive",
+            "stockState",
+            "lowStockThreshold"
+        ]
+    );
+
+    adminQueryString(req, "search", issues, { max: 120 });
+    adminQueryString(req, "category", issues, { max: 80 });
+    adminBooleanQuery(req, "isActive", issues);
+    adminQueryString(req, "stockState", issues, {
+        allowed: ["all", "in_stock", "out_of_stock", "low_stock"]
+    });
+    adminPositiveIntegerQuery(
+        req,
+        "lowStockThreshold",
+        issues,
+        10_000
+    );
+
+    return issues;
+};
+
+export const validateAdminProductActiveRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "productId", issues);
+
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys("body", body, ["isActive"], issues);
+    requiredBoolean("body", body, "isActive", issues);
+
+    return issues;
+};
+
+export const validateAdminOrderListRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+
+    adminListQuery(
+        req,
+        issues,
+        [
+            "search",
+            "status",
+            "paymentStatus",
+            "paymentMethod",
+            "shippingMethod"
+        ]
+    );
+
+    adminQueryString(req, "search", issues, { max: 160 });
+    adminQueryString(req, "status", issues, {
+        allowed: Object.values(OrderStatus)
+    });
+    adminQueryString(req, "paymentStatus", issues, {
+        allowed: Object.values(PaymentStatus)
+    });
+    adminQueryString(req, "paymentMethod", issues, {
+        allowed: Object.values(PaymentMethod)
+    });
+    adminQueryString(req, "shippingMethod", issues, {
+        allowed: Object.values(ShippingMethod)
+    });
+
+    return issues;
+};
+
+export const validateAdminPaymentListRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+
+    adminListQuery(
+        req,
+        issues,
+        ["orderId", "status", "provider"]
+    );
+
+    adminPositiveIntegerQuery(req, "orderId", issues);
+    adminQueryString(req, "status", issues, {
+        allowed: Object.values(PaymentStatus)
+    });
+    adminQueryString(req, "provider", issues, { max: 50 });
+
+    return issues;
+};
+
+export const validateAdminRefundListRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+
+    adminListQuery(
+        req,
+        issues,
+        ["orderId", "status", "operation", "executionMode"]
+    );
+
+    adminPositiveIntegerQuery(req, "orderId", issues);
+    adminQueryString(req, "status", issues, {
+        allowed: Object.values(RefundStatus)
+    });
+    adminQueryString(req, "operation", issues, {
+        allowed: Object.values(RefundOperation)
+    });
+    adminQueryString(req, "executionMode", issues, {
+        allowed: ["automatic", "manual"]
+    });
+
+    return issues;
+};
+
+export const validateAdminShipmentListRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+
+    adminListQuery(
+        req,
+        issues,
+        ["orderId", "status", "carrier"]
+    );
+
+    adminPositiveIntegerQuery(req, "orderId", issues);
+    adminQueryString(req, "status", issues, {
+        allowed: Object.values(ShipmentStatus)
+    });
+    adminQueryString(req, "carrier", issues, { max: 80 });
+
+    return issues;
+};
+
+export const validateAdminAuditListRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+
+    adminListQuery(
+        req,
+        issues,
+        ["actorUserId", "action", "entityType", "entityId"]
+    );
+
+    adminPositiveIntegerQuery(req, "actorUserId", issues);
+    adminQueryString(req, "action", issues, { max: 120 });
+    adminQueryString(req, "entityType", issues, { max: 80 });
+    adminQueryString(req, "entityId", issues, { max: 120 });
+
+    return issues;
+};
+
+
+export const validateAdminFinancialOrderRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "id", issues);
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys("body", body, ["password", "code", "recoveryCode"], issues);
+    validateAdminStepUpBody(body, issues);
+    return issues;
+};
+
+export const validateReconciliationListRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+
+    for (const key of Object.keys(req.query)) {
+        if (key !== "limit") {
+            issues.push(issue("query", key, "Unknown query parameter."));
+        }
+    }
+
+    adminPositiveIntegerQuery(req, "limit", issues, 200);
+    return issues;
+};
+
+export const validateReconciliationJobRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "jobId", issues);
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+
+    rejectUnknownKeys("body", body, ["password", "code", "recoveryCode"], issues);
+    validateAdminStepUpBody(body, issues);
     return issues;
 };

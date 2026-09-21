@@ -3,7 +3,12 @@ import { AccountTokenType } from "../Domain/enums/AccountTokenType";
 import { UserRole } from "../Domain/enums/UserRole";
 import { PublicUser, User } from "../Domain/models/User";
 import { IAccountTokenRepository } from "../Domain/repositories/IAccountTokenRepository";
-import { IAuthSessionRepository } from "../Domain/repositories/IAuthSessionRepository";
+import {
+    AuthSession,
+    IAuthSessionRepository
+} from "../Domain/repositories/IAuthSessionRepository";
+import { IAuditRepository } from "../Domain/repositories/IAuditRepository";
+import { IEmailChangeRepository } from "../Domain/repositories/IEmailChangeRepository";
 import { IUserRepository } from "../Domain/repositories/IUserRepository";
 import { HttpError } from "../Middleware/errorMiddleware";
 import { randomToken, sha256 } from "../utils/security";
@@ -12,13 +17,30 @@ import { MfaService, MfaSetup } from "./MfaService";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export type AccountAuditContext = {
+    requestId?: string | null;
+    ipAddress?: string | null;
+};
+
+export type AccountSessionView = {
+    sessionId: string;
+    ipAddress: string | null;
+    userAgent: string | null;
+    createdAt: Date;
+    lastUsedAt: Date;
+    expiresAt: Date;
+    current: boolean;
+};
+
 export class AccountService {
     public constructor(
         private users: IUserRepository,
         private sessions: IAuthSessionRepository,
         private tokens: IAccountTokenRepository,
         private email: EmailService,
-        private mfa: MfaService
+        private mfa: MfaService,
+        private emailChanges: IEmailChangeRepository,
+        private audit: IAuditRepository
     ) {}
 
     public async sendVerification(
@@ -38,8 +60,6 @@ export class AccountService {
     ): Promise<void> {
         const normalized = email?.trim().toLowerCase();
 
-        // Always return silently for invalid/missing accounts so this endpoint
-        // cannot be used to enumerate registered email addresses.
         if (!normalized || !EMAIL_PATTERN.test(normalized)) {
             return;
         }
@@ -94,7 +114,6 @@ export class AccountService {
     ): Promise<void> {
         const normalized = email?.trim().toLowerCase();
 
-        // Same response for every email to prevent account enumeration.
         if (!normalized || !EMAIL_PATTERN.test(normalized)) {
             return;
         }
@@ -164,9 +183,9 @@ export class AccountService {
             );
         }
 
-        // Password reset invalidates every existing refresh session.
         await this.sessions.revokeAllByUserId(
-            record.userId
+            record.userId,
+            "password_reset"
         );
     }
 
@@ -193,8 +212,10 @@ export class AccountService {
             code
         );
 
-        // Force a fresh login so the new JWT proves MFA is enabled.
-        await this.sessions.revokeAllByUserId(userId);
+        await this.sessions.revokeAllByUserId(
+            userId,
+            "mfa_enabled"
+        );
 
         return recoveryCodes;
     }
@@ -245,23 +266,43 @@ export class AccountService {
             recoveryCode
         );
 
-        await this.sessions.revokeAllByUserId(userId);
+        await this.sessions.revokeAllByUserId(
+            userId,
+            "mfa_disabled"
+        );
     }
 
-    // Account-management methods below are already used by the service layer
-    // and will be exposed through dedicated routes in step 10/12.
+    public async getProfile(
+        userId: number
+    ): Promise<PublicUser> {
+        return this.toPublic(
+            await this.requireUser(userId)
+        );
+    }
+
     public async updateProfile(
         userId: number,
         input: {
-            name: string;
-            lastname: string;
-            username: string;
+            name?: string;
+            lastname?: string;
+            username?: string;
             avatarUrl?: string | null;
-        }
+        },
+        context: AccountAuditContext = {}
     ): Promise<PublicUser> {
-        const name = input.name?.trim();
-        const lastname = input.lastname?.trim();
-        const username = input.username?.trim();
+        const current = await this.requireUser(userId);
+        const name = input.name === undefined
+            ? current.name
+            : input.name.trim();
+        const lastname = input.lastname === undefined
+            ? current.lastname
+            : input.lastname.trim();
+        const username = input.username === undefined
+            ? current.username
+            : input.username.trim();
+        const avatarUrl = input.avatarUrl === undefined
+            ? current.avatarUrl
+            : input.avatarUrl?.trim() || null;
 
         if (
             !name ||
@@ -278,32 +319,221 @@ export class AccountService {
             );
         }
 
-        const updated = await this.users.updateProfile(
-            userId,
-            {
-                name,
-                lastname,
-                username,
-                avatarUrl: input.avatarUrl?.trim() || null
-            }
-        );
+        if (avatarUrl) {
+            this.validateHttpUrl(avatarUrl);
+        }
 
-        if (!updated) {
+        if (
+            username !== current.username &&
+            await this.users.existsByUsernameExcludingUser(
+                username,
+                userId
+            )
+        ) {
             throw new HttpError(
-                404,
-                "User not found."
+                409,
+                "Username is already taken."
             );
         }
+
+        try {
+            const updated = await this.users.updateProfile(
+                userId,
+                {
+                    name,
+                    lastname,
+                    username,
+                    avatarUrl
+                }
+            );
+
+            if (!updated) {
+                throw new HttpError(
+                    404,
+                    "User not found."
+                );
+            }
+        } catch (error) {
+            if (this.isDuplicateEntry(error)) {
+                throw new HttpError(
+                    409,
+                    "Username is already taken."
+                );
+            }
+
+            throw error;
+        }
+
+        await this.safeAudit(
+            userId,
+            "account.profile_updated",
+            context,
+            null
+        );
 
         return this.toPublic(
             await this.requireUser(userId)
         );
     }
 
+    public async requestEmailChange(
+        userId: number,
+        input: {
+            newEmail: string;
+            password: string;
+            code?: string;
+            recoveryCode?: string;
+        },
+        context: AccountAuditContext = {}
+    ): Promise<void> {
+        const user = await this.requireUser(userId);
+        const newEmail = input.newEmail?.trim().toLowerCase();
+
+        if (
+            !newEmail ||
+            newEmail.length > 120 ||
+            !EMAIL_PATTERN.test(newEmail)
+        ) {
+            throw new HttpError(
+                400,
+                "Invalid email address."
+            );
+        }
+
+        if (newEmail === user.email.toLowerCase()) {
+            throw new HttpError(
+                400,
+                "New email must be different from the current email."
+            );
+        }
+
+        await this.requirePassword(
+            user,
+            input.password
+        );
+
+        await this.mfa.verifyLogin(
+            user,
+            input.code,
+            input.recoveryCode
+        );
+
+        if (
+            await this.users.existsByEmailExcludingUser(
+                newEmail,
+                userId
+            )
+        ) {
+            throw new HttpError(
+                409,
+                "Email address is already in use."
+            );
+        }
+
+        const raw = randomToken(32);
+
+        await this.emailChanges.create(
+            userId,
+            sha256(raw),
+            newEmail,
+            new Date(Date.now() + 60 * 60 * 1000)
+        );
+
+        await this.email.sendEmailChangeConfirmation(
+            newEmail,
+            raw
+        );
+
+        await this.safeAudit(
+            userId,
+            "account.email_change_requested",
+            context,
+            { newEmail }
+        );
+    }
+
+    public async confirmEmailChange(
+        rawToken: string,
+        context: AccountAuditContext = {}
+    ): Promise<void> {
+        const token = rawToken?.trim();
+
+        if (!token || token.length > 500) {
+            throw new HttpError(
+                400,
+                "Email change token is invalid or expired."
+            );
+        }
+
+        let changed;
+
+        try {
+            changed = await this.emailChanges.confirm(
+                sha256(token)
+            );
+        } catch (error) {
+            if (this.isDuplicateEntry(error)) {
+                throw new HttpError(
+                    409,
+                    "Email address is already in use."
+                );
+            }
+
+            throw error;
+        }
+
+        if (!changed) {
+            throw new HttpError(
+                400,
+                "Email change token is invalid or expired."
+            );
+        }
+
+        await Promise.all([
+            this.sessions.revokeAllByUserId(
+                changed.userId,
+                "email_changed"
+            ),
+            this.tokens.revokeActiveForUser(
+                changed.userId,
+                AccountTokenType.PASSWORD_RESET
+            ),
+            this.tokens.revokeActiveForUser(
+                changed.userId,
+                AccountTokenType.EMAIL_VERIFICATION
+            )
+        ]);
+
+        try {
+            await this.email.sendEmailChangedNotice(
+                changed.oldEmail,
+                changed.newEmail
+            );
+        } catch (error) {
+            console.error(
+                "Email change security notice enqueue failed",
+                error
+            );
+        }
+
+        await this.safeAudit(
+            changed.userId,
+            "account.email_changed",
+            context,
+            {
+                oldEmail: changed.oldEmail,
+                newEmail: changed.newEmail
+            }
+        );
+    }
+
     public async changePassword(
         userId: number,
         currentPassword: string,
-        newPassword: string
+        newPassword: string,
+        code?: string,
+        recoveryCode?: string,
+        context: AccountAuditContext = {}
     ): Promise<void> {
         this.validatePassword(newPassword);
 
@@ -314,40 +544,187 @@ export class AccountService {
             currentPassword
         );
 
-        if (await bcrypt.compare(newPassword, user.passwordHash)) {
+        await this.mfa.verifyLogin(
+            user,
+            code,
+            recoveryCode
+        );
+
+        if (
+            await bcrypt.compare(
+                newPassword,
+                user.passwordHash
+            )
+        ) {
             throw new HttpError(
                 400,
                 "New password must be different from the current password."
             );
         }
 
-        await this.users.updatePassword(
+        const updated = await this.users.updatePassword(
             userId,
             await bcrypt.hash(newPassword, 12)
         );
 
-        await this.sessions.revokeAllByUserId(userId);
+        if (!updated) {
+            throw new HttpError(
+                404,
+                "User not found."
+            );
+        }
+
+        await Promise.all([
+            this.sessions.revokeAllByUserId(
+                userId,
+                "password_changed"
+            ),
+            this.tokens.revokeActiveForUser(
+                userId,
+                AccountTokenType.PASSWORD_RESET
+            )
+        ]);
+
+        try {
+            await this.email.sendPasswordChangedNotice(
+                user.email
+            );
+        } catch (error) {
+            console.error(
+                "Password changed notice enqueue failed",
+                error
+            );
+        }
+
+        await this.safeAudit(
+            userId,
+            "account.password_changed",
+            context,
+            null
+        );
+    }
+
+    public async listSessions(
+        userId: number,
+        currentSessionId: string
+    ): Promise<AccountSessionView[]> {
+        await this.requireUser(userId);
+
+        const sessions = await this.sessions.listActiveByUserId(
+            userId
+        );
+
+        return sessions.map(
+            (session) => this.toSessionView(
+                session,
+                currentSessionId
+            )
+        );
+    }
+
+    public async revokeSession(
+        userId: number,
+        sessionId: string,
+        context: AccountAuditContext = {}
+    ): Promise<void> {
+        const revoked = await this.sessions.revokeByIdForUser(
+            userId,
+            sessionId,
+            "user_revoked"
+        );
+
+        if (!revoked) {
+            throw new HttpError(
+                404,
+                "Active session not found."
+            );
+        }
+
+        await this.safeAudit(
+            userId,
+            "account.session_revoked",
+            context,
+            { sessionId }
+        );
     }
 
     public async logoutAll(
-        userId: number
+        userId: number,
+        context: AccountAuditContext = {}
     ): Promise<void> {
-        await this.sessions.revokeAllByUserId(userId);
+        await this.requireUser(userId);
+
+        await this.sessions.revokeAllByUserId(
+            userId,
+            "logout_all"
+        );
+
+        await this.safeAudit(
+            userId,
+            "account.sessions_revoked_all",
+            context,
+            null
+        );
     }
 
     public async deactivate(
         userId: number,
-        password: string
+        password: string,
+        code?: string,
+        recoveryCode?: string,
+        context: AccountAuditContext = {}
     ): Promise<void> {
         const user = await this.requireUser(userId);
+
+        if (user.role === UserRole.ADMIN) {
+            throw new HttpError(
+                403,
+                "Admin accounts cannot be deactivated through self-service."
+            );
+        }
 
         await this.requirePassword(
             user,
             password
         );
 
-        await this.users.deactivate(userId);
-        await this.sessions.revokeAllByUserId(userId);
+        await this.mfa.verifyLogin(
+            user,
+            code,
+            recoveryCode
+        );
+
+        const deactivated = await this.users.deactivate(userId);
+
+        if (!deactivated) {
+            throw new HttpError(
+                404,
+                "User not found."
+            );
+        }
+
+        await this.sessions.revokeAllByUserId(
+            userId,
+            "account_deactivated"
+        );
+
+        try {
+            await this.email.sendAccountDeactivatedNotice(
+                user.email
+            );
+        } catch (error) {
+            console.error(
+                "Account deactivation notice enqueue failed",
+                error
+            );
+        }
+
+        await this.safeAudit(
+            userId,
+            "account.deactivated",
+            context,
+            null
+        );
     }
 
     private async issueVerification(
@@ -394,7 +771,10 @@ export class AccountService {
     ): Promise<void> {
         if (
             !password ||
-            !await bcrypt.compare(password, user.passwordHash)
+            !await bcrypt.compare(
+                password,
+                user.passwordHash
+            )
         ) {
             throw new HttpError(
                 401,
@@ -416,6 +796,76 @@ export class AccountService {
                 "Password must contain 12 to 128 characters."
             );
         }
+    }
+
+    private validateHttpUrl(
+        value: string
+    ): void {
+        try {
+            const url = new URL(value);
+
+            if (
+                url.protocol !== "http:" &&
+                url.protocol !== "https:"
+            ) {
+                throw new Error("unsupported protocol");
+            }
+        } catch {
+            throw new HttpError(
+                400,
+                "Avatar URL must be a valid HTTP(S) URL."
+            );
+        }
+    }
+
+    private toSessionView(
+        session: AuthSession,
+        currentSessionId: string
+    ): AccountSessionView {
+        return {
+            sessionId: session.sessionId,
+            ipAddress: session.ipAddress,
+            userAgent: session.userAgent,
+            createdAt: session.createdAt,
+            lastUsedAt: session.lastUsedAt,
+            expiresAt: session.expiresAt,
+            current: session.sessionId === currentSessionId
+        };
+    }
+
+    private async safeAudit(
+        actorUserId: number,
+        action: string,
+        context: AccountAuditContext,
+        metadata: Record<string, unknown> | null
+    ): Promise<void> {
+        try {
+            await this.audit.create({
+                actorUserId,
+                action,
+                entityType: "user",
+                entityId: String(actorUserId),
+                requestId: context.requestId ?? null,
+                ipAddress: context.ipAddress ?? null,
+                metadata
+            });
+        } catch (error) {
+            console.error(
+                `Audit write failed for ${action}`,
+                error
+            );
+        }
+    }
+
+    private isDuplicateEntry(
+        error: unknown
+    ): boolean {
+        return (
+            typeof error === "object" &&
+            error !== null &&
+            "code" in error &&
+            (error as { code?: unknown }).code === "ER_DUP_ENTRY"
+        );
     }
 
     private toPublic(

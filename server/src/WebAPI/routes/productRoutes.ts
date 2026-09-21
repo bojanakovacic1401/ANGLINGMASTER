@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { RequestHandler, Router } from "express";
 import { ProductController } from "../controllers/ProductController";
 import { ProductImageController } from "../controllers/ProductImageController";
 import {
@@ -22,30 +22,35 @@ import {
 
 export function createProductRoutes(
     controller: ProductController,
-    imageController: ProductImageController
+    imageController: ProductImageController,
+    listSearchLimiter?: RequestHandler
 ): Router {
     const router = Router();
 
     router.get(
         "/",
+        ...(listSearchLimiter ? [listSearchLimiter] : []),
         validateRequest(validatePagination30Request),
         controller.list
     );
 
     router.get(
         "/search",
+        ...(listSearchLimiter ? [listSearchLimiter] : []),
         validateRequest(validateProductSearchRequest),
         controller.search
     );
 
     router.get(
         "/category/:category",
+        ...(listSearchLimiter ? [listSearchLimiter] : []),
         validateRequest(validateCategoryParamRequest),
         controller.byCategory
     );
 
     router.get(
         "/:id/images",
+        ...(listSearchLimiter ? [listSearchLimiter] : []),
         validateRequest(validateProductIdRequest),
         imageController.list
     );

@@ -61,6 +61,7 @@ type ProductRow = RowDataPacket & {
 type ReservationRow = RowDataPacket & {
     product_id: number;
     quantity: number;
+    reservation_type: "card_payment" | "cod_confirmation";
     expires_at: Date;
 };
 
@@ -150,12 +151,53 @@ export class OrderService {
                 FROM users
                 WHERE user_id = ? AND is_active = TRUE
                 LIMIT 1
+                FOR UPDATE
                 `,
                 [userId]
             );
 
             if (userRows.length === 0) {
                 throw new HttpError(401, "User account is not available.");
+            }
+
+            if (input.paymentMethod === PaymentMethod.CASH) {
+                const [countRows] = await connection.query<
+                    (RowDataPacket & { total: number })[]
+                >(
+                    `SELECT COUNT(*) AS total
+                     FROM orders
+                     WHERE user_id = ?
+                       AND payment_method = 'cash'
+                       AND payment_status = 'unpaid'
+                       AND status IN ('pending','confirmed','processing','shipped')`,
+                    [userId]
+                );
+
+                if (Number(countRows[0]?.total ?? 0) >= env.MAX_ACTIVE_COD_ORDERS) {
+                    throw new HttpError(
+                        429,
+                        "Too many active cash-on-delivery orders. Confirm or complete an existing order first."
+                    );
+                }
+            } else {
+                const [countRows] = await connection.query<
+                    (RowDataPacket & { total: number })[]
+                >(
+                    `SELECT COUNT(DISTINCT r.order_id) AS total
+                     FROM inventory_reservations r
+                     INNER JOIN orders o ON o.order_id = r.order_id
+                     WHERE o.user_id = ?
+                       AND r.reservation_type = 'card_payment'
+                       AND r.status = 'active'`,
+                    [userId]
+                );
+
+                if (Number(countRows[0]?.total ?? 0) >= env.MAX_ACTIVE_CARD_RESERVATIONS) {
+                    throw new HttpError(
+                        429,
+                        "Too many active card checkout reservations. Finish or wait for an existing checkout to expire."
+                    );
+                }
             }
 
             let subtotalMinor = 0n;
@@ -242,10 +284,11 @@ export class OrderService {
                     ? PaymentStatus.PENDING
                     : PaymentStatus.UNPAID;
 
-            const orderStatus =
-                input.paymentMethod === PaymentMethod.CARD
-                    ? OrderStatus.PENDING
-                    : OrderStatus.CONFIRMED;
+            const orderStatus = OrderStatus.PENDING;
+            const codConfirmationExpiresAt =
+                input.paymentMethod === PaymentMethod.CASH
+                    ? new Date(Date.now() + env.COD_CONFIRMATION_MINUTES * 60_000)
+                    : null;
 
             const [orderResult] = await connection.query<ResultSetHeader>(
                 `
@@ -269,9 +312,10 @@ export class OrderService {
                     payment_status,
                     payment_method,
                     shipping_method,
+                    cod_confirmation_expires_at,
                     terms_version
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, ?, ?, ?, ?, ?)
                 `,
                 [
                     orderNumber,
@@ -291,6 +335,7 @@ export class OrderService {
                     paymentStatus,
                     input.paymentMethod,
                     input.shippingMethod,
+                    codConfirmationExpiresAt,
                     termsVersion
                 ]
             );
@@ -343,31 +388,40 @@ export class OrderService {
                     throw new HttpError(409, "Stock changed during checkout. Try again.");
                 }
 
-                if (input.paymentMethod === PaymentMethod.CARD) {
-                    await connection.query<ResultSetHeader>(
-                        `
-                        INSERT INTO inventory_reservations
-                        (
-                            order_id,
-                            product_id,
-                            quantity,
-                            status,
-                            expires_at
-                        )
-                        VALUES (
-                            ?, ?, ?, ?,
-                            DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? MINUTE)
-                        )
-                        `,
-                        [
-                            orderId,
-                            product.productId,
-                            product.quantity,
-                            InventoryReservationStatus.ACTIVE,
-                            env.RESERVATION_MINUTES
-                        ]
-                    );
-                }
+                const reservationType =
+                    input.paymentMethod === PaymentMethod.CARD
+                        ? "card_payment"
+                        : "cod_confirmation";
+                const reservationMinutes =
+                    input.paymentMethod === PaymentMethod.CARD
+                        ? env.RESERVATION_MINUTES
+                        : env.COD_CONFIRMATION_MINUTES;
+
+                await connection.query<ResultSetHeader>(
+                    `
+                    INSERT INTO inventory_reservations
+                    (
+                        order_id,
+                        product_id,
+                        quantity,
+                        reservation_type,
+                        status,
+                        expires_at
+                    )
+                    VALUES (
+                        ?, ?, ?, ?, ?,
+                        DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? MINUTE)
+                    )
+                    `,
+                    [
+                        orderId,
+                        product.productId,
+                        product.quantity,
+                        reservationType,
+                        InventoryReservationStatus.ACTIVE,
+                        reservationMinutes
+                    ]
+                );
 
                 createdItems.push(
                     new OrderItem(
@@ -405,6 +459,12 @@ export class OrderService {
                 paymentStatus,
                 input.paymentMethod,
                 input.shippingMethod,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
                 termsVersion,
                 now,
                 now,
@@ -608,6 +668,95 @@ export class OrderService {
         return released;
     }
 
+    private async expireUnconfirmedCashOrder(orderId: number): Promise<boolean> {
+        this.validateOrderId(orderId);
+        const connection = await this.db.getConnection();
+
+        try {
+            await connection.beginTransaction();
+
+            const [orders] = await connection.query<OrderStateRow[]>(
+                `SELECT order_id, payment_method, payment_status, status
+                 FROM orders
+                 WHERE order_id = ?
+                 FOR UPDATE`,
+                [orderId]
+            );
+
+            if (orders.length === 0) {
+                await connection.commit();
+                return false;
+            }
+
+            const order = orders[0];
+            if (order.payment_method !== PaymentMethod.CASH || order.status !== OrderStatus.PENDING) {
+                await connection.commit();
+                return false;
+            }
+
+            const [reservations] = await connection.query<
+                (ReservationRow & { is_expired: number | boolean })[]
+            >(
+                `SELECT product_id, quantity, reservation_type, expires_at,
+                        (expires_at <= CURRENT_TIMESTAMP) AS is_expired
+                 FROM inventory_reservations
+                 WHERE order_id = ?
+                   AND reservation_type = 'cod_confirmation'
+                   AND status = 'active'
+                 FOR UPDATE`,
+                [orderId]
+            );
+
+            if (
+                reservations.length === 0 ||
+                reservations.some((row) => !Boolean(row.is_expired))
+            ) {
+                await connection.commit();
+                return false;
+            }
+
+            for (const reservation of reservations) {
+                await connection.query<ResultSetHeader>(
+                    `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
+                    [reservation.quantity, reservation.product_id]
+                );
+            }
+
+            await connection.query<ResultSetHeader>(
+                `UPDATE inventory_reservations
+                 SET status = ?,
+                     released_at = COALESCE(released_at, CURRENT_TIMESTAMP),
+                     consumed_at = NULL,
+                     release_reason = ?
+                 WHERE order_id = ?
+                   AND reservation_type = 'cod_confirmation'
+                   AND status = ?`,
+                [
+                    InventoryReservationStatus.EXPIRED,
+                    InventoryReservationReleaseReason.COD_CONFIRMATION_TIMEOUT,
+                    orderId,
+                    InventoryReservationStatus.ACTIVE
+                ]
+            );
+
+            await connection.query<ResultSetHeader>(
+                `UPDATE orders
+                 SET status = ?,
+                     cancelled_at = COALESCE(cancelled_at, CURRENT_TIMESTAMP)
+                 WHERE order_id = ?`,
+                [OrderStatus.CANCELLED, orderId]
+            );
+
+            await connection.commit();
+            return true;
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
+    }
+
     /**
      * Restores stock for an unpaid card order exactly once.
      *
@@ -693,6 +842,7 @@ export class OrderService {
                     (expires_at <= CURRENT_TIMESTAMP) AS is_expired
                 FROM inventory_reservations
                 WHERE order_id = ?
+                  AND reservation_type = 'card_payment'
                   AND status = ?
                 FOR UPDATE
                 `,
@@ -784,12 +934,31 @@ export class OrderService {
 
         const allowed: Partial<Record<OrderStatus, OrderStatus[]>> = {
             [OrderStatus.CONFIRMED]: [OrderStatus.PROCESSING],
-            [OrderStatus.PROCESSING]: [OrderStatus.SHIPPED],
-            [OrderStatus.SHIPPED]: [OrderStatus.DELIVERED]
+            [OrderStatus.PROCESSING]: (
+                order.shippingMethod === ShippingMethod.IN_STORE
+                    ? [OrderStatus.DELIVERED]
+                    : []
+            )
         };
 
+        if (
+            order.shippingMethod === ShippingMethod.DELIVERY &&
+            (
+                targetStatus === OrderStatus.SHIPPED ||
+                targetStatus === OrderStatus.DELIVERED
+            )
+        ) {
+            throw new HttpError(
+                409,
+                "Courier delivery status is managed through the shipping endpoints."
+            );
+        }
+
         if (!(allowed[order.status] ?? []).includes(targetStatus)) {
-            throw new HttpError(409, `Invalid order status transition: ${order.status} -> ${targetStatus}.`);
+            throw new HttpError(
+                409,
+                `Invalid order status transition: ${order.status} -> ${targetStatus}.`
+            );
         }
 
         const updated = await this.orderRepository.updateStatus(orderId, targetStatus);
@@ -808,6 +977,104 @@ export class OrderService {
                     orderId,
                     emailError
                 );
+            }
+        }
+    }
+
+    public async confirmCashOnDeliveryOrder(
+        orderId: number,
+        adminUserId: number
+    ): Promise<void> {
+        this.validateOrderId(orderId);
+        this.validateUserId(adminUserId);
+        const connection = await this.db.getConnection();
+
+        try {
+            await connection.beginTransaction();
+
+            const [rows] = await connection.query<OrderStateRow[]>(
+                `SELECT order_id, payment_method, payment_status, status
+                 FROM orders
+                 WHERE order_id = ?
+                 FOR UPDATE`,
+                [orderId]
+            );
+
+            if (rows.length === 0) {
+                throw new HttpError(404, "Order not found.");
+            }
+
+            const order = rows[0];
+
+            if (order.payment_method !== PaymentMethod.CASH) {
+                throw new HttpError(409, "Order is not a cash-on-delivery order.");
+            }
+
+            if (order.status === OrderStatus.CANCELLED) {
+                throw new HttpError(409, "Cancelled order cannot be confirmed.");
+            }
+
+            if (order.status !== OrderStatus.PENDING) {
+                await connection.commit();
+                return;
+            }
+
+            const [reservations] = await connection.query<
+                (ReservationRow & { is_expired: number | boolean })[]
+            >(
+                `SELECT product_id, quantity, reservation_type, expires_at,
+                        (expires_at <= CURRENT_TIMESTAMP) AS is_expired
+                 FROM inventory_reservations
+                 WHERE order_id = ?
+                   AND reservation_type = 'cod_confirmation'
+                   AND status = 'active'
+                 FOR UPDATE`,
+                [orderId]
+            );
+
+            if (reservations.length === 0 || reservations.some((row) => Boolean(row.is_expired))) {
+                throw new HttpError(409, "COD confirmation window has expired.");
+            }
+
+            await connection.query<ResultSetHeader>(
+                `UPDATE inventory_reservations
+                 SET status = ?,
+                     consumed_at = COALESCE(consumed_at, CURRENT_TIMESTAMP),
+                     released_at = NULL,
+                     release_reason = NULL
+                 WHERE order_id = ?
+                   AND reservation_type = 'cod_confirmation'
+                   AND status = ?`,
+                [
+                    InventoryReservationStatus.CONSUMED,
+                    orderId,
+                    InventoryReservationStatus.ACTIVE
+                ]
+            );
+
+            await connection.query<ResultSetHeader>(
+                `UPDATE orders
+                 SET status = ?,
+                     cod_confirmed_at = COALESCE(cod_confirmed_at, CURRENT_TIMESTAMP),
+                     cod_confirmed_by = COALESCE(cod_confirmed_by, ?)
+                 WHERE order_id = ?`,
+                [OrderStatus.CONFIRMED, adminUserId, orderId]
+            );
+
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
+
+        const refreshed = await this.orderRepository.findById(orderId);
+        if (refreshed) {
+            try {
+                await this.emailService.sendOrderStatus(refreshed);
+            } catch (error) {
+                console.error("Failed to queue COD confirmation email", orderId, error);
             }
         }
     }
@@ -844,6 +1111,13 @@ export class OrderService {
                 throw new HttpError(
                     409,
                     "Cancelled order cannot be marked as paid."
+                );
+            }
+
+            if (order.status === OrderStatus.PENDING) {
+                throw new HttpError(
+                    409,
+                    "Cash-on-delivery order must be confirmed before it can be marked as paid."
                 );
             }
 
@@ -919,6 +1193,25 @@ export class OrderService {
                 throw new HttpError(409, "Shipped or delivered order cannot be cancelled with this operation.");
             }
 
+            const [currentShipments] = await connection.query<RowDataPacket[]>(
+                `
+                SELECT shipment_id
+                FROM shipments
+                WHERE order_id = ?
+                  AND is_current = TRUE
+                LIMIT 1
+                FOR UPDATE
+                `,
+                [orderId]
+            );
+
+            if (currentShipments.length > 0) {
+                throw new HttpError(
+                    409,
+                    "Cancel the current shipment before cancelling the order."
+                );
+            }
+
             if (
                 order.payment_status === PaymentStatus.PAID ||
                 order.payment_status === PaymentStatus.PARTIALLY_REFUNDED
@@ -984,20 +1277,37 @@ export class OrderService {
                     );
                 }
             } else {
-                const [items] = await connection.query<OrderItemStockRow[]>(
-                    `
-                    SELECT product_id, quantity
-                    FROM order_items
-                    WHERE order_id = ?
-                    FOR UPDATE
-                    `,
+                const [reservations] = await connection.query<ReservationRow[]>(
+                    `SELECT product_id, quantity, reservation_type, expires_at
+                     FROM inventory_reservations
+                     WHERE order_id = ?
+                       AND reservation_type = 'cod_confirmation'
+                       AND status IN ('active','consumed')
+                     FOR UPDATE`,
                     [orderId]
                 );
 
-                for (const item of items) {
+                for (const reservation of reservations) {
                     await connection.query<ResultSetHeader>(
                         `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
-                        [item.quantity, item.product_id]
+                        [reservation.quantity, reservation.product_id]
+                    );
+                }
+
+                if (reservations.length > 0) {
+                    await connection.query<ResultSetHeader>(
+                        `UPDATE inventory_reservations
+                         SET status = ?,
+                             released_at = COALESCE(released_at, CURRENT_TIMESTAMP),
+                             release_reason = ?
+                         WHERE order_id = ?
+                           AND reservation_type = 'cod_confirmation'
+                           AND status IN ('active','consumed')`,
+                        [
+                            InventoryReservationStatus.RELEASED,
+                            InventoryReservationReleaseReason.ADMIN_CANCELLED,
+                            orderId
+                        ]
                     );
                 }
             }
@@ -1012,7 +1322,8 @@ export class OrderService {
                 `
                 UPDATE orders
                 SET status = ?,
-                    payment_status = ?
+                    payment_status = ?,
+                    cancelled_at = COALESCE(cancelled_at, CURRENT_TIMESTAMP)
                 WHERE order_id = ?
                 `,
                 [OrderStatus.CANCELLED, cancelledPaymentStatus, orderId]
@@ -1045,7 +1356,7 @@ export class OrderService {
      * Call this from a scheduled worker/cron. It is safe to run repeatedly;
      * releaseUnpaidCardOrder is idempotent for already-released orders.
      */
-    public async releaseExpiredCardReservations(
+    public async releaseExpiredReservations(
         limit = env.RESERVATION_CLEANUP_BATCH_SIZE
     ): Promise<number> {
         if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
@@ -1088,13 +1399,35 @@ export class OrderService {
 
             for (const row of rows) {
                 try {
-                    const didRelease =
-                        await this.expireCardOrderReservation(
-                            row.order_id
-                        );
+                    const [orderRows] = await lockConnection.query<
+                        (RowDataPacket & { payment_method: PaymentMethod })[]
+                    >(
+                        `SELECT payment_method FROM orders WHERE order_id = ? LIMIT 1`,
+                        [row.order_id]
+                    );
+
+                    const didRelease = orderRows[0]?.payment_method === PaymentMethod.CASH
+                        ? await this.expireUnconfirmedCashOrder(row.order_id)
+                        : await this.expireCardOrderReservation(row.order_id);
 
                     if (didRelease) {
                         released += 1;
+
+                        if (orderRows[0]?.payment_method === PaymentMethod.CASH) {
+                            const refreshed = await this.orderRepository.findById(row.order_id);
+
+                            if (refreshed) {
+                                try {
+                                    await this.emailService.sendOrderStatus(refreshed);
+                                } catch (emailError) {
+                                    console.error(
+                                        "Failed to queue expired COD order email",
+                                        row.order_id,
+                                        emailError
+                                    );
+                                }
+                            }
+                        }
                     }
                 } catch (error) {
                     // One bad order must not stop cleanup for every other order.
@@ -1197,9 +1530,19 @@ export class OrderService {
                 throw new HttpError(400, "Invalid quantity.");
             }
 
+            const combinedQuantity =
+                (quantities.get(item.productId) ?? 0) + item.quantity;
+
+            if (combinedQuantity > 1000) {
+                throw new HttpError(
+                    400,
+                    "Total quantity for one product cannot exceed 1000."
+                );
+            }
+
             quantities.set(
                 item.productId,
-                (quantities.get(item.productId) ?? 0) + item.quantity
+                combinedQuantity
             );
         }
 

@@ -4,7 +4,10 @@ import jwt, { SignOptions } from "jsonwebtoken";
 import { User, PublicUser } from "../Domain/models/User";
 import { UserRole } from "../Domain/enums/UserRole";
 import { IUserRepository } from "../Domain/repositories/IUserRepository";
-import { IAuthSessionRepository } from "../Domain/repositories/IAuthSessionRepository";
+import {
+    IAuthSessionRepository,
+    SessionClientContext
+} from "../Domain/repositories/IAuthSessionRepository";
 import { HttpError } from "../Middleware/errorMiddleware";
 import { env } from "../config/env";
 import { MfaService } from "./MfaService";
@@ -106,20 +109,18 @@ export class UserService {
         try {
             await this.account.sendVerification(user.id);
         } catch (error) {
-            // Registration must not be rolled back because an email provider
-            // is temporarily unavailable. The user can resend verification.
             console.error(
                 "Verification email enqueue failed",
                 error
             );
         }
 
-        // Do not create an authenticated session until email ownership is proven.
         return this.toPublic(user);
     }
 
     public async login(
-        input: LoginInput
+        input: LoginInput,
+        context: SessionClientContext = {}
     ): Promise<AuthResponse> {
         const email = input.email?.trim().toLowerCase();
         const password = input.password ?? "";
@@ -156,59 +157,60 @@ export class UserService {
             input.recoveryCode
         );
 
-        return this.createAuthResponse(user);
+        return this.createAuthResponse(
+            user,
+            context
+        );
     }
 
     public async refresh(
-        raw: string
+        raw: string,
+        context: SessionClientContext = {}
     ): Promise<AuthResponse> {
-        const session = await this.sessions.findByRefreshTokenHash(
-            this.hash(raw)
+        const oldHash = this.hash(raw);
+        const token = randomBytes(48).toString("base64url");
+        const expires = this.refreshExpiry();
+
+        const rotation = await this.sessions.rotateAtomic(
+            oldHash,
+            this.hash(token),
+            expires,
+            context
         );
 
-        if (
-            !session ||
-            session.revokedAt ||
-            session.expiresAt.getTime() <= Date.now()
-        ) {
+        if (rotation.status === "replay") {
+            throw new HttpError(
+                401,
+                "Refresh token replay detected. The session has been revoked."
+            );
+        }
+
+        if (rotation.status !== "rotated") {
             throw new HttpError(
                 401,
                 "Refresh session is invalid or expired."
             );
         }
 
-        const user = await this.users.findById(
-            session.userId
-        );
+        const session = rotation.session;
+        const user = await this.users.findById(session.userId);
 
         if (!user?.isActive || !user.emailVerifiedAt) {
+            await this.sessions.revokeByIdForUser(
+                session.userId,
+                session.sessionId,
+                "account_unavailable"
+            );
+
             throw new HttpError(
                 401,
                 "User account is not available."
             );
         }
 
-        const token = randomBytes(48)
-            .toString("base64url");
-
-        const expires = this.refreshExpiry();
-
-        if (
-            !await this.sessions.rotate(
-                session.sessionId,
-                this.hash(token),
-                expires
-            )
-        ) {
-            throw new HttpError(
-                401,
-                "Refresh session is invalid or expired."
-            );
-        }
-
         return {
             user: this.toPublic(user),
-            accessToken: this.sign(user),
+            accessToken: this.sign(user, session.sessionId),
             refreshToken: token,
             refreshExpiresAt: expires
         };
@@ -219,7 +221,8 @@ export class UserService {
     ): Promise<void> {
         if (raw) {
             await this.sessions.revokeByRefreshTokenHash(
-                this.hash(raw)
+                this.hash(raw),
+                "logout"
             );
         }
     }
@@ -240,30 +243,41 @@ export class UserService {
     }
 
     private async createAuthResponse(
-        user: User
+        user: User,
+        context: SessionClientContext
     ): Promise<AuthResponse> {
         const refreshToken = randomBytes(48)
             .toString("base64url");
 
         const refreshExpiresAt = this.refreshExpiry();
+        const sessionId = randomUUID();
+        const now = new Date();
 
         await this.sessions.create({
-            sessionId: randomUUID(),
+            sessionId,
             userId: user.id,
             refreshTokenHash: this.hash(refreshToken),
+            ipAddress: context.ipAddress ?? null,
+            userAgent: context.userAgent ?? null,
             expiresAt: refreshExpiresAt,
-            revokedAt: null
+            revokedAt: null,
+            revokedReason: null,
+            createdAt: now,
+            lastUsedAt: now
         });
 
         return {
             user: this.toPublic(user),
-            accessToken: this.sign(user),
+            accessToken: this.sign(user, sessionId),
             refreshToken,
             refreshExpiresAt
         };
     }
 
-    private sign(user: User): string {
+    private sign(
+        user: User,
+        sessionId: string
+    ): string {
         const options: SignOptions = {
             expiresIn: "15m",
             issuer: "anglingmaster-api",
@@ -274,7 +288,8 @@ export class UserService {
             {
                 userId: user.id,
                 role: user.role,
-                mfaEnabled: user.mfaEnabled
+                mfaEnabled: user.mfaEnabled,
+                sessionId
             },
             env.JWT_SECRET,
             options
