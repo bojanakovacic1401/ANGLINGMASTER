@@ -2,6 +2,7 @@ import { Minus, Plus, X } from "lucide-react";
 import type { ShopProduct, ShopProductVariant } from "@/features/products/products.data";
 import { productNameForVariant, variantLabel } from "@/features/products/products.data";
 import { formatPrice } from "@/utils/formatPrice";
+import { useTheme } from "@/hooks/useTheme";
 
 type Props = {
   product: ShopProduct;
@@ -14,13 +15,16 @@ type Props = {
 };
 
 export function CartItemRow({ product, variant, quantity, unitPrice, availableStock, onQuantityChange, onRemove }: Props) {
-  const cover = product.images[0] ?? product.image;
+  const { theme } = useTheme();
+  const cover = theme === "dark"
+    ? product.coverDark ?? product.coverLight ?? product.images[0] ?? product.image
+    : product.coverLight ?? product.image ?? product.images[0] ?? product.coverDark;
   const maxQuantity = Math.max(1, availableStock);
 
   return (
     <article className="cart-line-item">
       <div className="cart-product-thumb product-image-placeholder">
-        {cover ? <img src={cover} alt="" className="relative z-[2] h-full w-full object-contain p-1.5" /> : <span className="cart-product-thumb-label">AM</span>}
+        {cover ? <img src={cover} alt="" className="relative z-[2] h-full w-full object-cover object-center" /> : <span className="cart-product-thumb-label">AM</span>}
       </div>
 
       <div className="min-w-0 flex-1">

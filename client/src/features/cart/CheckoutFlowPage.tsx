@@ -14,7 +14,8 @@ import { CartItemRow } from "./components/CartItemRow";
 import { CheckoutChoice } from "./components/CheckoutChoice";
 import { CheckoutSteps } from "./components/CheckoutSteps";
 import { OrderSummary } from "./components/OrderSummary";
-import checkoutHero from "@/assets/lifestyle/checkout-hero.webp";
+import checkoutHeroDark from "@/assets/lifestyle/cart-hero-dark.png";
+import checkoutHeroLight from "@/assets/lifestyle/cart-hero-light.png";
 
 const cities = [
   "Aleksandrovac", "Aleksinac", "Aranđelovac", "Apatin", "Arilje", "Bačka Palanka", "Bačka Topola", "Bački Petrovac", "Bajina Bašta", "Batočina",
@@ -167,15 +168,26 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
 
   return (
     <>
-      <section className="checkout-hero brand-pattern relative overflow-hidden border-b border-[var(--border)] bg-[var(--hero-bg)]">
-        <img src={checkoutHero} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-center" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[var(--hero-bg)] via-[var(--hero-bg)]/88 to-[var(--hero-bg)]/20 dark:from-[#070b0e] dark:via-[#070b0e]/84 dark:to-black/20" />
-        <Container className="relative py-8 sm:py-10 lg:py-12">
+      <section className="checkout-hero relative min-h-[210px] overflow-hidden border-b border-[var(--border)] bg-[var(--hero-bg)] sm:min-h-[230px] lg:h-[245px]">
+        <img
+          src={checkoutHeroLight}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-[70%_center] dark:hidden"
+        />
+        <img
+          src={checkoutHeroDark}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 hidden h-full w-full object-cover object-[70%_center] dark:block"
+        />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-white/94 via-white/72 to-transparent dark:from-[#070a0d]/96 dark:via-[#070a0d]/74 dark:to-transparent" />
+        <Container className="relative flex h-full min-h-[210px] flex-col justify-center py-6 sm:min-h-[230px] lg:min-h-[245px] lg:py-7">
           <Breadcrumbs items={[{ label: "Početna", href: "/" }, { label: "Korpa i poručivanje" }]} />
-          <div className="mt-5 max-w-3xl">
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.34em] text-brand-500">ANGLING MASTER</p>
-            <h1 className="font-brand text-4xl leading-none text-[var(--text)] sm:text-5xl lg:text-6xl">Korpa i poručivanje</h1>
-            <p className="mt-3 text-base text-[var(--text-muted)] sm:text-lg">Cena, lager i dostava proveravaju se kroz backend pre potvrde porudžbine.</p>
+          <div className="mt-3 max-w-[760px] sm:mt-4">
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.34em] text-brand-500 sm:text-xs">ANGLING MASTER</p>
+            <h1 className="font-brand text-4xl leading-[0.95] text-[var(--text)] sm:text-5xl lg:text-[56px]">Korpa i poručivanje</h1>
+            <p className="mt-2 max-w-[650px] text-sm font-medium text-[var(--text-muted)] sm:mt-3 sm:text-base lg:text-lg">Još samo par koraka do tvoje nove ribolovačke opreme.</p>
           </div>
         </Container>
       </section>

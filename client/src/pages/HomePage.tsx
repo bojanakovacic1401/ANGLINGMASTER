@@ -6,8 +6,8 @@ import { Container } from "@/components/layout/Container";
 import { CategoryCard } from "@/features/home/components/CategoryCard";
 import { listAllProducts } from "@/features/products/product.service";
 import { categoryHref, type ShopProduct } from "@/features/products/products.data";
-import homeHeroLight from "@/assets/lifestyle/home-hero-light-final.png";
-import homeHeroDark from "@/assets/lifestyle/home-hero-dark-final.png";
+import homeHeroLight from "@/assets/lifestyle/home-hero-light-2048x555.png";
+import homeHeroDark from "@/assets/lifestyle/home-hero-dark-exact-user-20260922.png";
 import { useTheme } from "@/hooks/useTheme";
 import waftersCategoryLight from "@/assets/categories/wafters-light.png";
 import waftersCategoryDark from "@/assets/categories/wafters-dark.png";
@@ -32,9 +32,9 @@ const representativeCategories: Array<{ title: string; description: string; href
     backgroundDark: waftersCategoryDark,
   },
   {
-    title: "Kuvane žitarice",
-    description: "Kuvane žitarice kao neizostavni udični mamci.",
-    href: categoryHref("Kuvane žitarice"),
+    title: "Pelete",
+    description: "Pelete za prihranu i mamčenje u različitim uslovima.",
+    href: categoryHref("Pelete"),
   },
   {
     title: "Aditivi",
@@ -66,23 +66,23 @@ export function HomePage() {
 
   return (
     <>
-      <section className="home-hero relative min-h-[560px] overflow-hidden border-b border-[var(--border)] sm:min-h-[520px] lg:aspect-[2048/693] lg:min-h-0">
+      <section className={`home-hero relative min-h-[500px] overflow-hidden sm:min-h-[500px] lg:min-h-0 ${theme === "dark" ? "lg:aspect-[2048/682]" : "lg:aspect-[2048/555]"}`}>
         <img
           src={homeHeroLight}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center dark:hidden"
+          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center dark:hidden lg:object-fill"
         />
         <img
           src={homeHeroDark}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-cover object-center dark:block"
+          className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-fill dark:block"
         />
         <div className="absolute inset-0 z-20">
           <Container className="flex h-full items-center">
             <div className="w-full max-w-[560px]">
-              <p className="mb-4 text-xs font-black uppercase tracking-[0.38em] text-brand-500 sm:text-sm">
+              <p className="mb-8 text-xs font-black uppercase tracking-[0.38em] text-brand-500 sm:text-sm">
                 ANGLING MASTER
               </p>
               <h1
@@ -93,16 +93,17 @@ export function HomePage() {
                 Više od <span className="block text-brand-500">ribolova.</span>
               </h1>
               <p
-                className={`mt-5 max-w-[420px] text-base font-medium leading-7 sm:text-lg ${
+                className={`mt-2 max-w-[430px] text-left text-base font-normal leading-6 sm:text-lg ${
                   theme === "dark" ? "text-white/90" : "text-[#17212b]/90"
                 }`}
               >
-                Kvalitetna prihrana, mamci i oprema za sve ribolovce.
+                Kvalitetna prihrana, mamci i oprema
+                <span className="block">za sve ribolovce.</span>
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link
                   to="/proizvodi"
-                  className="inline-flex h-12 items-center gap-2 rounded-lg bg-brand-500 px-6 text-sm font-black text-white transition hover:bg-brand-600"
+                  className="inline-flex h-12 items-center gap-2 rounded-lg bg-brand-500 px-6 text-sm font-black text-[#070a0d] transition hover:bg-brand-600"
                 >
                   Pogledaj proizvode <ArrowRight size={18} />
                 </Link>
@@ -110,8 +111,8 @@ export function HomePage() {
                   to="/o-nama"
                   className={`inline-flex h-12 items-center gap-2 rounded-lg border px-7 text-sm font-black backdrop-blur-sm transition hover:border-brand-500 hover:text-brand-500 ${
                     theme === "dark"
-                      ? "border-white/45 bg-black/20 text-white"
-                      : "border-[#29323a]/45 bg-white/55 text-[#17212b]"
+                      ? "border-white/35 bg-[#0a0e11]/92 text-white"
+                      : "border-[#29323a]/35 bg-white/80 text-[#17212b]"
                   }`}
                 >
                   Naša priča

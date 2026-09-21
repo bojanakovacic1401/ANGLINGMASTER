@@ -130,6 +130,8 @@ export function ProductsPage() {
         description={query ? `Rezultati pretrage za „${query}“.` : "Sve što vam je potrebno za uspešan ribolov na jednom mestu."}
         backgroundImageDark={productsHeroDark}
         backgroundImageLight={productsHeroLight}
+        compact
+        showProductsBreadcrumb
       />
       <Container className="py-8 sm:py-10 lg:py-12">
         <div className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[270px_minmax(0,1fr)]">
