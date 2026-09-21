@@ -1,2 +1,75 @@
-import { SimplePage } from "./SimplePage";
-export function OrdersPage() { return <SimplePage title="Moje porudžbine" />; }
+import { PackageSearch } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Container } from "@/components/layout/Container";
+import { PageHero } from "@/components/layout/PageHero";
+import { useAuthStore } from "@/features/auth/auth.store";
+import { checkoutErrorMessage, getMyOrders, type OrderRecord } from "@/features/cart/order.service";
+import { formatPrice } from "@/utils/formatPrice";
+
+const statusLabels: Record<string, string> = {
+  pending: "Na čekanju",
+  confirmed: "Potvrđena",
+  processing: "U obradi",
+  shipped: "Poslata",
+  delivered: "Isporučena",
+  cancelled: "Otkazana",
+};
+
+const paymentLabels: Record<string, string> = {
+  unpaid: "Neplaćeno",
+  pending: "Plaćanje u toku",
+  paid: "Plaćeno",
+  failed: "Plaćanje nije uspelo",
+  refunded: "Refundirano",
+  partially_refunded: "Delimično refundirano",
+};
+
+export function OrdersPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const user = useAuthStore((state) => state.user);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const createdId = Number(searchParams.get("created"));
+
+  useEffect(() => {
+    if (!user) {
+      navigate("/prijava", { replace: true, state: { from: "/nalog/porudzbine" } });
+      return;
+    }
+    let active = true;
+    getMyOrders(1, 30)
+      .then((result) => active && setOrders(result.orders))
+      .catch((reason) => active && setError(checkoutErrorMessage(reason)))
+      .finally(() => active && setLoading(false));
+    return () => { active = false; };
+  }, [navigate, user]);
+
+  return (
+    <>
+      <PageHero title="Moje porudžbine" description="Porudžbine i statusi se učitavaju direktno iz baze." />
+      <Container className="py-10 sm:py-12 lg:py-14">
+        {createdId > 0 ? <div className="mb-6 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">Porudžbina #{createdId} je kreirana.</div> : null}
+        {loading ? <div className="grid min-h-[320px] place-items-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div> : error ? <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-5 text-sm font-semibold text-rose-500">{error}</div> : orders.length ? (
+          <div className="space-y-4">
+            {orders.map((order) => (
+              <article key={order.id} className="rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-soft dark:shadow-soft-dark sm:p-6">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-500">Porudžbina #{order.id}</p><h2 className="mt-1 text-lg font-black text-[var(--text)]">{order.orderNumber}</h2><p className="mt-1 text-xs text-[var(--text-muted)]">{order.createdAt ? new Date(order.createdAt).toLocaleString("sr-RS") : ""}</p></div>
+                  <div className="sm:text-right"><p className="text-2xl font-black text-brand-500">{formatPrice(Number(order.totalAmount))}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{order.paymentMethod === "card" ? "Kartica" : "Pouzećem"} · {order.shippingMethod === "delivery" ? "Dostava" : "Preuzimanje"}</p></div>
+                </div>
+                <div className="mt-5 grid gap-3 sm:grid-cols-3"><Info label="Status" value={statusLabels[order.status] ?? order.status} /><Info label="Plaćanje" value={paymentLabels[order.paymentStatus] ?? order.paymentStatus} /><Info label="Dostava" value={Number(order.shippingCost) === 0 ? "Besplatno" : formatPrice(Number(order.shippingCost))} /></div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="grid min-h-[360px] place-items-center rounded-[24px] border border-[var(--border)] bg-[var(--surface)] p-8 text-center"><div><PackageSearch size={42} className="mx-auto text-brand-500" /><h2 className="font-brand mt-4 text-3xl text-[var(--text)]">Još nema porudžbina</h2><p className="mt-2 text-sm text-[var(--text-muted)]">Kada završiš prvu kupovinu, pojaviće se ovde.</p><Link to="/proizvodi" className="mt-6 inline-flex h-11 items-center rounded-xl bg-brand-500 px-5 text-sm font-bold text-white">Pogledaj proizvode</Link></div></div>
+        )}
+      </Container>
+    </>
+  );
+}
+
+function Info({ label, value }: { label: string; value: string }) { return <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3"><p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--text-muted)]">{label}</p><p className="mt-1 text-sm font-bold text-[var(--text)]">{value}</p></div>; }

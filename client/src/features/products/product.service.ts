@@ -1,0 +1,82 @@
+import axios from "axios";
+import { api } from "@/services/api";
+import {
+  type ApiProduct,
+  type ProductImage,
+  type ShopProduct,
+  toShopProduct,
+} from "./products.data";
+
+export type ProductListResponse = {
+  products: ApiProduct[];
+  page: number;
+  pageSize: number;
+};
+
+export async function listProducts(page = 1, pageSize = 100) {
+  const { data } = await api.get<ProductListResponse>("/products", {
+    params: { page, pageSize },
+  });
+  return data.products.map((product) => toShopProduct(product));
+}
+
+export async function listAllProducts(pageSize = 100, maxPages = 20) {
+  const all: ShopProduct[] = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const batch = await listProducts(page, pageSize);
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return all;
+}
+
+export async function searchProducts(query: string) {
+  const { data } = await api.get<{ products: ApiProduct[] }>("/products/search", {
+    params: { q: query },
+  });
+  return data.products.map((product) => toShopProduct(product));
+}
+
+export async function listProductsByCategory(category: string) {
+  const { data } = await api.get<{ products: ApiProduct[] }>(
+    `/products/category/${encodeURIComponent(category)}`,
+  );
+  return data.products.map((product) => toShopProduct(product));
+}
+
+export async function getProductImages(productId: number) {
+  const { data } = await api.get<{ images: ProductImage[] }>(`/products/${productId}/images`);
+  return data.images;
+}
+
+export async function getProduct(productId: number) {
+  const [{ data }, images] = await Promise.all([
+    api.get<{ product: ApiProduct }>(`/products/${productId}`),
+    getProductImages(productId).catch(() => [] as ProductImage[]),
+  ]);
+  return toShopProduct(data.product, images);
+}
+
+export async function getProductsByIds(ids: number[]) {
+  const unique = Array.from(new Set(ids.filter((id) => Number.isInteger(id) && id > 0)));
+  const results = await Promise.all(
+    unique.map(async (id) => {
+      try {
+        return await getProduct(id);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return results.filter((product): product is ShopProduct => Boolean(product));
+}
+
+export function productErrorMessage(error: unknown) {
+  if (axios.isAxiosError(error)) {
+    const message = error.response?.data?.message;
+    if (typeof message === "string" && message.trim()) return message;
+    if (error.response?.status === 404) return "Proizvod nije pronađen.";
+    if (!error.response) return "Nije moguće povezati se sa prodavnicom. Proveri da li je backend pokrenut.";
+  }
+  return "Došlo je do greške pri učitavanju proizvoda.";
+}

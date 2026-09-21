@@ -1,11 +1,8 @@
-# Brand font
+# Hemi Head
 
-Frontend je konfigurisan da koristi **Hemi Head Italic Bold** kao display/brand font.
+Frontend uses the supplied local Hemi Head font files:
 
-Font fajl nije uključen u projekat. Dodaj svoj licencirani `.woff2` fajl ovde, npr.:
+- `HemiHead-Bold.otf`
+- `HemiHead-BoldItalic.otf`
 
-`hemi-head-italic-bold.woff2`
-
-Zatim u `src/styles/globals.css` dodaj odgovarajući `@font-face` iznad `:root` bloka.
-
-Dok font fajl nije dodat, `.font-brand` koristi sistemski fallback i zadržava italic/black stil.
+They are loaded in `src/styles/globals.css` through `@font-face` and used by the `font-brand` utility / Tailwind `font-brand` family.

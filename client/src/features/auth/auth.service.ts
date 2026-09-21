@@ -1,0 +1,66 @@
+import axios from "axios";
+import { api } from "@/services/api";
+
+export type AuthUser = {
+  id: number;
+  name: string;
+  lastname: string;
+  username: string;
+  email: string;
+  avatarUrl: string | null;
+  role: "user" | "admin";
+  emailVerifiedAt: string | null;
+  mfaEnabled: boolean;
+};
+
+export type LoginPayload = {
+  email: string;
+  password: string;
+};
+
+export type RegisterPayload = {
+  name: string;
+  lastname: string;
+  username: string;
+  email: string;
+  password: string;
+};
+
+export async function login(payload: LoginPayload) {
+  const { data } = await api.post<{ user: AuthUser }>("/auth/login", payload);
+  return data.user;
+}
+
+
+export async function getCurrentUser() {
+  const { data } = await api.get<{ user: AuthUser }>("/auth/me");
+  return data.user;
+}
+
+export async function logout() {
+  await api.post("/auth/logout");
+}
+
+export async function register(payload: RegisterPayload) {
+  const { data } = await api.post<{ user: AuthUser; verificationRequired: boolean }>("/auth/register", payload);
+  return data;
+}
+
+export async function requestPasswordReset(email: string) {
+  await api.post("/account/password/forgot", { email });
+}
+
+export function authErrorMessage(error: unknown) {
+  if (axios.isAxiosError(error)) {
+    const responseMessage = error.response?.data?.message;
+    if (typeof responseMessage === "string" && responseMessage.trim()) {
+      return responseMessage;
+    }
+
+    if (!error.response) {
+      return "Nije moguće povezati se sa serverom. Proveri da li je backend pokrenut.";
+    }
+  }
+
+  return "Došlo je do greške. Pokušaj ponovo.";
+}

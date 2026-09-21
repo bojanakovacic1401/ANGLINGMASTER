@@ -12,13 +12,39 @@ import { LegalPage } from "@/pages/LegalPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { OrdersPage } from "@/pages/OrdersPage";
+import { PaymentResultPage } from "@/pages/PaymentResultPage";
 import { ProductDetailsPage } from "@/pages/ProductDetailsPage";
 import { ProductsPage } from "@/pages/ProductsPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { WishlistPage } from "@/pages/WishlistPage";
+import { AdminGuard } from "@/features/admin/components/AdminGuard";
+import { AdminLayout } from "@/features/admin/components/AdminLayout";
+import { AdminDashboardPage } from "@/features/admin/pages/AdminDashboardPage";
+import { AdminProductsPage } from "@/features/admin/pages/AdminProductsPage";
+import { AdminAuditPage, AdminOrdersPage, AdminPaymentsPage, AdminShipmentsPage, AdminUsersPage } from "@/features/admin/pages/AdminDataPages";
+
 
 const router = createBrowserRouter([
+
+  {
+    element: <AdminGuard />,
+    children: [
+      {
+        element: <AdminLayout />,
+        children: [
+          { path: "/admin", element: <AdminDashboardPage /> },
+          { path: "/admin/proizvodi", element: <AdminProductsPage /> },
+          { path: "/admin/porudzbine", element: <AdminOrdersPage /> },
+          { path: "/admin/korisnici", element: <AdminUsersPage /> },
+          { path: "/admin/placanja", element: <AdminPaymentsPage /> },
+          { path: "/admin/isporuke", element: <AdminShipmentsPage /> },
+          { path: "/admin/audit", element: <AdminAuditPage /> },
+        ],
+      },
+    ],
+  },
+
   {
     element: <AppLayout />,
     errorElement: <NotFoundPage />,
@@ -31,6 +57,7 @@ const router = createBrowserRouter([
       { path: "/kontakt", element: <ContactPage /> },
       { path: "/korpa", element: <CartPage /> },
       { path: "/porucivanje", element: <CheckoutPage /> },
+      { path: "/payment/result", element: <PaymentResultPage /> },
       { path: "/prijava", element: <LoginPage /> },
       { path: "/registracija", element: <RegisterPage /> },
       { path: "/zaboravljena-lozinka", element: <ForgotPasswordPage /> },

@@ -5,10 +5,10 @@ import { TopBar } from "./TopBar";
 
 export function AppLayout() {
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
       <TopBar />
       <Header />
-      <main><Outlet /></main>
+      <main className="flex-1"><Outlet /></main>
       <Footer />
     </div>
   );

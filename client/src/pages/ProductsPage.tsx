@@ -1,27 +1,189 @@
-import { PageHero } from "@/components/layout/PageHero";
+import { SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { ProductGrid } from "@/components/common/ProductGrid";
 import { Container } from "@/components/layout/Container";
+import { PageHero } from "@/components/layout/PageHero";
+import { Select } from "@/components/ui/Select";
+import { ProductFilters } from "@/features/products/components/ProductFilters";
+import { listAllProducts, productErrorMessage, searchProducts } from "@/features/products/product.service";
+import type { ShopProduct } from "@/features/products/products.data";
+
+const PAGE_SIZE = 8;
+type Availability = "available" | "unavailable";
+type SortOption = "newest" | "price-asc" | "price-desc" | "name";
 
 export function ProductsPage() {
+  const [searchParams] = useSearchParams();
+  const categoryFromUrl = searchParams.get("category")?.trim() ?? "";
+  const query = searchParams.get("q")?.trim() ?? "";
+
+  const [sourceProducts, setSourceProducts] = useState<ShopProduct[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [categories, setCategories] = useState<string[]>(categoryFromUrl ? [categoryFromUrl] : []);
+  const [availability, setAvailability] = useState<Availability[]>([]);
+  const [minPrice, setMinPrice] = useState(0);
+  const [maxPrice, setMaxPrice] = useState(5000);
+  const [sort, setSort] = useState<SortOption>("newest");
+  const [page, setPage] = useState(1);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    const request = query ? searchProducts(query) : listAllProducts();
+    request
+      .then((products) => {
+        if (!active) return;
+        setSourceProducts(products);
+        const topPrice = products.reduce((max, product) => Math.max(max, product.price), 0);
+        setMaxPrice(Math.max(5000, Math.ceil(topPrice / 500) * 500));
+      })
+      .catch((reason) => active && setError(productErrorMessage(reason)))
+      .finally(() => active && setLoading(false));
+    return () => { active = false; };
+  }, [query]);
+
+  useEffect(() => {
+    setCategories(categoryFromUrl ? [categoryFromUrl] : []);
+  }, [categoryFromUrl]);
+
+  const availableCategories = useMemo(
+    () => Array.from(new Set(sourceProducts.map((product) => product.category).filter(Boolean))).sort((a, b) => a.localeCompare(b, "sr")),
+    [sourceProducts],
+  );
+  const priceLimit = useMemo(() => Math.max(5000, Math.ceil(sourceProducts.reduce((max, product) => Math.max(max, product.price), 0) / 500) * 500), [sourceProducts]);
+  const categoryCounts = useMemo(() => countBy(sourceProducts.map((product) => product.category)), [sourceProducts]);
+  const availabilityCounts = useMemo(() => ({
+    available: sourceProducts.filter((product) => product.available).length,
+    unavailable: sourceProducts.filter((product) => !product.available).length,
+  }), [sourceProducts]);
+
+  const filteredProducts = useMemo(() => {
+    const next = sourceProducts.filter((product) => {
+      const categoryMatch = categories.length === 0 || categories.includes(product.category);
+      const availabilityMatch = availability.length === 0 || (availability.includes("available") && product.available) || (availability.includes("unavailable") && !product.available);
+      const priceMatch = product.price >= minPrice && product.price <= maxPrice;
+      return categoryMatch && availabilityMatch && priceMatch;
+    });
+
+    return [...next].sort((a, b) => {
+      if (sort === "price-asc") return a.price - b.price;
+      if (sort === "price-desc") return b.price - a.price;
+      if (sort === "name") return a.name.localeCompare(b.name, "sr");
+      const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+      const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+      return bTime - aTime;
+    });
+  }, [availability, categories, maxPrice, minPrice, sort, sourceProducts]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const visibleProducts = filteredProducts.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const activeFilterCount = categories.length + availability.length + (minPrice > 0 ? 1 : 0) + (maxPrice < priceLimit ? 1 : 0);
+
+  useEffect(() => { setPage(1); }, [categories, availability, minPrice, maxPrice, sort]);
+  useEffect(() => {
+    document.body.style.overflow = mobileFiltersOpen ? "hidden" : "";
+    return () => { document.body.style.overflow = ""; };
+  }, [mobileFiltersOpen]);
+
+  const resetFilters = () => {
+    setCategories([]);
+    setAvailability([]);
+    setMinPrice(0);
+    setMaxPrice(priceLimit);
+  };
+
+  const filtersProps = {
+    availableCategories,
+    categories,
+    availability,
+    minPrice,
+    maxPrice,
+    priceLimit,
+    categoryCounts,
+    availabilityCounts,
+    onToggleCategory: (value: string) => setCategories((current) => toggleArrayItem(current, value)),
+    onToggleAvailability: (value: Availability) => setAvailability((current) => toggleArrayItem(current, value)),
+    onMinPriceChange: (value: number) => setMinPrice(Math.min(value, maxPrice - 50)),
+    onMaxPriceChange: (value: number) => setMaxPrice(Math.max(value, minPrice + 50)),
+    onReset: resetFilters,
+  };
+
   return (
     <>
-      <PageHero title="Proizvodi" description="Sve što vam je potrebno za uspešan i moderan ribolov na jednom mestu." />
-      <Container className="grid gap-6 py-10 lg:grid-cols-[280px_1fr]">
-        <aside className="brand-pattern min-h-[560px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <h2 className="font-brand text-xl font-black italic">Kategorije i filteri</h2>
-          <p className="mt-2 text-sm text-[var(--text-muted)]">Filter strukturu punimo u Koraku 4.</p>
-        </aside>
-        <section>
-          <div className="mb-5 flex items-center justify-between gap-4"><p className="text-sm text-[var(--text-muted)]">Prikaz proizvoda</p><div className="h-10 w-44 rounded-xl border border-[var(--border)] bg-[var(--surface)]" /></div>
-          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-soft dark:shadow-soft-dark">
-                <div className="aspect-square border-b border-[var(--border)] bg-[var(--surface-2)]" />
-                <div className="p-4"><div className="h-4 w-3/4 rounded bg-[var(--surface-2)]" /><div className="mt-3 h-3 w-1/2 rounded bg-[var(--surface-2)]" /><div className="mt-5 h-5 w-24 rounded bg-brand-500/20" /></div>
+      <PageHero title="Proizvodi" description={query ? `Rezultati pretrage za „${query}“.` : "Sve što vam je potrebno za uspešan ribolov na jednom mestu."} />
+      <Container className="py-8 sm:py-10 lg:py-12">
+        <div className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[270px_minmax(0,1fr)]">
+          <aside className="hidden self-start rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm lg:block">
+            <ProductFilters {...filtersProps} />
+          </aside>
+          <section className="min-w-0">
+            <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <button type="button" onClick={() => setMobileFiltersOpen(true)} className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] lg:hidden">
+                  <SlidersHorizontal size={17} /> Filteri
+                  {activeFilterCount > 0 ? <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand-500 px-1 text-[10px] text-white">{activeFilterCount}</span> : null}
+                </button>
+                <p className="text-sm text-[var(--text-muted)]">Prikazano <strong className="text-[var(--text)]">{visibleProducts.length}</strong> od <strong className="text-[var(--text)]">{filteredProducts.length}</strong> proizvoda</p>
               </div>
-            ))}
-          </div>
-        </section>
+              <div className="w-full sm:w-[220px]">
+                <Select value={sort} onChange={(event) => setSort(event.target.value as SortOption)} aria-label="Sortiraj proizvode">
+                  <option value="newest">Najnoviji</option>
+                  <option value="price-asc">Cena: niža prvo</option>
+                  <option value="price-desc">Cena: viša prvo</option>
+                  <option value="name">Naziv A–Z</option>
+                </Select>
+              </div>
+            </div>
+
+            {activeFilterCount > 0 ? (
+              <div className="mb-5 flex flex-wrap items-center gap-2">
+                {categories.map((value) => <FilterChip key={value} label={value} onRemove={() => setCategories((current) => toggleArrayItem(current, value))} />)}
+                {availability.map((value) => <FilterChip key={value} label={value === "available" ? "Na stanju" : "Nije na stanju"} onRemove={() => setAvailability((current) => toggleArrayItem(current, value))} />)}
+                {minPrice > 0 || maxPrice < priceLimit ? <FilterChip label={`${minPrice}–${maxPrice} RSD`} onRemove={() => { setMinPrice(0); setMaxPrice(priceLimit); }} /> : null}
+                <button type="button" onClick={resetFilters} className="px-2 text-xs font-bold text-brand-500 hover:text-brand-600">Obriši sve</button>
+              </div>
+            ) : null}
+
+            {loading ? (
+              <div className="grid min-h-[420px] place-items-center"><div className="h-10 w-10 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div>
+            ) : error ? (
+              <div className="rounded-2xl border border-rose-500/25 bg-rose-500/5 p-7 text-center"><p className="font-bold text-rose-500">{error}</p><button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-bold text-white">Pokušaj ponovo</button></div>
+            ) : visibleProducts.length > 0 ? (
+              <ProductGrid products={visibleProducts} className="lg:grid-cols-3 2xl:grid-cols-4" />
+            ) : (
+              <div className="brand-pattern grid min-h-[360px] place-items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center"><div><p className="font-brand text-3xl text-[var(--text)]">Nema proizvoda</p><p className="mt-2 text-sm text-[var(--text-muted)]">Promeni filtere ili pretragu.</p><button type="button" onClick={resetFilters} className="mt-5 rounded-xl bg-brand-500 px-5 py-3 text-sm font-bold text-white">Obriši filtere</button></div></div>
+            )}
+
+            {pageCount > 1 ? (
+              <nav className="mt-8 flex justify-center gap-2" aria-label="Paginacija proizvoda">
+                {Array.from({ length: pageCount }).map((_, index) => {
+                  const pageNumber = index + 1;
+                  const active = pageNumber === currentPage;
+                  return <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={active ? "page" : undefined} className={`grid h-10 min-w-10 place-items-center rounded-lg border px-3 text-sm font-bold transition ${active ? "border-brand-500 bg-brand-500 text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-brand-500 hover:text-brand-500"}`}>{pageNumber}</button>;
+                })}
+              </nav>
+            ) : null}
+          </section>
+        </div>
       </Container>
+
+      {mobileFiltersOpen ? (
+        <div className="fixed inset-0 z-[80] lg:hidden" role="dialog" aria-modal="true" aria-label="Filteri proizvoda">
+          <button type="button" aria-label="Zatvori filtere" className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={() => setMobileFiltersOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-[min(90vw,360px)] overflow-y-auto border-r border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl"><ProductFilters {...filtersProps} onClose={() => setMobileFiltersOpen(false)} /></aside>
+        </div>
+      ) : null}
     </>
   );
 }
+
+function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return <button type="button" onClick={onRemove} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-brand-500/35 bg-brand-500/10 px-3 text-xs font-bold text-brand-600 transition hover:border-brand-500 dark:text-brand-400">{label}<X size={13} /></button>;
+}
+function toggleArrayItem<T>(items: T[], value: T) { return items.includes(value) ? items.filter((item) => item !== value) : [...items, value]; }
+function countBy(values: string[]) { return values.reduce<Record<string, number>>((acc, value) => { acc[value] = (acc[value] ?? 0) + 1; return acc; }, {}); }

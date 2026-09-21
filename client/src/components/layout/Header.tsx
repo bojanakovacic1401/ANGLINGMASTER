@@ -1,8 +1,12 @@
 import { Menu, Search, ShoppingCart, UserRound } from "lucide-react";
-import { NavLink } from "react-router-dom";
+import { type FormEvent, useEffect, useState } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import logo from "@/assets/logos/angling-master-logo.png";
-import { Container } from "./Container";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { useAuthStore } from "@/features/auth/auth.store";
+import { useCartStore } from "@/features/cart/cart.store";
+import { Container } from "./Container";
+import { MobileMenu } from "./MobileMenu";
 
 const navItems = [
   ["/", "Početna"],
@@ -13,46 +17,58 @@ const navItems = [
 ] as const;
 
 export function Header() {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const cartCount = useCartStore((state) => state.items.reduce((sum, item) => sum + item.quantity, 0));
+
+  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    document.body.style.overflow = mobileOpen ? "hidden" : "";
+    return () => { document.body.style.overflow = ""; };
+  }, [mobileOpen]);
+
+  const submitSearch = (event: FormEvent) => {
+    event.preventDefault();
+    const q = search.trim();
+    navigate(q ? `/proizvodi?q=${encodeURIComponent(q)}` : "/proizvodi");
+  };
+
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[color:var(--surface-alpha)] backdrop-blur-xl">
-      <Container className="flex h-[72px] items-center gap-5">
-        <NavLink to="/" className="shrink-0" aria-label="Angling Master početna">
-          <img src={logo} alt="Angling Master" className="h-8 w-auto object-contain" />
-        </NavLink>
-
-        <nav className="ml-auto hidden items-center gap-7 lg:flex">
-          {navItems.map(([to, label]) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                `text-sm font-medium transition ${isActive ? "text-brand-500" : "text-[var(--text)] hover:text-brand-500"}`
-              }
-            >
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-
-        <div className="ml-auto hidden min-w-[250px] items-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 xl:flex">
-          <input
-            type="search"
-            placeholder="Pretraži proizvode..."
-            className="w-full bg-transparent text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
-          />
-          <Search size={18} className="text-[var(--text-muted)]" />
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <ThemeToggle />
-          <NavLink to="/prijava" className="icon-button" aria-label="Nalog"><UserRound size={20} /></NavLink>
-          <NavLink to="/korpa" className="icon-button relative" aria-label="Korpa">
-            <ShoppingCart size={20} />
-            <span className="absolute right-0.5 top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-bold text-white">0</span>
+    <>
+      <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-[color:var(--surface-alpha)] backdrop-blur-xl">
+        <Container className="flex h-[68px] items-center gap-4 lg:h-[74px]">
+          <NavLink to="/" className="shrink-0" aria-label="Angling Master početna">
+            <img src={logo} alt="Angling Master" className="brand-logo h-[29px] w-auto sm:h-8" />
           </NavLink>
-          <button className="icon-button lg:hidden" aria-label="Otvori meni"><Menu size={21} /></button>
-        </div>
-      </Container>
-    </header>
+
+          <nav className="ml-auto hidden h-full items-center gap-7 lg:flex xl:gap-8">
+            {navItems.map(([to, label]) => (
+              <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `relative flex h-full items-center text-[13px] font-semibold transition-colors xl:text-sm ${isActive ? "text-brand-500 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-brand-500" : "text-[var(--text)] hover:text-brand-500"}`}>
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+
+          <form onSubmit={submitSearch} className="ml-auto hidden h-10 min-w-[220px] max-w-[270px] flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 shadow-sm transition focus-within:border-brand-500 xl:flex">
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Pretraži proizvode..." className="w-full bg-transparent text-xs text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]" />
+            <button type="submit" aria-label="Pretraži" className="grid place-items-center"><Search size={18} className="shrink-0 text-[var(--text)]" /></button>
+          </form>
+
+          <div className="ml-auto flex items-center gap-0.5 lg:ml-1">
+            <div className="hidden md:block"><ThemeToggle /></div>
+            <NavLink to={user ? "/nalog" : "/prijava"} className="icon-button" aria-label="Nalog" title="Nalog"><UserRound size={21} strokeWidth={1.9} /></NavLink>
+            <NavLink to="/korpa" className="icon-button relative" aria-label="Korpa" title="Korpa">
+              <ShoppingCart size={22} strokeWidth={1.9} />
+              <span className="absolute right-0 top-0 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[var(--surface)]">{cartCount}</span>
+            </NavLink>
+            <button type="button" className="icon-button lg:hidden" aria-label="Otvori meni" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={22} /></button>
+          </div>
+        </Container>
+      </header>
+      <MobileMenu open={mobileOpen} onClose={() => setMobileOpen(false)} />
+    </>
   );
 }

@@ -1,2 +1,5 @@
-import { SimplePage } from "./SimplePage";
-export function CheckoutPage() { return <SimplePage title="Poručivanje" />; }
+import { CheckoutFlowPage } from "@/features/cart/CheckoutFlowPage";
+
+export function CheckoutPage() {
+  return <CheckoutFlowPage initialStep={4} />;
+}
