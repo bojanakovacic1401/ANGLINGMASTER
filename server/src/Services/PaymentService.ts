@@ -257,10 +257,18 @@ export class PaymentService {
         try {
             event = await this.gateway.verifyWebhook(rawBody, headers);
         } catch (error) {
-            console.error("Payment webhook verification failed", error);
+            if (env.NODE_ENV !== "production") {
+                console.error(
+                    "Payment webhook verification failed",
+                    error
+                );
+            }
+
             throw new HttpError(401, "Invalid payment webhook.");
         }
 
+        this.validateWebhookEvent(event);
+        event = await this.confirmWebhookWithGateway(event);
         this.validateWebhookEvent(event);
 
         const payloadHash = sha256(rawBody);
@@ -432,11 +440,13 @@ export class PaymentService {
                             );
                         }
                     } catch (emailError) {
-                        console.error(
-                            "Failed to queue payment email",
-                            row.payment_order_id,
-                            emailError
-                        );
+                        if (env.NODE_ENV !== "production") {
+                            console.error(
+                                "Failed to queue payment email",
+                                row.payment_order_id,
+                                emailError
+                            );
+                        }
                     }
                 }
             }
@@ -511,6 +521,86 @@ export class PaymentService {
             env.NODE_ENV !== "production" &&
             this.gateway.name === "mock"
         );
+    }
+
+    private async confirmWebhookWithGateway(
+        event: PaymentWebhookEvent
+    ): Promise<PaymentWebhookEvent> {
+        if (
+            event.status !== "paid" ||
+            !this.gateway.inquirePayment
+        ) {
+            return event;
+        }
+
+        // OTP REST credentials are mandatory in production. During local
+        // development they may be intentionally absent; in that case the
+        // mock gateway should normally be used instead.
+        if (
+            this.gateway.name === "otp" &&
+            (
+                !env.OTP_API_BASE_URL ||
+                !env.OTP_API_KEY ||
+                !env.OTP_API_SECRET
+            )
+        ) {
+            if (env.NODE_ENV === "production") {
+                throw new HttpError(
+                    503,
+                    "Payment verification is temporarily unavailable."
+                );
+            }
+
+            return event;
+        }
+
+        let inquiry;
+
+        try {
+            inquiry = await this.gateway.inquirePayment(
+                event.providerPaymentId
+            );
+        } catch (error) {
+            if (env.NODE_ENV !== "production") {
+                console.error(
+                    "Payment transaction inquiry failed",
+                    error
+                );
+            }
+
+            throw new HttpError(
+                503,
+                "Payment verification is temporarily unavailable."
+            );
+        }
+
+        if (
+            inquiry.providerPaymentId !== event.providerPaymentId
+        ) {
+            throw new HttpError(
+                409,
+                "Payment transaction mismatch."
+            );
+        }
+
+        if (
+            !inquiry.orderReference ||
+            !inquiry.amount ||
+            !inquiry.currency
+        ) {
+            throw new HttpError(
+                503,
+                "Payment verification returned incomplete data."
+            );
+        }
+
+        return {
+            ...event,
+            orderReference: inquiry.orderReference,
+            status: inquiry.status,
+            amount: inquiry.amount,
+            currency: inquiry.currency
+        };
     }
 
     private async resumeExistingPayment(
@@ -610,7 +700,12 @@ export class PaymentService {
                 checkout: started.checkout
             };
         } catch (error) {
-            console.error("Payment initialization failed", error);
+            if (env.NODE_ENV !== "production") {
+                console.error(
+                    "Payment initialization failed",
+                    error
+                );
+            }
 
             await this.payments.updateStatus(
                 payment.paymentId,

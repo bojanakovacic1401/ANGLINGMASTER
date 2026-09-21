@@ -3,9 +3,10 @@ import {
     Request,
     Response
 } from "express";
-import { UserRole } from "../../Domain/enums/UserRole";
+import { hasLiveAdminAccess } from "../../Middleware/authMiddleware";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { ShippingService } from "../../Services/ShippingService";
+import { customerShipmentView } from "../presenters/customerViews";
 
 export class ShippingController {
     public constructor(
@@ -22,13 +23,19 @@ export class ShippingController {
                 throw new HttpError(401, "Authentication required.");
             }
 
+            const isAdmin = await hasLiveAdminAccess(req);
+
             const shipments = await this.shippingService.getOrderTracking(
                 Number(req.params.orderId),
                 req.user.id,
-                req.user.role === UserRole.ADMIN
+                isAdmin
             );
 
-            res.status(200).json({ shipments });
+            res.status(200).json({
+                shipments: isAdmin
+                    ? shipments
+                    : shipments.map(customerShipmentView)
+            });
         } catch (error) {
             next(error);
         }

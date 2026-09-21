@@ -12,6 +12,12 @@ export class HttpError extends Error {
     }
 }
 
+function safeRequestPath(req: Request): string {
+    return req.path
+        .replace(/[\u0000-\u001F\u007F]/g, "")
+        .slice(0, 500);
+}
+
 export function notFoundHandler(
     req: Request,
     _res: Response,
@@ -20,7 +26,7 @@ export function notFoundHandler(
     next(
         new HttpError(
             404,
-            `Route not found: ${req.method} ${req.originalUrl}`
+            `Route not found: ${req.method} ${safeRequestPath(req)}`
         )
     );
 }
@@ -45,7 +51,6 @@ export function errorHandler(
         : 500;
 
     let message = error.message || "Internal server error.";
-
     const databaseCode = (error as { code?: string }).code;
 
     if (databaseCode === "ER_DUP_ENTRY") {
@@ -59,10 +64,24 @@ export function errorHandler(
         message = "The submitted data is invalid.";
     }
 
-    console.error(
-        `[requestId=${req.requestId ?? "unknown"}]`,
-        error
-    );
+    if (env.NODE_ENV === "production") {
+        console.error(
+            JSON.stringify({
+                level: "error",
+                requestId: req.requestId ?? null,
+                method: req.method,
+                path: safeRequestPath(req),
+                statusCode,
+                errorName: error.name,
+                errorCode: databaseCode ?? null
+            })
+        );
+    } else {
+        console.error(
+            `[requestId=${req.requestId ?? "unknown"}]`,
+            error
+        );
+    }
 
     if (statusCode >= 500 && env.NODE_ENV === "production") {
         message = "Internal server error.";

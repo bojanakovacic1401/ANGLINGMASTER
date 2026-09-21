@@ -62,6 +62,7 @@ export function requireAuth(
             token,
             env.JWT_SECRET,
             {
+                algorithms: ["HS256"],
                 issuer: "anglingmaster-api",
                 audience: "anglingmaster-web"
             }
@@ -103,13 +104,75 @@ export function requireAuth(
     }
 }
 
+async function readLiveAdminState(
+    req: Request
+): Promise<AdminStateRow | null> {
+    if (
+        !req.user ||
+        req.user.role !== UserRole.ADMIN ||
+        !req.user.mfaEnabled
+    ) {
+        return null;
+    }
+
+    const [rows] = await db.query<AdminStateRow[]>(
+        `SELECT
+            u.role,
+            u.is_active,
+            u.mfa_enabled,
+            s.session_id,
+            s.revoked_at,
+            s.expires_at
+         FROM users u
+         LEFT JOIN user_sessions s
+            ON s.session_id = ?
+           AND s.user_id = u.user_id
+         WHERE u.user_id = ?
+         LIMIT 1`,
+        [req.user.sessionId, req.user.id]
+    );
+
+    return rows[0] ?? null;
+}
+
 /**
- * Admin requests are intentionally revalidated against MySQL.
+ * Returns true only when the JWT's admin claim is still backed by a live
+ * database role, an active account, MFA, and the exact non-revoked session.
  *
- * Normal access tokens are short-lived and stateless, but high-impact admin
- * actions must stop immediately after a role change, account deactivation,
- * MFA disable, or session revocation. This live check prevents a stale JWT
- * from retaining admin power for the remainder of its 15-minute lifetime.
+ * Use this on mixed owner/admin routes. Relying only on req.user.role there
+ * would let a stale 15-minute access JWT keep admin read privileges after a
+ * role change or session revocation.
+ */
+export async function hasLiveAdminAccess(
+    req: Request
+): Promise<boolean> {
+    const state = await readLiveAdminState(req);
+
+    if (
+        !state ||
+        !Boolean(state.is_active) ||
+        !state.session_id ||
+        state.revoked_at ||
+        !state.expires_at ||
+        state.expires_at.getTime() <= Date.now() ||
+        state.role !== UserRole.ADMIN ||
+        !Boolean(state.mfa_enabled)
+    ) {
+        return false;
+    }
+
+    if (req.user) {
+        req.user.role = UserRole.ADMIN;
+        req.user.mfaEnabled = true;
+    }
+
+    return true;
+}
+
+/**
+ * High-impact admin routes always revalidate authorization against MySQL.
+ * This stops admin power immediately after a role change, account
+ * deactivation, MFA disable, or session revocation.
  */
 export async function requireAdmin(
     req: Request,
@@ -138,24 +201,7 @@ export async function requireAdmin(
             );
         }
 
-        const [rows] = await db.query<AdminStateRow[]>(
-            `SELECT
-                u.role,
-                u.is_active,
-                u.mfa_enabled,
-                s.session_id,
-                s.revoked_at,
-                s.expires_at
-             FROM users u
-             LEFT JOIN user_sessions s
-                ON s.session_id = ?
-               AND s.user_id = u.user_id
-             WHERE u.user_id = ?
-             LIMIT 1`,
-            [req.user.sessionId, req.user.id]
-        );
-
-        const state = rows[0];
+        const state = await readLiveAdminState(req);
 
         if (!state || !Boolean(state.is_active)) {
             throw new HttpError(

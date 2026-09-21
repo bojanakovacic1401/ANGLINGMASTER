@@ -44,6 +44,15 @@ export type PaymentWebhookEvent = {
     currency: string;
 };
 
+export type PaymentInquiryResult = {
+    providerPaymentId: string;
+    orderReference: string | null;
+    status: "pending" | "paid" | "failed";
+    transactionState: string | null;
+    amount: string | null;
+    currency: string | null;
+};
+
 export type RefundPaymentInput = {
     providerPaymentId: string;
     amount: string;
@@ -81,6 +90,14 @@ export interface IPaymentGateway {
         rawBody: Buffer,
         headers: Record<string, string | string[] | undefined>
     ): Promise<PaymentWebhookEvent>;
+
+    /**
+     * Optional independent gateway inquiry used to confirm a successful
+     * webhook before the merchant marks an order as paid.
+     */
+    inquirePayment?(
+        providerPaymentId: string
+    ): Promise<PaymentInquiryResult>;
 
     refund(input: RefundPaymentInput): Promise<RefundPaymentResult>;
 }

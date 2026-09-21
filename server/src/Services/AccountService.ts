@@ -771,6 +771,7 @@ export class AccountService {
     ): Promise<void> {
         if (
             !password ||
+            Buffer.byteLength(password, "utf8") > 72 ||
             !await bcrypt.compare(
                 password,
                 user.passwordHash
@@ -789,11 +790,12 @@ export class AccountService {
         if (
             !password ||
             password.length < 12 ||
-            password.length > 128
+            password.length > 128 ||
+            Buffer.byteLength(password, "utf8") > 72
         ) {
             throw new HttpError(
                 400,
-                "Password must contain 12 to 128 characters."
+                "Password must contain at least 12 characters and at most 72 UTF-8 bytes."
             );
         }
     }

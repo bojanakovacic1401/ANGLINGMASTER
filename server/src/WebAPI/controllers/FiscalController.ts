@@ -4,9 +4,11 @@ import {
     Response
 } from "express";
 import { UserRole } from "../../Domain/enums/UserRole";
+import { hasLiveAdminAccess } from "../../Middleware/authMiddleware";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { FiscalService } from "../../Services/FiscalService";
 import { AdminService } from "../../Services/AdminService";
+import { customerFiscalView } from "../presenters/customerViews";
 
 export class FiscalController {
     public constructor(
@@ -24,13 +26,19 @@ export class FiscalController {
                 throw new HttpError(401, "Authentication required.");
             }
 
+            const isAdmin = await hasLiveAdminAccess(req);
+
             const receipts = await this.fiscalService.getReceiptsForOrder(
                 req.user.id,
                 Number(req.params.orderId),
-                req.user.role === UserRole.ADMIN
+                isAdmin
             );
 
-            res.status(200).json({ receipts });
+            res.status(200).json({
+                receipts: isAdmin
+                    ? receipts
+                    : receipts.map(customerFiscalView)
+            });
         } catch (error) {
             next(error);
         }

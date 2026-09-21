@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from "express";
 import { UserRole } from "../../Domain/enums/UserRole";
 import { OrderStatus } from "../../Domain/enums/OrderStatus";
 import { IAuditRepository } from "../../Domain/repositories/IAuditRepository";
+import { hasLiveAdminAccess } from "../../Middleware/authMiddleware";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { AdminService } from "../../Services/AdminService";
 import { OrderService } from "../../Services/OrderService";
@@ -81,10 +82,12 @@ export class OrderController {
                 throw new HttpError(401, "Authentication required.");
             }
 
+            const isAdmin = await hasLiveAdminAccess(req);
+
             const order = await this.orderService.getOrderForUser(
                 Number(req.params.id),
                 req.user.id,
-                req.user.role === UserRole.ADMIN
+                isAdmin
             );
 
             res.status(200).json(order);

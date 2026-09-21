@@ -25,7 +25,7 @@ const FISCAL_LABEL_PATTERN = /^\S{1,10}$/u;
 const COUNTRY_CODE_PATTERN = /^[A-Z]{2}$/;
 const PHONE_PATTERN = /^[0-9+()\-./\s]{6,30}$/;
 const TOTP_PATTERN = /^\d{6}$/;
-const RECOVERY_CODE_PATTERN = /^[A-Fa-f0-9]{12}$/;
+const RECOVERY_CODE_PATTERN = /^[A-Fa-f0-9]{32}$/;
 const MOCK_PAYMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,180}$/;
 
 function issue(
@@ -100,6 +100,19 @@ function requiredString(
     const normalized = options.trim === false
         ? value
         : value.trim();
+
+    if (
+        key.toLowerCase().includes("password") &&
+        Buffer.byteLength(normalized, "utf8") > 72
+    ) {
+        issues.push(
+            issue(
+                location,
+                key,
+                "Password must not exceed 72 UTF-8 bytes."
+            )
+        );
+    }
 
     if (options.min !== undefined && normalized.length < options.min) {
         issues.push(

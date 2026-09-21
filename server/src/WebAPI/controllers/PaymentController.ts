@@ -3,10 +3,11 @@ import {
     Request,
     Response
 } from "express";
-import { UserRole } from "../../Domain/enums/UserRole";
+import { hasLiveAdminAccess } from "../../Middleware/authMiddleware";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { PaymentService } from "../../Services/PaymentService";
 import { env } from "../../config/env";
+import { customerPaymentView } from "../presenters/customerViews";
 
 const MOCK_PAYMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,180}$/;
 const OTP_REFERENCE_PATTERN = /^[A-Za-z0-9-]{1,78}$/;
@@ -45,14 +46,21 @@ export class PaymentController {
                 );
             }
 
+            const isAdmin = await hasLiveAdminAccess(req);
+
             const result = await this.paymentService.startCheckout(
                 req.user.id,
                 orderId,
                 idempotencyKey,
-                req.user.role === UserRole.ADMIN
+                isAdmin
             );
 
-            res.status(200).json(result);
+            res.status(200).json({
+                payment: isAdmin
+                    ? result.payment
+                    : customerPaymentView(result.payment),
+                checkout: result.checkout
+            });
         } catch (error) {
             next(error);
         }
@@ -73,13 +81,19 @@ export class PaymentController {
                 "order id"
             );
 
+            const isAdmin = await hasLiveAdminAccess(req);
+
             const payment = await this.paymentService.getPaymentForOrder(
                 req.user.id,
                 orderId,
-                req.user.role === UserRole.ADMIN
+                isAdmin
             );
 
-            res.status(200).json({ payment });
+            res.status(200).json({
+                payment: isAdmin
+                    ? payment
+                    : customerPaymentView(payment)
+            });
         } catch (error) {
             next(error);
         }

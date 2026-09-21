@@ -70,7 +70,7 @@ import { createAdminRoutes } from "./WebAPI/routes/adminRoutes";
 import { createReconciliationRoutes } from "./WebAPI/routes/reconciliationRoutes";
 
 import {
-    accountRateLimitKey,
+    accountAndIpRateLimitKey,
     createRateLimiter,
     userAndIpRateLimitKey
 } from "./Middleware/rateLimitMiddleware";
@@ -78,6 +78,7 @@ import { requestContextMiddleware } from "./Middleware/requestContextMiddleware"
 import { createAdminAuditMiddleware } from "./Middleware/adminAuditMiddleware";
 import {
     errorHandler,
+    HttpError,
     notFoundHandler
 } from "./Middleware/errorMiddleware";
 
@@ -346,8 +347,8 @@ const authAccountLimiter = createRateLimiter(
     env.AUTH_ACCOUNT_RATE_LIMIT_MAX,
     {
         maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
-        keyGenerator: accountRateLimitKey,
-        message: "Too many authentication attempts for this account. Try again later."
+        keyGenerator: accountAndIpRateLimitKey,
+        message: "Too many authentication attempts. Try again later."
     }
 );
 
@@ -438,6 +439,48 @@ app.use(
 );
 
 // ==========================
+// PRIVATE RESPONSE CACHING
+// ==========================
+
+const PRIVATE_API_PREFIXES = [
+    "/api/auth",
+    "/api/account",
+    "/api/admin",
+    "/api/orders",
+    "/api/payments",
+    "/api/refunds",
+    "/api/fiscal",
+    "/api/shipping"
+];
+
+app.use(
+    (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ) => {
+        if (
+            PRIVATE_API_PREFIXES.some(
+                (prefix) =>
+                    req.path === prefix ||
+                    req.path.startsWith(`${prefix}/`)
+            )
+        ) {
+            res.setHeader(
+                "Cache-Control",
+                "no-store, private"
+            );
+            res.setHeader(
+                "Pragma",
+                "no-cache"
+            );
+        }
+
+        next();
+    }
+);
+
+// ==========================
 // CORS
 // ==========================
 
@@ -483,6 +526,71 @@ app.use(
 
         if (req.method === "OPTIONS") {
             res.sendStatus(204);
+            return;
+        }
+
+        next();
+    }
+);
+
+// ==========================
+// ORIGIN / CSRF DEFENSE
+// ==========================
+
+const UNSAFE_METHODS = new Set([
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE"
+]);
+
+const CROSS_ORIGIN_ALLOWED_PATHS = new Set([
+    "/api/payments/webhook",
+    "/api/payments/otp/return/success",
+    "/api/payments/otp/return/failure"
+]);
+
+app.use(
+    (
+        req: Request,
+        _res: Response,
+        next: NextFunction
+    ) => {
+        if (
+            env.NODE_ENV !== "production" ||
+            !UNSAFE_METHODS.has(req.method) ||
+            CROSS_ORIGIN_ALLOWED_PATHS.has(req.path)
+        ) {
+            next();
+            return;
+        }
+
+        const origin = req.headers.origin;
+        const fetchSite = req.headers["sec-fetch-site"];
+
+        if (
+            typeof origin === "string" &&
+            origin !== env.CLIENT_ORIGIN
+        ) {
+            next(
+                new HttpError(
+                    403,
+                    "Cross-origin request rejected."
+                )
+            );
+            return;
+        }
+
+        if (
+            !origin &&
+            fetchSite === "cross-site"
+        ) {
+            next(
+                new HttpError(
+                    403,
+                    "Cross-site request rejected."
+                )
+            );
             return;
         }
 
@@ -539,12 +647,7 @@ app.get(
             await db.query("SELECT 1");
 
             res.status(200).json({
-                status: "ok",
-                paymentProvider: paymentGateway.name,
-                fiscalProvider: fiscalProvider.name,
-                emailProvider: emailProvider.name,
-                storageProvider: storageProvider.name,
-                shippingProvider: shippingProvider.name
+                status: "ok"
             });
         } catch (error) {
             next(error);
@@ -559,8 +662,10 @@ app.get(
 app.use(
     "/api/auth",
     authIpLimiter,
-    authAccountLimiter,
-    createAuthRoutes(authController)
+    createAuthRoutes(
+        authController,
+        authAccountLimiter
+    )
 );
 
 app.use(

@@ -1,4 +1,7 @@
-import { Router } from "express";
+import {
+    RequestHandler,
+    Router
+} from "express";
 import { AuthController } from "../controllers/AuthController";
 import { requireAuth } from "../../Middleware/authMiddleware";
 import { validateRequest } from "../../Middleware/validateRequest";
@@ -8,7 +11,8 @@ import {
 } from "../validation/requestSchemas";
 
 export function createAuthRoutes(
-    controller: AuthController
+    controller: AuthController,
+    loginAccountLimiter?: RequestHandler
 ): Router {
     const router = Router();
 
@@ -20,6 +24,9 @@ export function createAuthRoutes(
 
     router.post(
         "/login",
+        ...(loginAccountLimiter
+            ? [loginAccountLimiter]
+            : []),
         validateRequest(validateLoginRequest),
         controller.login
     );

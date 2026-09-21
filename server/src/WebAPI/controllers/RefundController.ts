@@ -7,9 +7,11 @@ import { UserRole } from "../../Domain/enums/UserRole";
 import {
     RefundOperation
 } from "../../Domain/enums/PaymentLifecycle";
+import { hasLiveAdminAccess } from "../../Middleware/authMiddleware";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { RefundService } from "../../Services/RefundService";
 import { AdminService } from "../../Services/AdminService";
+import { customerRefundView } from "../presenters/customerViews";
 
 export class RefundController {
     public constructor(
@@ -150,13 +152,19 @@ export class RefundController {
                 "order id"
             );
 
+            const isAdmin = await hasLiveAdminAccess(req);
+
             const refunds = await this.refundService.getRefundsForOrder(
                 req.user.id,
                 orderId,
-                req.user.role === UserRole.ADMIN
+                isAdmin
             );
 
-            res.status(200).json({ refunds });
+            res.status(200).json({
+                refunds: isAdmin
+                    ? refunds
+                    : refunds.map(customerRefundView)
+            });
         } catch (error) {
             next(error);
         }

@@ -292,6 +292,16 @@ if (anyOtpApiCredential) {
 
 if (
     paymentProvider === "otp" &&
+    nodeEnv === "production" &&
+    (!otpApiBaseUrl || !otpApiKey || !otpApiSecret)
+) {
+    throw new Error(
+        "OTP REST API credentials are required in production for transaction verification."
+    );
+}
+
+if (
+    paymentProvider === "otp" &&
     otpRefundMode === "api" &&
     (!otpApiBaseUrl || !otpApiKey || !otpApiSecret)
 ) {
