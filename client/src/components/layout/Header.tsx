@@ -1,4 +1,4 @@
-import { Menu, Search, ShoppingCart, UserRound } from "lucide-react";
+import { Menu, Search, ShieldCheck, ShoppingCart, UserRound } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import logo from "@/assets/logos/angling-master-logo.png";
@@ -59,6 +59,17 @@ export function Header() {
 
           <div className="ml-auto flex items-center gap-0.5 lg:ml-1">
             <div className="hidden md:block"><ThemeToggle /></div>
+            {user?.role === "admin" ? (
+              <NavLink
+                to={user.mfaEnabled ? "/admin" : "/nalog/detalji?mfa=required"}
+                className="hidden h-10 items-center gap-2 rounded-xl border border-brand-500/35 bg-brand-500/10 px-3 text-xs font-black text-brand-600 transition hover:bg-brand-500 hover:text-white md:inline-flex dark:text-brand-400"
+                aria-label={user.mfaEnabled ? "Otvori admin panel" : "Podesi admin MFA"}
+                title={user.mfaEnabled ? "Admin panel" : "Podesi admin MFA"}
+              >
+                <ShieldCheck size={17} />
+                {user.mfaEnabled ? "Admin" : "Podesi admin"}
+              </NavLink>
+            ) : null}
             <NavLink to={user ? "/nalog" : "/prijava"} className="icon-button" aria-label="Nalog" title="Nalog"><UserRound size={21} strokeWidth={1.9} /></NavLink>
             <NavLink to="/korpa" className="icon-button relative" aria-label="Korpa" title="Korpa">
               <ShoppingCart size={22} strokeWidth={1.9} />

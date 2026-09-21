@@ -1,12 +1,8 @@
 import { Router } from "express";
 import { AccountSecurityController } from "../controllers/AccountSecurityController";
 import { requireAuth } from "../../Middleware/authMiddleware";
-import {
-    createRateLimiter,
-    emailTargetRateLimitKey
-} from "../../Middleware/rateLimitMiddleware";
+import { createRateLimiter } from "../../Middleware/rateLimitMiddleware";
 import { validateRequest } from "../../Middleware/validateRequest";
-import { env } from "../../config/env";
 import {
     validateEmailBodyRequest,
     validateMfaConfirmRequest,
@@ -23,30 +19,12 @@ export function createAccountSecurityRoutes(
 
     const recoveryLimiter = createRateLimiter(
         15 * 60 * 1000,
-        10,
-        {
-            maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
-            message: "Too many account recovery requests. Try again later."
-        }
-    );
-
-    const recoveryTargetLimiter = createRateLimiter(
-        60 * 60 * 1000,
-        5,
-        {
-            maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
-            keyGenerator: emailTargetRateLimitKey,
-            message: "Too many recovery requests. Try again later."
-        }
+        10
     );
 
     const mfaLimiter = createRateLimiter(
         10 * 60 * 1000,
-        20,
-        {
-            maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
-            message: "Too many MFA attempts. Try again later."
-        }
+        20
     );
 
     router.post(
@@ -59,7 +37,6 @@ export function createAccountSecurityRoutes(
     router.post(
         "/email/resend",
         recoveryLimiter,
-        recoveryTargetLimiter,
         validateRequest(validateEmailBodyRequest),
         controller.resendVerification
     );
@@ -67,7 +44,6 @@ export function createAccountSecurityRoutes(
     router.post(
         "/password/forgot",
         recoveryLimiter,
-        recoveryTargetLimiter,
         validateRequest(validateEmailBodyRequest),
         controller.forgotPassword
     );

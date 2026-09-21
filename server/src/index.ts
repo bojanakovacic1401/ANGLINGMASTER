@@ -3,6 +3,7 @@ import express, {
     Request,
     Response
 } from "express";
+import path from "path";
 
 import { db } from "./config/db";
 import { env } from "./config/env";
@@ -42,6 +43,7 @@ import { createEmailProvider } from "./Integrations/email/createEmailProvider";
 import { createPaymentGateway } from "./Integrations/payment/createPaymentGateway";
 import { createFiscalProvider } from "./Integrations/fiscal/createFiscalProvider";
 import { createStorageProvider } from "./Integrations/storage/createStorageProvider";
+import { LocalStorageProvider } from "./Integrations/storage/LocalStorageProvider";
 import { createShippingProvider } from "./Integrations/shipping/createShippingProvider";
 
 import { AuthController } from "./WebAPI/controllers/AuthController";
@@ -70,15 +72,15 @@ import { createAdminRoutes } from "./WebAPI/routes/adminRoutes";
 import { createReconciliationRoutes } from "./WebAPI/routes/reconciliationRoutes";
 
 import {
-    accountAndIpRateLimitKey,
+    accountRateLimitKey,
     createRateLimiter,
     userAndIpRateLimitKey
 } from "./Middleware/rateLimitMiddleware";
 import { requestContextMiddleware } from "./Middleware/requestContextMiddleware";
+import { requireAdmin, requireAuth } from "./Middleware/authMiddleware";
 import { createAdminAuditMiddleware } from "./Middleware/adminAuditMiddleware";
 import {
     errorHandler,
-    HttpError,
     notFoundHandler
 } from "./Middleware/errorMiddleware";
 
@@ -275,7 +277,7 @@ const authController =
     new AuthController(userService);
 
 const productController =
-    new ProductController(productService);
+    new ProductController(productService, productImageService);
 
 const productImageController =
     new ProductImageController(productImageService);
@@ -347,8 +349,8 @@ const authAccountLimiter = createRateLimiter(
     env.AUTH_ACCOUNT_RATE_LIMIT_MAX,
     {
         maxBuckets: env.RATE_LIMIT_MAX_BUCKETS,
-        keyGenerator: accountAndIpRateLimitKey,
-        message: "Too many authentication attempts. Try again later."
+        keyGenerator: accountRateLimitKey,
+        message: "Too many authentication attempts for this account. Try again later."
     }
 );
 
@@ -439,48 +441,6 @@ app.use(
 );
 
 // ==========================
-// PRIVATE RESPONSE CACHING
-// ==========================
-
-const PRIVATE_API_PREFIXES = [
-    "/api/auth",
-    "/api/account",
-    "/api/admin",
-    "/api/orders",
-    "/api/payments",
-    "/api/refunds",
-    "/api/fiscal",
-    "/api/shipping"
-];
-
-app.use(
-    (
-        req: Request,
-        res: Response,
-        next: NextFunction
-    ) => {
-        if (
-            PRIVATE_API_PREFIXES.some(
-                (prefix) =>
-                    req.path === prefix ||
-                    req.path.startsWith(`${prefix}/`)
-            )
-        ) {
-            res.setHeader(
-                "Cache-Control",
-                "no-store, private"
-            );
-            res.setHeader(
-                "Pragma",
-                "no-cache"
-            );
-        }
-
-        next();
-    }
-);
-
-// ==========================
 // CORS
 // ==========================
 
@@ -534,69 +494,60 @@ app.use(
 );
 
 // ==========================
-// ORIGIN / CSRF DEFENSE
+// LOCAL PRODUCT IMAGE STORAGE (development / single-server deployments)
 // ==========================
 
-const UNSAFE_METHODS = new Set([
-    "POST",
-    "PUT",
-    "PATCH",
-    "DELETE"
-]);
+if (storageProvider instanceof LocalStorageProvider) {
+    const localProductsDir = path.resolve(env.LOCAL_STORAGE_DIR, "products");
 
-const CROSS_ORIGIN_ALLOWED_PATHS = new Set([
-    "/api/payments/webhook",
-    "/api/payments/otp/return/success",
-    "/api/payments/otp/return/failure"
-]);
+    // Only finalized products/* images are public. Temporary uploads are never
+    // exposed through express.static.
+    app.use(
+        "/uploads/products",
+        express.static(localProductsDir, {
+            fallthrough: true,
+            immutable: true,
+            maxAge: "365d",
+            index: false
+        })
+    );
 
-app.use(
-    (
-        req: Request,
-        _res: Response,
-        next: NextFunction
-    ) => {
-        if (
-            env.NODE_ENV !== "production" ||
-            !UNSAFE_METHODS.has(req.method) ||
-            CROSS_ORIGIN_ALLOWED_PATHS.has(req.path)
-        ) {
-            next();
-            return;
+    // The admin first requests an upload intent, then posts the exact image
+    // bytes here. Authentication is required even in local-storage mode.
+    // This route must run before express.json() because the body is binary.
+    app.post(
+        "/api/uploads/product-images/:uploadId",
+        requireAuth,
+        requireAdmin,
+        express.raw({
+            type: ["image/jpeg", "image/png", "image/webp"],
+            limit: env.PRODUCT_IMAGE_MAX_BYTES
+        }),
+        async (req: Request, res: Response, next: NextFunction) => {
+            try {
+                const contentType = String(req.headers["content-type"] ?? "")
+                    .split(";")[0]
+                    .trim()
+                    .toLowerCase();
+
+                if (!Buffer.isBuffer(req.body)) {
+                    res.status(400).json({ message: "Image body is required." });
+                    return;
+                }
+
+                await storageProvider.storeTemporaryUpload({
+                    uploadId: String(req.params.uploadId ?? ""),
+                    contentType,
+                    bytes: req.body
+                });
+
+                res.sendStatus(204);
+            } catch (error) {
+                next(error);
+            }
         }
-
-        const origin = req.headers.origin;
-        const fetchSite = req.headers["sec-fetch-site"];
-
-        if (
-            typeof origin === "string" &&
-            origin !== env.CLIENT_ORIGIN
-        ) {
-            next(
-                new HttpError(
-                    403,
-                    "Cross-origin request rejected."
-                )
-            );
-            return;
-        }
-
-        if (
-            !origin &&
-            fetchSite === "cross-site"
-        ) {
-            next(
-                new HttpError(
-                    403,
-                    "Cross-site request rejected."
-                )
-            );
-            return;
-        }
-
-        next();
-    }
-);
+    );
+}
 
 // ==========================
 // PAYMENT WEBHOOK
@@ -647,7 +598,12 @@ app.get(
             await db.query("SELECT 1");
 
             res.status(200).json({
-                status: "ok"
+                status: "ok",
+                paymentProvider: paymentGateway.name,
+                fiscalProvider: fiscalProvider.name,
+                emailProvider: emailProvider.name,
+                storageProvider: storageProvider.name,
+                shippingProvider: shippingProvider.name
             });
         } catch (error) {
             next(error);
@@ -662,10 +618,8 @@ app.get(
 app.use(
     "/api/auth",
     authIpLimiter,
-    createAuthRoutes(
-        authController,
-        authAccountLimiter
-    )
+    authAccountLimiter,
+    createAuthRoutes(authController)
 );
 
 app.use(

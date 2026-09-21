@@ -1,4 +1,4 @@
-import { Search, ShoppingCart, UserRound, X } from "lucide-react";
+import { Search, ShieldCheck, ShoppingCart, UserRound, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -42,6 +42,9 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
         <nav className="flex flex-1 flex-col overflow-y-auto px-3 py-4">
           {navItems.map(([to, label]) => <NavLink key={to} to={to} end={to === "/"} onClick={onClose} className={({ isActive }) => `flex min-h-12 items-center rounded-xl px-4 text-[15px] font-semibold transition ${isActive ? "bg-brand-500/10 text-brand-500" : "text-[var(--text)] hover:bg-[var(--surface-2)] hover:text-brand-500"}`}>{label}</NavLink>)}
           <div className="my-3 h-px bg-[var(--border)]" />
+          {user?.role === "admin" ? (
+            <NavLink to={user.mfaEnabled ? "/admin" : "/nalog/detalji?mfa=required"} onClick={onClose} className="flex min-h-12 items-center gap-3 rounded-xl bg-brand-500/10 px-4 text-[15px] font-black text-brand-600 transition hover:bg-brand-500 hover:text-white dark:text-brand-400"><ShieldCheck size={19} /> {user.mfaEnabled ? "Admin panel" : "Podesi admin MFA"}</NavLink>
+          ) : null}
           <NavLink to={user ? "/nalog" : "/prijava"} onClick={onClose} className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-[15px] font-semibold text-[var(--text)] transition hover:bg-[var(--surface-2)] hover:text-brand-500"><UserRound size={19} /> Nalog</NavLink>
           <NavLink to="/korpa" onClick={onClose} className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-[15px] font-semibold text-[var(--text)] transition hover:bg-[var(--surface-2)] hover:text-brand-500"><ShoppingCart size={19} /> Korpa<span className="ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-brand-500 px-1.5 text-[11px] font-bold text-white">{cartCount}</span></NavLink>
         </nav>

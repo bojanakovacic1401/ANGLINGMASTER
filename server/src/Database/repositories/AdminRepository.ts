@@ -221,15 +221,35 @@ export class AdminRepository implements IAdminRepository {
             this.db.query<DashboardProductRow[]>(
                 `SELECT
                     COUNT(*) AS total,
-                    SUM(is_active = TRUE) AS active,
-                    SUM(is_active = FALSE) AS inactive,
-                    SUM(is_active = TRUE AND stock = 0) AS out_of_stock,
-                    SUM(
-                        is_active = TRUE
-                        AND stock > 0
-                        AND stock <= ?
-                    ) AS low_stock
-                 FROM product`,
+                    SUM(p.is_active = TRUE) AS active,
+                    SUM(p.is_active = FALSE) AS inactive,
+                    SUM(p.is_active = TRUE AND (
+                        CASE WHEN EXISTS (
+                            SELECT 1 FROM product_variants pvx
+                            WHERE pvx.product_id = p.product_id AND pvx.is_active = TRUE
+                        ) THEN COALESCE((
+                            SELECT SUM(pvs.stock) FROM product_variants pvs
+                            WHERE pvs.product_id = p.product_id AND pvs.is_active = TRUE
+                        ), 0) ELSE p.stock END
+                    ) = 0) AS out_of_stock,
+                    SUM(p.is_active = TRUE AND (
+                        CASE WHEN EXISTS (
+                            SELECT 1 FROM product_variants pvx
+                            WHERE pvx.product_id = p.product_id AND pvx.is_active = TRUE
+                        ) THEN COALESCE((
+                            SELECT SUM(pvs.stock) FROM product_variants pvs
+                            WHERE pvs.product_id = p.product_id AND pvs.is_active = TRUE
+                        ), 0) ELSE p.stock END
+                    ) > 0 AND (
+                        CASE WHEN EXISTS (
+                            SELECT 1 FROM product_variants pvx
+                            WHERE pvx.product_id = p.product_id AND pvx.is_active = TRUE
+                        ) THEN COALESCE((
+                            SELECT SUM(pvs.stock) FROM product_variants pvs
+                            WHERE pvs.product_id = p.product_id AND pvs.is_active = TRUE
+                        ), 0) ELSE p.stock END
+                    ) <= ?) AS low_stock
+                 FROM product p`,
                 [lowStockThreshold]
             ),
             this.db.query<DashboardOrderRow[]>(
@@ -720,36 +740,45 @@ export class AdminRepository implements IAdminRepository {
     ): Promise<PageResult<AdminProductListItem>> {
         const where: string[] = [];
         const params: unknown[] = [];
+        const effectiveStock = `CASE WHEN EXISTS (SELECT 1 FROM product_variants pvx WHERE pvx.product_id = p.product_id AND pvx.is_active = TRUE)
+            THEN COALESCE((SELECT SUM(pvs.stock) FROM product_variants pvs WHERE pvs.product_id = p.product_id AND pvs.is_active = TRUE), 0)
+            ELSE p.stock END`;
 
         if (filters.search) {
             where.push(`(
-                sku LIKE ? OR
-                product_name LIKE ? OR
-                product_category LIKE ?
+                p.sku LIKE ? OR
+                p.product_name LIKE ? OR
+                p.product_category LIKE ? OR
+                EXISTS (SELECT 1 FROM product_variants pv WHERE pv.product_id = p.product_id AND (pv.sku LIKE ? OR pv.aroma LIKE ? OR pv.size_label LIKE ? OR pv.package_label LIKE ?)) OR
+                EXISTS (SELECT 1 FROM product_category_map pcm INNER JOIN product_categories pc ON pc.category_id = pcm.category_id WHERE pcm.product_id = p.product_id AND pc.name LIKE ?)
             )`);
             const like = `%${filters.search}%`;
-            params.push(like, like, like);
+            params.push(like, like, like, like, like, like, like, like);
         }
 
         if (filters.category) {
-            where.push("product_category = ?");
-            params.push(filters.category);
+            where.push(`(p.product_category = ? OR EXISTS (
+                SELECT 1 FROM product_category_map pcm
+                INNER JOIN product_categories pc ON pc.category_id = pcm.category_id
+                WHERE pcm.product_id = p.product_id AND pc.name = ?
+            ))`);
+            params.push(filters.category, filters.category);
         }
 
         if (filters.isActive !== undefined) {
-            where.push("is_active = ?");
+            where.push("p.is_active = ?");
             params.push(filters.isActive);
         }
 
         switch (filters.stockState) {
             case "in_stock":
-                where.push("stock > 0");
+                where.push(`${effectiveStock} > 0`);
                 break;
             case "out_of_stock":
-                where.push("stock = 0");
+                where.push(`${effectiveStock} = 0`);
                 break;
             case "low_stock":
-                where.push("stock > 0 AND stock <= ?");
+                where.push(`${effectiveStock} > 0 AND ${effectiveStock} <= ?`);
                 params.push(filters.lowStockThreshold);
                 break;
             default:
@@ -760,28 +789,26 @@ export class AdminRepository implements IAdminRepository {
 
         const [rows] = await this.db.query<AdminProductRow[]>(
             `SELECT
-                product_id,
-                sku,
-                product_name,
-                product_price,
-                stock,
-                product_category,
-                fiscal_tax_label,
-                product_image,
-                is_active,
-                created_at,
-                updated_at
-             FROM product
+                p.product_id,
+                p.sku,
+                p.product_name,
+                COALESCE((SELECT MIN(pvp.price) FROM product_variants pvp WHERE pvp.product_id = p.product_id AND pvp.is_active = TRUE), p.product_price) AS product_price,
+                ${effectiveStock} AS stock,
+                p.product_category,
+                p.fiscal_tax_label,
+                p.product_image,
+                p.is_active,
+                p.created_at,
+                p.updated_at
+             FROM product p
              ${clause}
-             ORDER BY created_at DESC, product_id DESC
+             ORDER BY p.created_at DESC, p.product_id DESC
              LIMIT ? OFFSET ?`,
             [...params, limit, offset]
         );
 
         const [countRows] = await this.db.query<CountRow[]>(
-            `SELECT COUNT(*) AS total
-             FROM product
-             ${clause}`,
+            `SELECT COUNT(*) AS total FROM product p ${clause}`,
             params
         );
 

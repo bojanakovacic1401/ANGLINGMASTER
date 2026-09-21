@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { logout } from "@/features/auth/auth.service";
 import { useAuthStore } from "@/features/auth/auth.store";
 
@@ -66,9 +66,9 @@ export function AdminLayout() {
             </div>
 
             <div className="flex items-center gap-3">
-              <a href="/" className="hidden rounded-xl border border-white/10 px-4 py-2 text-xs font-bold text-white/70 transition hover:border-brand-500 hover:text-brand-500 sm:inline-flex">
+              <Link to="/" className="hidden rounded-xl border border-white/10 px-4 py-2 text-xs font-bold text-white/70 transition hover:border-brand-500 hover:text-brand-500 sm:inline-flex">
                 Otvori prodavnicu
-              </a>
+              </Link>
               <div className="hidden text-right sm:block">
                 <p className="text-xs font-bold text-white">{user?.name} {user?.lastname}</p>
                 <p className="text-[10px] text-white/45">{user?.email}</p>

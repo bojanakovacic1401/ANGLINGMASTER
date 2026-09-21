@@ -1,10 +1,13 @@
-import { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import {
     CreateProductInput,
+    CreateProductVariantInput,
     IProductRepository,
-    UpdateProductDetailsInput
+    UpdateProductDetailsInput,
+    UpdateProductVariantInput
 } from "../../Domain/repositories/IProductRepository";
 import { Product } from "../../Domain/models/Product";
+import { ProductVariant } from "../../Domain/models/ProductVariant";
 
 type ProductRow = RowDataPacket & {
     product_id: number;
@@ -21,242 +24,321 @@ type ProductRow = RowDataPacket & {
     updated_at: Date;
 };
 
+type CategoryRow = RowDataPacket & {
+    product_id: number;
+    name: string;
+    is_primary: number | boolean;
+};
+
+type VariantRow = RowDataPacket & {
+    variant_id: number;
+    product_id: number;
+    sku: string;
+    aroma: string | null;
+    size_label: string | null;
+    package_label: string | null;
+    price: string;
+    stock: number;
+    is_active: number | boolean;
+    sort_order: number;
+    created_at: Date;
+    updated_at: Date;
+};
+
 export class ProductRepository implements IProductRepository {
     public constructor(private db: Pool) {}
 
     public async create(product: CreateProductInput): Promise<Product> {
-        const [result] = await this.db.query<ResultSetHeader>(
-            `
-            INSERT INTO product
-                (
-                    sku,
-                    product_name,
-                    product_price,
-                    product_description,
-                    product_image,
-                    stock,
-                    product_category,
-                    fiscal_tax_label
-                )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            `,
-            [
-                product.sku,
-                product.name,
-                product.price,
-                product.description,
-                product.image,
-                product.stock,
-                product.category,
-                product.fiscalTaxLabel
-            ]
-        );
-
-        return new Product(
-            result.insertId,
-            product.sku,
-            product.name,
-            product.price,
-            product.description,
-            product.image,
-            product.stock,
-            product.category,
-            product.fiscalTaxLabel,
-            true,
-            new Date(),
-            new Date()
-        );
+        const connection = await this.db.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [result] = await connection.query<ResultSetHeader>(
+                `INSERT INTO product
+                    (sku, product_name, product_price, product_description, product_image, stock, product_category, fiscal_tax_label)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                [product.sku, product.name, product.price, product.description, product.image, product.stock, product.category, product.fiscalTaxLabel]
+            );
+            await this.setCategoriesWithConnection(connection, result.insertId, product.categories?.length ? product.categories : [product.category]);
+            await connection.commit();
+            const created = await this.findById(result.insertId, true);
+            if (!created) throw new Error("Created product could not be loaded.");
+            return created;
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
     }
 
-    public async findById(
-        id: number,
-        includeInactive = false
-    ): Promise<Product | null> {
+    public async findById(id: number, includeInactive = false): Promise<Product | null> {
         const [rows] = await this.db.query<ProductRow[]>(
-            `
-            SELECT
-                product_id,
-                sku,
-                product_name,
-                product_price,
-                product_description,
-                product_image,
-                stock,
-                product_category,
-                fiscal_tax_label,
-                is_active,
-                created_at,
-                updated_at
-            FROM product
-            WHERE product_id = ?
-              AND (? = TRUE OR is_active = TRUE)
-            LIMIT 1
-            `,
+            `SELECT product_id, sku, product_name, product_price, product_description, product_image,
+                    stock, product_category, fiscal_tax_label, is_active, created_at, updated_at
+             FROM product
+             WHERE product_id = ? AND (? = TRUE OR is_active = TRUE)
+             LIMIT 1`,
             [id, includeInactive]
         );
-
-        return rows.length === 0 ? null : this.mapRowToProduct(rows[0]);
+        if (!rows.length) return null;
+        const products = await this.hydrate(rows.map((row) => this.mapRowToProduct(row)), includeInactive);
+        return products[0] ?? null;
     }
 
     public async findByCategory(category: string): Promise<Product[]> {
         const [rows] = await this.db.query<ProductRow[]>(
-            `
-            SELECT
-                product_id,
-                sku,
-                product_name,
-                product_price,
-                product_description,
-                product_image,
-                stock,
-                product_category,
-                fiscal_tax_label,
-                is_active,
-                created_at,
-                updated_at
-            FROM product
-            WHERE product_category = ?
-              AND is_active = TRUE
-            ORDER BY created_at DESC
-            `,
-            [category]
+            `SELECT DISTINCT p.product_id, p.sku, p.product_name, p.product_price, p.product_description,
+                    p.product_image, p.stock, p.product_category, p.fiscal_tax_label, p.is_active,
+                    p.created_at, p.updated_at
+             FROM product p
+             LEFT JOIN product_category_map pcm ON pcm.product_id = p.product_id
+             LEFT JOIN product_categories pc ON pc.category_id = pcm.category_id
+             WHERE p.is_active = TRUE
+               AND (pc.name = ? OR p.product_category = ?)
+             ORDER BY p.created_at DESC`,
+            [category, category]
         );
-
-        return rows.map((row) => this.mapRowToProduct(row));
+        return this.hydrate(rows.map((row) => this.mapRowToProduct(row)), false);
     }
 
     public async findAll(limit = 50, offset = 0): Promise<Product[]> {
         const [rows] = await this.db.query<ProductRow[]>(
-            `
-            SELECT
-                product_id,
-                sku,
-                product_name,
-                product_price,
-                product_description,
-                product_image,
-                stock,
-                product_category,
-                fiscal_tax_label,
-                is_active,
-                created_at,
-                updated_at
-            FROM product
-            WHERE is_active = TRUE
-            ORDER BY created_at DESC
-            LIMIT ? OFFSET ?
-            `,
+            `SELECT product_id, sku, product_name, product_price, product_description, product_image,
+                    stock, product_category, fiscal_tax_label, is_active, created_at, updated_at
+             FROM product
+             WHERE is_active = TRUE
+             ORDER BY created_at DESC
+             LIMIT ? OFFSET ?`,
             [limit, offset]
         );
-
-        return rows.map((row) => this.mapRowToProduct(row));
+        return this.hydrate(rows.map((row) => this.mapRowToProduct(row)), false);
     }
 
-    public async updateDetails(
-        id: number,
-        product: UpdateProductDetailsInput
-    ): Promise<boolean> {
-        const [result] = await this.db.query<ResultSetHeader>(
-            `
-            UPDATE product
-            SET sku = ?,
-                product_name = ?,
-                product_price = ?,
-                product_description = ?,
-                product_image = ?,
-                product_category = ?,
-                fiscal_tax_label = ?
-            WHERE product_id = ?
-            `,
-            [
-                product.sku,
-                product.name,
-                product.price,
-                product.description,
-                product.image,
-                product.category,
-                product.fiscalTaxLabel,
-                id
-            ]
-        );
-
-        return result.affectedRows > 0;
+    public async updateDetails(id: number, product: UpdateProductDetailsInput): Promise<boolean> {
+        const connection = await this.db.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [result] = await connection.query<ResultSetHeader>(
+                `UPDATE product
+                 SET sku = ?, product_name = ?, product_price = ?, product_description = ?,
+                     product_image = ?, product_category = ?, fiscal_tax_label = ?
+                 WHERE product_id = ?`,
+                [product.sku, product.name, product.price, product.description, product.image, product.category, product.fiscalTaxLabel, id]
+            );
+            if (product.categories?.length) {
+                await this.setCategoriesWithConnection(connection, id, product.categories);
+            }
+            await connection.commit();
+            return result.affectedRows > 0;
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
     }
 
     public async updateStock(id: number, stock: number): Promise<boolean> {
         const [result] = await this.db.query<ResultSetHeader>(
-            `
-            UPDATE product
-            SET stock = ?
-            WHERE product_id = ?
-              AND is_active = TRUE
-            `,
+            `UPDATE product SET stock = ? WHERE product_id = ? AND is_active = TRUE`,
             [stock, id]
         );
+        return result.affectedRows > 0;
+    }
 
+    public async setCategories(id: number, categories: string[]): Promise<void> {
+        const connection = await this.db.getConnection();
+        try {
+            await connection.beginTransaction();
+            await this.setCategoriesWithConnection(connection, id, categories);
+            await connection.query<ResultSetHeader>(
+                `UPDATE product SET product_category = ? WHERE product_id = ?`,
+                [categories[0], id]
+            );
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
+    }
+
+    public async createVariant(productId: number, variant: CreateProductVariantInput): Promise<ProductVariant> {
+        const [result] = await this.db.query<ResultSetHeader>(
+            `INSERT INTO product_variants
+                (product_id, sku, aroma, size_label, package_label, price, stock, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [productId, variant.sku, variant.aroma, variant.size, variant.packageLabel, variant.price, variant.stock, variant.sortOrder ?? 0]
+        );
+        const [rows] = await this.db.query<VariantRow[]>(
+            `SELECT variant_id, product_id, sku, aroma, size_label, package_label, price, stock,
+                    is_active, sort_order, created_at, updated_at
+             FROM product_variants WHERE variant_id = ? LIMIT 1`,
+            [result.insertId]
+        );
+        return this.mapVariant(rows[0]);
+    }
+
+    public async updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<boolean> {
+        const [existing] = await this.db.query<VariantRow[]>(
+            `SELECT variant_id, product_id, sku, aroma, size_label, package_label, price, stock,
+                    is_active, sort_order, created_at, updated_at
+             FROM product_variants WHERE variant_id = ? AND product_id = ? LIMIT 1`,
+            [variantId, productId]
+        );
+        if (!existing.length) return false;
+        const current = existing[0];
+        const [result] = await this.db.query<ResultSetHeader>(
+            `UPDATE product_variants
+             SET sku = ?, aroma = ?, size_label = ?, package_label = ?, price = ?, stock = ?,
+                 is_active = ?, sort_order = ?
+             WHERE variant_id = ? AND product_id = ?`,
+            [
+                variant.sku ?? current.sku,
+                variant.aroma === undefined ? current.aroma : variant.aroma,
+                variant.size === undefined ? current.size_label : variant.size,
+                variant.packageLabel === undefined ? current.package_label : variant.packageLabel,
+                variant.price ?? current.price,
+                variant.stock ?? current.stock,
+                variant.isActive === undefined ? Boolean(current.is_active) : variant.isActive,
+                variant.sortOrder ?? current.sort_order,
+                variantId,
+                productId
+            ]
+        );
+        return result.affectedRows > 0;
+    }
+
+    public async deactivateVariant(productId: number, variantId: number): Promise<boolean> {
+        const [result] = await this.db.query<ResultSetHeader>(
+            `UPDATE product_variants SET is_active = FALSE WHERE variant_id = ? AND product_id = ?`,
+            [variantId, productId]
+        );
         return result.affectedRows > 0;
     }
 
     public async search(searchTerm: string, limit = 30): Promise<Product[]> {
+        const like = `%${searchTerm}%`;
         const [rows] = await this.db.query<ProductRow[]>(
-            `
-            SELECT
-                product_id,
-                sku,
-                product_name,
-                product_price,
-                product_description,
-                product_image,
-                stock,
-                product_category,
-                fiscal_tax_label,
-                is_active,
-                created_at,
-                updated_at
-            FROM product
-            WHERE is_active = TRUE
-              AND (product_name LIKE ? OR sku LIKE ? OR product_category LIKE ?)
-            ORDER BY product_name ASC
-            LIMIT ?
-            `,
-            [
-                `%${searchTerm}%`,
-                `%${searchTerm}%`,
-                `%${searchTerm}%`,
-                limit
-            ]
+            `SELECT DISTINCT p.product_id, p.sku, p.product_name, p.product_price, p.product_description,
+                    p.product_image, p.stock, p.product_category, p.fiscal_tax_label, p.is_active,
+                    p.created_at, p.updated_at
+             FROM product p
+             LEFT JOIN product_category_map pcm ON pcm.product_id = p.product_id
+             LEFT JOIN product_categories pc ON pc.category_id = pcm.category_id
+             LEFT JOIN product_variants pv ON pv.product_id = p.product_id AND pv.is_active = TRUE
+             WHERE p.is_active = TRUE
+               AND (p.product_name LIKE ? OR p.sku LIKE ? OR p.product_category LIKE ? OR pc.name LIKE ?
+                    OR pv.sku LIKE ? OR pv.aroma LIKE ? OR pv.size_label LIKE ? OR pv.package_label LIKE ?)
+             ORDER BY p.product_name ASC
+             LIMIT ?`,
+            [like, like, like, like, like, like, like, like, limit]
         );
+        return this.hydrate(rows.map((row) => this.mapRowToProduct(row)), false);
+    }
 
-        return rows.map((row) => this.mapRowToProduct(row));
+
+    public async hardDelete(id: number): Promise<"deleted" | "referenced" | "not_found"> {
+        const [existing] = await this.db.query<(RowDataPacket & { product_id: number })[]>(
+            `SELECT product_id FROM product WHERE product_id = ? LIMIT 1`,
+            [id]
+        );
+        if (!existing.length) return "not_found";
+
+        const [references] = await this.db.query<(RowDataPacket & { in_use: number })[]>(
+            `SELECT (
+                EXISTS(SELECT 1 FROM order_items WHERE product_id = ? LIMIT 1)
+                OR EXISTS(SELECT 1 FROM inventory_reservations WHERE product_id = ? LIMIT 1)
+            ) AS in_use`,
+            [id, id]
+        );
+        if (Boolean(references[0]?.in_use)) return "referenced";
+
+        const [result] = await this.db.query<ResultSetHeader>(
+            `DELETE FROM product WHERE product_id = ?`,
+            [id]
+        );
+        return result.affectedRows > 0 ? "deleted" : "not_found";
     }
 
     public async deactivate(id: number): Promise<boolean> {
         const [result] = await this.db.query<ResultSetHeader>(
-            `
-            UPDATE product
-            SET is_active = FALSE
-            WHERE product_id = ?
-            `,
+            `UPDATE product SET is_active = FALSE WHERE product_id = ?`,
             [id]
         );
-
         return result.affectedRows > 0;
+    }
+
+    private async hydrate(products: Product[], includeInactiveVariants: boolean): Promise<Product[]> {
+        if (!products.length) return products;
+        const ids = products.map((product) => product.id);
+        const placeholders = ids.map(() => "?").join(",");
+        const [categoryRows] = await this.db.query<CategoryRow[]>(
+            `SELECT pcm.product_id, pc.name, pcm.is_primary
+             FROM product_category_map pcm
+             INNER JOIN product_categories pc ON pc.category_id = pcm.category_id
+             WHERE pcm.product_id IN (${placeholders})
+             ORDER BY pcm.product_id, pcm.is_primary DESC, pc.name ASC`,
+            ids
+        );
+        const [variantRows] = await this.db.query<VariantRow[]>(
+            `SELECT variant_id, product_id, sku, aroma, size_label, package_label, price, stock,
+                    is_active, sort_order, created_at, updated_at
+             FROM product_variants
+             WHERE product_id IN (${placeholders})
+               AND (? = TRUE OR is_active = TRUE)
+             ORDER BY product_id, sort_order, variant_id`,
+            [...ids, includeInactiveVariants]
+        );
+        const byId = new Map(products.map((product) => [product.id, product]));
+        for (const row of categoryRows) {
+            const product = byId.get(row.product_id);
+            if (product && !product.categories.includes(row.name)) product.categories.push(row.name);
+        }
+        for (const product of products) {
+            if (!product.categories.length && product.category) product.categories = [product.category];
+        }
+        for (const row of variantRows) {
+            const product = byId.get(row.product_id);
+            if (product) product.variants.push(this.mapVariant(row));
+        }
+        return products;
+    }
+
+    private async setCategoriesWithConnection(connection: PoolConnection, productId: number, categories: string[]): Promise<void> {
+        const normalized = Array.from(new Set(categories.map((item) => item.trim()).filter(Boolean)));
+        if (!normalized.length) return;
+        await connection.query<ResultSetHeader>(`DELETE FROM product_category_map WHERE product_id = ?`, [productId]);
+        for (let index = 0; index < normalized.length; index += 1) {
+            const name = normalized[index];
+            await connection.query<ResultSetHeader>(
+                `INSERT INTO product_categories (name) VALUES (?) ON DUPLICATE KEY UPDATE name = VALUES(name)`,
+                [name]
+            );
+            const [rows] = await connection.query<(RowDataPacket & { category_id: number })[]>(
+                `SELECT category_id FROM product_categories WHERE name = ? LIMIT 1`,
+                [name]
+            );
+            await connection.query<ResultSetHeader>(
+                `INSERT INTO product_category_map (product_id, category_id, is_primary) VALUES (?, ?, ?)`,
+                [productId, rows[0].category_id, index === 0]
+            );
+        }
     }
 
     private mapRowToProduct(row: ProductRow): Product {
         return new Product(
-            row.product_id,
-            row.sku,
-            row.product_name,
-            row.product_price,
-            row.product_description,
-            row.product_image,
-            row.stock,
-            row.product_category,
-            row.fiscal_tax_label,
-            Boolean(row.is_active),
-            row.created_at,
-            row.updated_at
+            row.product_id, row.sku, row.product_name, row.product_price, row.product_description,
+            row.product_image, row.stock, row.product_category, row.fiscal_tax_label,
+            Boolean(row.is_active), row.created_at, row.updated_at, [], []
+        );
+    }
+
+    private mapVariant(row: VariantRow): ProductVariant {
+        return new ProductVariant(
+            row.variant_id, row.product_id, row.sku, row.aroma, row.size_label, row.package_label,
+            row.price, row.stock, Boolean(row.is_active), row.sort_order, row.created_at, row.updated_at
         );
     }
 }

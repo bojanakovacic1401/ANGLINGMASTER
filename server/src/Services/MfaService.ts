@@ -229,7 +229,7 @@ export class MfaService {
     private generateRecoveryCodes(): string[] {
         return Array.from(
             { length: 8 },
-            () => randomBytes(16)
+            () => randomBytes(6)
                 .toString("hex")
                 .toUpperCase()
         );

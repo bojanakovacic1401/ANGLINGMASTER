@@ -5,6 +5,7 @@ import { Container } from "@/components/layout/Container";
 import { PageHero } from "@/components/layout/PageHero";
 import { listAllProducts } from "@/features/products/product.service";
 import { categoryHref, type ShopProduct } from "@/features/products/products.data";
+import categoriesHero from "@/assets/lifestyle/categories-hero.webp";
 
 export function CategoriesPage() {
   const [products, setProducts] = useState<ShopProduct[]>([]);
@@ -26,7 +27,7 @@ export function CategoriesPage() {
 
   return (
     <>
-      <PageHero title="Kategorije" description="Pregled kategorija koje trenutno postoje u tvojoj prodavnici." />
+      <PageHero title="Kategorije" description="Pregled kategorija koje trenutno postoje u tvojoj prodavnici." backgroundImage={categoriesHero} />
       <Container className="py-10 sm:py-12 lg:py-14">
         {loading ? <div className="grid min-h-[320px] place-items-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div> : categories.length ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

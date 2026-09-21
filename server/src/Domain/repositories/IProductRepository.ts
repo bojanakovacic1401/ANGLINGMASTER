@@ -1,14 +1,15 @@
 import { Product } from "../models/Product";
+import { ProductVariant } from "../models/ProductVariant";
 
 export type CreateProductInput = {
     sku: string;
     name: string;
-    /** Decimal string, e.g. "1299.90". */
     price: string;
     description: string | null;
     image: string | null;
     stock: number;
     category: string;
+    categories?: string[];
     fiscalTaxLabel: string;
 };
 
@@ -19,7 +20,22 @@ export type UpdateProductDetailsInput = {
     description: string | null;
     image: string | null;
     category: string;
+    categories?: string[];
     fiscalTaxLabel: string;
+};
+
+export type CreateProductVariantInput = {
+    sku: string;
+    aroma: string | null;
+    size: string | null;
+    packageLabel: string | null;
+    price: string;
+    stock: number;
+    sortOrder?: number;
+};
+
+export type UpdateProductVariantInput = Partial<CreateProductVariantInput> & {
+    isActive?: boolean;
 };
 
 export interface IProductRepository {
@@ -29,6 +45,11 @@ export interface IProductRepository {
     findAll(limit?: number, offset?: number): Promise<Product[]>;
     updateDetails(id: number, product: UpdateProductDetailsInput): Promise<boolean>;
     updateStock(id: number, stock: number): Promise<boolean>;
+    setCategories(id: number, categories: string[]): Promise<void>;
+    createVariant(productId: number, variant: CreateProductVariantInput): Promise<ProductVariant>;
+    updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<boolean>;
+    deactivateVariant(productId: number, variantId: number): Promise<boolean>;
     search(searchTerm: string, limit?: number): Promise<Product[]>;
     deactivate(id: number): Promise<boolean>;
+    hardDelete(id: number): Promise<"deleted" | "referenced" | "not_found">;
 }

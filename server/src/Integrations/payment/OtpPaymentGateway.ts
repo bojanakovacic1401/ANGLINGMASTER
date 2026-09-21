@@ -1,13 +1,9 @@
-import {
-    createHmac,
-    randomUUID
-} from "crypto";
+import { createHmac } from "crypto";
 import { env } from "../../config/env";
 import { safeEqual, sha256 } from "../../utils/security";
 import {
     IPaymentGateway,
     PaymentGatewayOperationError,
-    PaymentInquiryResult,
     PaymentWebhookEvent,
     RefundPaymentInput,
     RefundPaymentResult,
@@ -31,9 +27,7 @@ const NUMERIC_TO_CURRENCY: Record<string, string> = {
 export class OtpPaymentGateway implements IPaymentGateway {
     public readonly name = "otp";
     public readonly refundExecutionMode =
-        env.OTP_REFUND_MODE === "api"
-            ? "automatic" as const
-            : "manual" as const;
+        env.OTP_REFUND_MODE === "api" ? "automatic" as const : "manual" as const;
 
     public async startPayment(
         input: StartPaymentInput
@@ -63,12 +57,6 @@ export class OtpPaymentGateway implements IPaymentGateway {
             );
         }
 
-        if (input.providerOrderReference.length > 40) {
-            throw new Error(
-                "OTP merchant transaction reference must not exceed 40 characters."
-            );
-        }
-
         const currency = input.currency.toUpperCase();
         const numericCurrency = CURRENCY_TO_NUMERIC[currency];
 
@@ -87,7 +75,6 @@ export class OtpPaymentGateway implements IPaymentGateway {
             currency: numericCurrency,
             email: input.customerEmail,
             hash_algorithm: "HMACSHA256",
-            merchantTransactionId: input.providerOrderReference,
             oid: input.providerOrderReference,
             phone: input.customerPhone,
             responseFailURL:
@@ -227,195 +214,14 @@ export class OtpPaymentGateway implements IPaymentGateway {
             status = "failed";
         }
 
-        // Do not use the complete raw body as the idempotency identity.
-        // Fiserv can retry the same logical event with equivalent fields in a
-        // different form-encoding order. Transaction id + normalized outcome
-        // stays stable while still allowing WAITING -> APPROVED transitions.
-        const semanticEvent = [
-            providerPaymentId,
-            status
-        ].join("|");
-
         return {
-            eventId: `otp_${sha256(semanticEvent)}`,
+            // Hashing the complete raw body makes exact retries idempotent,
+            // while still allowing a later WAITING -> APPROVED update.
+            eventId: `otp_${sha256(rawBody)}`,
             providerPaymentId,
             orderReference,
             status,
             amount: this.normalizeAmount(amount),
-            currency
-        };
-    }
-
-    public async inquirePayment(
-        providerPaymentId: string
-    ): Promise<PaymentInquiryResult> {
-        const apiBaseUrl = this.requireOtpValue(
-            env.OTP_API_BASE_URL,
-            "OTP_API_BASE_URL"
-        );
-
-        const apiKey = this.requireOtpValue(
-            env.OTP_API_KEY,
-            "OTP_API_KEY"
-        );
-
-        const apiSecret = this.requireOtpValue(
-            env.OTP_API_SECRET,
-            "OTP_API_SECRET"
-        );
-
-        if (
-            !providerPaymentId ||
-            providerPaymentId.length > 180
-        ) {
-            throw new Error("Invalid OTP transaction id.");
-        }
-
-        const clientRequestId = randomUUID();
-        const timestamp = Date.now().toString();
-
-        // Fiserv's GET signature uses an empty request body:
-        // Api-Key + Client-Request-Id + Timestamp + "".
-        const rawSignature =
-            apiKey +
-            clientRequestId +
-            timestamp;
-
-        const messageSignature = createHmac(
-            "sha256",
-            apiSecret
-        )
-            .update(rawSignature, "utf8")
-            .digest("base64");
-
-        const base = apiBaseUrl.replace(/\/$/, "");
-        const url = new URL(
-            `${base}/payments/${encodeURIComponent(providerPaymentId)}`
-        );
-
-        if (env.OTP_STORE_ID) {
-            url.searchParams.set(
-                "storeId",
-                env.OTP_STORE_ID
-            );
-        }
-
-        let response: Response;
-
-        try {
-            response = await fetch(
-                url,
-                {
-                    method: "GET",
-                    headers: {
-                        "Accept": "application/json",
-                        "Client-Request-Id": clientRequestId,
-                        "Api-Key": apiKey,
-                        "Timestamp": timestamp,
-                        "Message-Signature": messageSignature
-                    },
-                    signal: AbortSignal.timeout(10_000)
-                }
-            );
-        } catch {
-            throw new PaymentGatewayOperationError(
-                "OTP transaction inquiry could not be completed.",
-                true
-            );
-        }
-
-        if (!response.ok) {
-            const retryable =
-                response.status === 408 ||
-                response.status === 429 ||
-                response.status >= 500;
-
-            throw new PaymentGatewayOperationError(
-                `OTP transaction inquiry was rejected with HTTP ${response.status}.`,
-                retryable
-            );
-        }
-
-        const payload = await this.readJsonObject(response);
-
-        const returnedPaymentId = String(
-            payload.ipgTransactionId ?? ""
-        ).trim();
-
-        if (
-            !returnedPaymentId ||
-            returnedPaymentId.length > 180
-        ) {
-            throw new PaymentGatewayOperationError(
-                "OTP transaction inquiry returned an invalid transaction id.",
-                true
-            );
-        }
-
-        const transactionResult = String(
-            payload.transactionResult ??
-            payload.transactionStatus ??
-            ""
-        ).toUpperCase();
-
-        const transactionStateValue = String(
-            payload.transactionState ?? ""
-        ).trim();
-
-        const transactionState = transactionStateValue
-            ? transactionStateValue.toUpperCase()
-            : null;
-
-        let status: PaymentInquiryResult["status"];
-
-        if (
-            transactionResult === "APPROVED" &&
-            transactionState === "CAPTURED"
-        ) {
-            status = "paid";
-        } else if (
-            transactionResult === "WAITING" ||
-            transactionResult === "CREATED" ||
-            (
-                transactionResult === "APPROVED" &&
-                transactionState !== "CAPTURED"
-            )
-        ) {
-            status = "pending";
-        } else {
-            status = "failed";
-        }
-
-        const amountObject = this.amountObject(payload);
-        const total = amountObject?.total;
-        const currencyValue = amountObject?.currency;
-
-        const amount =
-            (
-                typeof total === "number" ||
-                typeof total === "string"
-            )
-                ? this.normalizeProviderAmount(total)
-                : null;
-
-        const currency =
-            typeof currencyValue === "string"
-                ? currencyValue.trim().toUpperCase()
-                : null;
-
-        const orderReferenceValue =
-            typeof payload.merchantTransactionId === "string"
-                ? payload.merchantTransactionId.trim()
-                : typeof payload.orderId === "string"
-                    ? payload.orderId.trim()
-                    : "";
-
-        return {
-            providerPaymentId: returnedPaymentId,
-            orderReference: orderReferenceValue || null,
-            status,
-            transactionState,
-            amount,
             currency
         };
     }
@@ -513,14 +319,29 @@ export class OtpPaymentGateway implements IPaymentGateway {
                 body: requestBody,
                 signal: AbortSignal.timeout(15_000)
             });
-        } catch {
+        } catch (error) {
             throw new PaymentGatewayOperationError(
-                "OTP refund request could not be completed.",
+                `OTP refund request could not be completed: ${
+                    error instanceof Error ? error.message : "network error"
+                }`,
                 true
             );
         }
 
-        const payload = await this.readJsonObject(response);
+        const responseText = await response.text();
+        let payload: Record<string, unknown> = {};
+
+        if (responseText) {
+            try {
+                const parsed = JSON.parse(responseText) as unknown;
+
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                    payload = parsed as Record<string, unknown>;
+                }
+            } catch {
+                // Keep a generic error below; never expose raw provider HTML/body.
+            }
+        }
 
         if (!response.ok) {
             const retryable =
@@ -559,70 +380,6 @@ export class OtpPaymentGateway implements IPaymentGateway {
             succeeded: true,
             operation: input.operation
         };
-    }
-
-    private async readJsonObject(
-        response: Response
-    ): Promise<Record<string, unknown>> {
-        const responseText = await response.text();
-
-        if (!responseText) {
-            return {};
-        }
-
-        try {
-            const parsed = JSON.parse(responseText) as unknown;
-
-            if (
-                parsed &&
-                typeof parsed === "object" &&
-                !Array.isArray(parsed)
-            ) {
-                return parsed as Record<string, unknown>;
-            }
-        } catch {
-            // Never surface a raw provider HTML/body response.
-        }
-
-        return {};
-    }
-
-    private amountObject(
-        payload: Record<string, unknown>
-    ): Record<string, unknown> | null {
-        const approved = payload.approvedAmount;
-
-        if (
-            approved &&
-            typeof approved === "object" &&
-            !Array.isArray(approved)
-        ) {
-            return approved as Record<string, unknown>;
-        }
-
-        const transaction = payload.transactionAmount;
-
-        if (
-            transaction &&
-            typeof transaction === "object" &&
-            !Array.isArray(transaction)
-        ) {
-            return transaction as Record<string, unknown>;
-        }
-
-        return null;
-    }
-
-    private normalizeProviderAmount(
-        value: number | string
-    ): string | null {
-        const text = String(value).trim();
-
-        if (!/^\d+(?:\.\d{1,2})?$/.test(text)) {
-            return null;
-        }
-
-        return this.normalizeAmount(text);
     }
 
     private createRequestHash(

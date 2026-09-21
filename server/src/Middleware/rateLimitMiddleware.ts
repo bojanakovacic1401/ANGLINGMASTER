@@ -167,20 +167,3 @@ export function accountRateLimitKey(req: Request): string {
         ? `account:${rawEmail}`
         : `account:anonymous:${defaultKey(req)}`;
 }
-export function emailTargetRateLimitKey(req: Request): string {
-    const body = req.body as Record<string, unknown> | undefined;
-    const rawEmail = typeof body?.email === "string"
-        ? body.email.trim().toLowerCase()
-        : "";
-
-    if (!rawEmail) {
-        return `email:invalid|ip:${defaultKey(req)}`;
-    }
-
-    const emailHash = createHash("sha256")
-        .update(rawEmail)
-        .digest("hex");
-
-    return `email:${emailHash}`;
-}
-

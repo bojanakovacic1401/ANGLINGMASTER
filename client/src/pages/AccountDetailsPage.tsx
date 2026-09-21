@@ -1,14 +1,24 @@
+import { Check, Copy, ShieldCheck, Smartphone } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Container } from "@/components/layout/Container";
 import { PageHero } from "@/components/layout/PageHero";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { accountErrorMessage, getProfile, updateProfile } from "@/features/auth/account.service";
+import {
+  accountErrorMessage,
+  beginMfa,
+  confirmMfa,
+  getProfile,
+  type MfaSetupResponse,
+  updateProfile,
+} from "@/features/auth/account.service";
 import { useAuthStore } from "@/features/auth/auth.store";
 
 export function AccountDetailsPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const mfaRequired = searchParams.get("mfa") === "required";
   const storedUser = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
   const [name, setName] = useState(storedUser?.name ?? "");
@@ -19,33 +29,207 @@ export function AccountDetailsPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const [mfaPassword, setMfaPassword] = useState("");
+  const [mfaSetup, setMfaSetup] = useState<MfaSetupResponse | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaLoading, setMfaLoading] = useState(false);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+
+
+  useEffect(() => {
+    if (!mfaRequired) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById("mfa-setup")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [mfaRequired]);
+
   useEffect(() => {
     let active = true;
     getProfile().then((user) => {
       if (!active) return;
-      setUser(user); setName(user.name); setLastname(user.lastname); setUsername(user.username); setAvatarUrl(user.avatarUrl ?? "");
+      setUser(user);
+      setName(user.name);
+      setLastname(user.lastname);
+      setUsername(user.username);
+      setAvatarUrl(user.avatarUrl ?? "");
     }).catch(() => { if (active && !storedUser) navigate("/prijava"); });
     return () => { active = false; };
   }, [navigate, setUser]);
 
   async function submit(event: FormEvent) {
-    event.preventDefault(); setLoading(true); setError(null); setStatus(null);
+    event.preventDefault();
+    setLoading(true);
+    setError(null);
+    setStatus(null);
     try {
-      const user = await updateProfile({ name: name.trim(), lastname: lastname.trim(), username: username.trim(), avatarUrl: avatarUrl.trim() || null });
-      setUser(user); setStatus("Podaci su sačuvani.");
-    } catch (reason) { setError(accountErrorMessage(reason)); } finally { setLoading(false); }
+      const user = await updateProfile({
+        name: name.trim(),
+        lastname: lastname.trim(),
+        username: username.trim(),
+        avatarUrl: avatarUrl.trim() || null,
+      });
+      setUser(user);
+      setStatus("Podaci su sačuvani.");
+    } catch (reason) {
+      setError(accountErrorMessage(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function startMfa() {
+    setMfaError(null);
+    setMfaLoading(true);
+    try {
+      const setup = await beginMfa(mfaPassword);
+      setMfaSetup(setup);
+      setMfaPassword("");
+    } catch (reason) {
+      setMfaError(accountErrorMessage(reason));
+    } finally {
+      setMfaLoading(false);
+    }
+  }
+
+
+  async function copyMfaSecret() {
+    if (!mfaSetup?.secret) return;
+    try {
+      await navigator.clipboard.writeText(mfaSetup.secret);
+      setCopiedSecret(true);
+      window.setTimeout(() => setCopiedSecret(false), 1800);
+    } catch {
+      setMfaError("Kopiranje nije uspelo. Označi secret ručno i kopiraj ga u authenticator aplikaciju.");
+    }
+  }
+
+  async function finishMfa() {
+    setMfaError(null);
+    setMfaLoading(true);
+    try {
+      const result = await confirmMfa(mfaCode.trim());
+      setRecoveryCodes(result.recoveryCodes);
+      setUser(null);
+    } catch (reason) {
+      setMfaError(accountErrorMessage(reason));
+    } finally {
+      setMfaLoading(false);
+    }
   }
 
   return (
     <>
       <PageHero title="Detalji naloga" description="Podaci se čuvaju direktno na tvom korisničkom nalogu." />
-      <Container className="py-10 sm:py-12">
+      <Container className="space-y-6 py-10 sm:py-12">
+        {mfaRequired && storedUser?.role === "admin" && !storedUser.mfaEnabled ? (
+          <div className="mx-auto max-w-3xl rounded-[22px] border border-brand-500/30 bg-brand-500/10 p-5 sm:p-6">
+            <div className="flex items-start gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-500 text-white"><ShieldCheck size={22} /></span>
+              <div>
+                <h2 className="text-lg font-black text-[var(--text)]">Još jedan korak do admin panela</h2>
+                <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
+                  Tvoj nalog već ima admin ulogu. Backend samo zahteva da prvo uključiš MFA. Unesi lozinku ispod, poveži authenticator aplikaciju, potvrdi 6-cifreni kod i zatim se prijavi ponovo.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <form onSubmit={submit} className="mx-auto max-w-3xl rounded-[24px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-soft dark:shadow-soft-dark sm:p-8">
-          <div className="grid gap-4 sm:grid-cols-2"><Input label="Ime" value={name} onChange={(e) => setName(e.target.value)} required /><Input label="Prezime" value={lastname} onChange={(e) => setLastname(e.target.value)} required /><Input label="Korisničko ime" value={username} onChange={(e) => setUsername(e.target.value)} required /><Input label="Avatar URL" type="url" value={avatarUrl} onChange={(e) => setAvatarUrl(e.target.value)} placeholder="https://..." /></div>
-          <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--text-muted)]">Email se zbog bezbednosti menja posebnim email-confirmation flow-om na backendu. Trenutni email: <strong className="text-[var(--text)]">{storedUser?.email ?? "—"}</strong></div>
-          {status ? <p className="mt-4 text-sm font-semibold text-emerald-500">{status}</p> : null}{error ? <p className="mt-4 text-sm font-semibold text-rose-500">{error}</p> : null}
-          <div className="mt-6 flex flex-wrap gap-3"><Button type="submit" disabled={loading}>{loading ? "Čuvanje..." : "Sačuvaj izmene"}</Button><Link to="/nalog" className="inline-flex h-11 items-center rounded-xl border border-[var(--border)] px-5 text-sm font-bold text-[var(--text)]">Nazad na nalog</Link></div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="Ime" value={name} onChange={(e) => setName(e.target.value)} required />
+            <Input label="Prezime" value={lastname} onChange={(e) => setLastname(e.target.value)} required />
+            <Input label="Korisničko ime" value={username} onChange={(e) => setUsername(e.target.value)} required />
+            <Input label="Avatar URL" type="url" value={avatarUrl} onChange={(e) => setAvatarUrl(e.target.value)} placeholder="https://..." />
+          </div>
+          <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--text-muted)]">
+            Email se zbog bezbednosti menja posebnim email-confirmation flow-om. Trenutni email:{" "}
+            <strong className="text-[var(--text)]">{storedUser?.email ?? "—"}</strong>
+          </div>
+          {status ? <p className="mt-4 text-sm font-semibold text-emerald-500">{status}</p> : null}
+          {error ? <p className="mt-4 text-sm font-semibold text-rose-500">{error}</p> : null}
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Button type="submit" disabled={loading}>{loading ? "Čuvanje..." : "Sačuvaj izmene"}</Button>
+            <Link to="/nalog" className="inline-flex h-11 items-center rounded-xl border border-[var(--border)] px-5 text-sm font-bold text-[var(--text)]">Nazad na nalog</Link>
+          </div>
         </form>
+
+        <section id="mfa-setup" className={`mx-auto max-w-3xl rounded-[24px] border bg-[var(--surface)] p-6 shadow-soft dark:shadow-soft-dark sm:p-8 ${mfaRequired && !storedUser?.mfaEnabled ? "border-brand-500 ring-4 ring-brand-500/10" : "border-[var(--border)]"}`}>
+          <div className="flex items-start gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-500/10 text-brand-500"><ShieldCheck size={22} /></span>
+            <div>
+              <h2 className="font-brand text-2xl text-[var(--text)]">Dvofaktorska zaštita (MFA)</h2>
+              <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
+                Admin nalog na tvom backendu mora imati uključen MFA. Za običan nalog je opciono.
+              </p>
+            </div>
+          </div>
+
+          {storedUser?.mfaEnabled ? (
+            <div className="mt-6 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+              MFA je uključen na ovom nalogu.
+            </div>
+          ) : recoveryCodes.length ? (
+            <div className="mt-6 space-y-4">
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-[var(--text)]">
+                MFA je potvrđen. Backend je odjavio trenutnu sesiju. Sačuvaj recovery kodove pre ponovne prijave.
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {recoveryCodes.map((code) => <code key={code} className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text)]">{code}</code>)}
+              </div>
+              <Link to="/prijava" className="inline-flex h-11 items-center rounded-xl bg-brand-500 px-5 text-sm font-bold text-white hover:bg-brand-600">Prijavi se ponovo</Link>
+            </div>
+          ) : !mfaSetup ? (
+            <div className="mt-6 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+              <Input label="Potvrdi lozinku" type="password" value={mfaPassword} onChange={(e) => setMfaPassword(e.target.value)} placeholder="Trenutna lozinka" />
+              <Button type="button" onClick={startMfa} disabled={mfaLoading || !mfaPassword} className="sm:min-w-[160px]">
+                {mfaLoading ? "Pokretanje..." : "Uključi MFA"}
+              </Button>
+            </div>
+          ) : (
+            <div className="mt-6 space-y-4">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 text-sm text-[var(--text-muted)]">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-500/10 text-brand-500"><Smartphone size={18} /></span>
+                  <div>
+                    <p className="font-bold text-[var(--text)]">Poveži authenticator ručno</p>
+                    <p className="mt-1 leading-6">Dugme „Otvori u authenticator aplikaciji“ često ne radi iz desktop browsera. Otvori Google Authenticator, Microsoft Authenticator ili sličnu aplikaciju na telefonu i izaberi <strong className="text-[var(--text)]">+ → Enter setup key / Unesi ključ</strong>.</p>
+                  </div>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-[150px_1fr] sm:items-center">
+                  <span className="font-semibold text-[var(--text-muted)]">Naziv naloga</span>
+                  <span className="font-bold text-[var(--text)]">Angling Master</span>
+                  <span className="font-semibold text-[var(--text-muted)]">Tip ključa</span>
+                  <span className="font-bold text-[var(--text)]">Time based / TOTP</span>
+                  <span className="font-semibold text-[var(--text-muted)]">Setup key</span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <code className="min-w-0 flex-1 break-all rounded-lg bg-[var(--surface)] px-3 py-2 font-bold text-[var(--text)]">{mfaSetup.secret}</code>
+                    <button type="button" onClick={copyMfaSecret} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--text)] transition hover:border-brand-500 hover:text-brand-500">
+                      {copiedSecret ? <Check size={15} /> : <Copy size={15} />}
+                      {copiedSecret ? "Kopirano" : "Kopiraj"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4 rounded-lg border border-brand-500/20 bg-brand-500/8 px-3 py-3 leading-6 text-[var(--text-muted)]">
+                  Nakon što dodaš ključ u aplikaciju, ona će prikazati 6-cifreni kod koji se menja otprilike na 30 sekundi. Taj kod unesi ispod i klikni <strong className="text-[var(--text)]">Potvrdi MFA</strong>.
+                </div>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+                <Input label="6-cifreni kod" value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" />
+                <Button type="button" onClick={finishMfa} disabled={mfaLoading || !mfaCode.trim()} className="sm:min-w-[160px]">
+                  {mfaLoading ? "Provera..." : "Potvrdi MFA"}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {mfaError ? <p className="mt-4 text-sm font-semibold text-rose-500">{mfaError}</p> : null}
+        </section>
       </Container>
     </>
   );

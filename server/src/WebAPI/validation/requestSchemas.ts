@@ -25,7 +25,7 @@ const FISCAL_LABEL_PATTERN = /^\S{1,10}$/u;
 const COUNTRY_CODE_PATTERN = /^[A-Z]{2}$/;
 const PHONE_PATTERN = /^[0-9+()\-./\s]{6,30}$/;
 const TOTP_PATTERN = /^\d{6}$/;
-const RECOVERY_CODE_PATTERN = /^[A-Fa-f0-9]{32}$/;
+const RECOVERY_CODE_PATTERN = /^[A-Fa-f0-9]{12}$/;
 const MOCK_PAYMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,180}$/;
 
 function issue(
@@ -101,19 +101,6 @@ function requiredString(
         ? value
         : value.trim();
 
-    if (
-        key.toLowerCase().includes("password") &&
-        Buffer.byteLength(normalized, "utf8") > 72
-    ) {
-        issues.push(
-            issue(
-                location,
-                key,
-                "Password must not exceed 72 UTF-8 bytes."
-            )
-        );
-    }
-
     if (options.min !== undefined && normalized.length < options.min) {
         issues.push(
             issue(location, key, `Must contain at least ${options.min} characters.`)
@@ -188,6 +175,41 @@ function optionalString(
     }
 
     return normalized;
+}
+
+
+function optionalStringArray(
+    location: ValidationLocation,
+    object: Record<string, unknown>,
+    key: string,
+    issues: ValidationIssue[],
+    options: { minItems?: number; maxItems?: number; maxLength?: number } = {}
+): string[] | undefined {
+    const value = object[key];
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value)) {
+        issues.push(issue(location, key, "Must be an array."));
+        return undefined;
+    }
+    if (options.minItems !== undefined && value.length < options.minItems) {
+        issues.push(issue(location, key, `Must contain at least ${options.minItems} items.`));
+    }
+    if (options.maxItems !== undefined && value.length > options.maxItems) {
+        issues.push(issue(location, key, `Must contain at most ${options.maxItems} items.`));
+    }
+    const result: string[] = [];
+    value.forEach((item, index) => {
+        if (typeof item !== "string" || !item.trim()) {
+            issues.push(issue(location, `${key}.${index}`, "Must be a non-empty string."));
+            return;
+        }
+        const normalized = item.trim();
+        if (options.maxLength !== undefined && normalized.length > options.maxLength) {
+            issues.push(issue(location, `${key}.${index}`, `Must contain at most ${options.maxLength} characters.`));
+        }
+        result.push(normalized);
+    });
+    return result;
 }
 
 function requiredBoolean(
@@ -660,7 +682,7 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "stock", "category", "fiscalTaxLabel"],
+        ["sku", "name", "price", "description", "stock", "category", "categories", "fiscalTaxLabel"],
         issues
     );
 
@@ -673,6 +695,7 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     });
     requiredInteger("body", body, "stock", issues, 0, 4_294_967_295);
     requiredString("body", body, "category", issues, { min: 1, max: 80 });
+    optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
     requiredString("body", body, "fiscalTaxLabel", issues, {
         pattern: FISCAL_LABEL_PATTERN
     });
@@ -690,7 +713,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "category", "fiscalTaxLabel"],
+        ["sku", "name", "price", "description", "category", "categories", "fiscalTaxLabel"],
         issues
     );
 
@@ -706,6 +729,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
         nullable: true
     });
     optionalString("body", body, "category", issues, { min: 1, max: 80 });
+    optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
     optionalString("body", body, "fiscalTaxLabel", issues, {
         pattern: FISCAL_LABEL_PATTERN
     });
@@ -777,6 +801,51 @@ export const validateImageMetadataRequest: RequestValidator = (req) => {
     return issues;
 };
 
+export const validateProductCategoriesRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "id", issues);
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+    rejectUnknownKeys("body", body, ["categories"], issues);
+    optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
+    if (!Array.isArray(body.categories)) issues.push(issue("body", "categories", "Categories are required."));
+    return issues;
+};
+
+function validateVariantBody(req: Request, partial: boolean): ValidationIssue[] {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "id", issues);
+    if (partial) positiveRouteId(req, "variantId", issues);
+    const body = bodyObject(req, issues);
+    if (!body) return issues;
+    rejectUnknownKeys("body", body, ["sku", "aroma", "size", "packageLabel", "price", "stock", "sortOrder", "isActive"], issues);
+    if (partial && Object.keys(body).length === 0) issues.push(issue("body", "", "At least one variant field is required."));
+    if (partial) {
+        optionalString("body", body, "sku", issues, { pattern: SKU_PATTERN });
+        optionalString("body", body, "price", issues, { pattern: MONEY_PATTERN });
+        optionalInteger("body", body, "stock", issues, 0, 4_294_967_295);
+    } else {
+        requiredString("body", body, "sku", issues, { pattern: SKU_PATTERN });
+        requiredString("body", body, "price", issues, { pattern: MONEY_PATTERN });
+        requiredInteger("body", body, "stock", issues, 0, 4_294_967_295);
+    }
+    optionalString("body", body, "aroma", issues, { max: 80, nullable: true });
+    optionalString("body", body, "size", issues, { max: 80, nullable: true });
+    optionalString("body", body, "packageLabel", issues, { max: 80, nullable: true });
+    optionalInteger("body", body, "sortOrder", issues, 0, 10_000);
+    optionalBoolean("body", body, "isActive", issues);
+    return issues;
+}
+
+export const validateCreateProductVariantRequest: RequestValidator = (req) => validateVariantBody(req, false);
+export const validateUpdateProductVariantRequest: RequestValidator = (req) => validateVariantBody(req, true);
+export const validateProductVariantIdsRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "id", issues);
+    positiveRouteId(req, "variantId", issues);
+    return issues;
+};
+
 export const validateCheckoutRequest: RequestValidator = (req) => {
     const issues: ValidationIssue[] = [];
     validateIdempotencyHeader(req, issues);
@@ -817,7 +886,7 @@ export const validateCheckoutRequest: RequestValidator = (req) => {
             rejectUnknownKeys(
                 "body",
                 value,
-                ["productId", "quantity"],
+                ["productId", "variantId", "quantity"],
                 issues
             );
             requiredInteger(
@@ -827,6 +896,14 @@ export const validateCheckoutRequest: RequestValidator = (req) => {
                 issues,
                 1,
                 4_294_967_295
+            );
+            optionalInteger(
+                "body",
+                value,
+                "variantId",
+                issues,
+                1,
+                Number.MAX_SAFE_INTEGER
             );
             requiredInteger(
                 "body",

@@ -21,3 +21,26 @@ export function accountErrorMessage(error: unknown) {
   }
   return "Došlo je do greške. Pokušaj ponovo.";
 }
+
+export type MfaSetupResponse = {
+  secret: string;
+  otpauthUrl: string;
+};
+
+export async function beginMfa(password: string) {
+  const { data } = await api.post<MfaSetupResponse>("/account/mfa/setup", { password });
+  return data;
+}
+
+export async function confirmMfa(code: string) {
+  const { data } = await api.post<{ recoveryCodes: string[]; loginRequired: boolean }>("/account/mfa/confirm", { code });
+  return data;
+}
+
+export async function resendVerification(email: string) {
+  await api.post("/account/email/resend", { email });
+}
+
+export async function verifyEmail(token: string) {
+  await api.post("/account/email/verify", { token });
+}

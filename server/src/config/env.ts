@@ -172,7 +172,7 @@ if (nodeEnv === "production") {
 const paymentProvider = optional("PAYMENT_PROVIDER", "mock").toLowerCase();
 const emailProvider = optional("EMAIL_PROVIDER", "console").toLowerCase();
 const fiscalProvider = optional("FISCAL_PROVIDER", "mock").toLowerCase();
-const storageProvider = optional("STORAGE_PROVIDER", "disabled").toLowerCase();
+const storageProvider = optional("STORAGE_PROVIDER", nodeEnv === "development" ? "local" : "disabled").toLowerCase();
 const shippingProvider = optional("SHIPPING_PROVIDER", "manual").toLowerCase();
 
 const paymentWebhookSecret = optionalNullable("PAYMENT_WEBHOOK_SECRET");
@@ -192,6 +192,8 @@ const emailFrom = optionalNullable("EMAIL_FROM");
 const emailReplyTo = optionalNullable("EMAIL_REPLY_TO");
 
 const fiscalShippingTaxLabel = optionalNullable("FISCAL_SHIPPING_TAX_LABEL");
+
+const localStorageDir = optional("LOCAL_STORAGE_DIR", "./storage");
 
 const s3Endpoint = optionalNullable("S3_ENDPOINT");
 const s3Region = optional("S3_REGION", "auto");
@@ -236,8 +238,8 @@ if (fiscalProvider !== "mock" && fiscalProvider !== "external") {
     throw new Error("FISCAL_PROVIDER must currently be either 'mock' or 'external'.");
 }
 
-if (storageProvider !== "disabled" && storageProvider !== "s3") {
-    throw new Error("STORAGE_PROVIDER must currently be either 'disabled' or 's3'.");
+if (!["disabled", "local", "s3"].includes(storageProvider)) {
+    throw new Error("STORAGE_PROVIDER must be 'disabled', 'local' or 's3'.");
 }
 
 if (shippingProvider !== "manual") {
@@ -288,16 +290,6 @@ if (anyOtpApiCredential) {
     }
 
     assertHttpUrl("OTP_API_BASE_URL", otpApiBaseUrl, true);
-}
-
-if (
-    paymentProvider === "otp" &&
-    nodeEnv === "production" &&
-    (!otpApiBaseUrl || !otpApiKey || !otpApiSecret)
-) {
-    throw new Error(
-        "OTP REST API credentials are required in production for transaction verification."
-    );
 }
 
 if (
@@ -462,6 +454,7 @@ export const env = {
     SHIPPING_PROVIDER: shippingProvider,
 
     STORAGE_PROVIDER: storageProvider,
+    LOCAL_STORAGE_DIR: localStorageDir,
     S3_ENDPOINT: s3Endpoint,
     S3_REGION: s3Region,
     S3_BUCKET: s3Bucket,

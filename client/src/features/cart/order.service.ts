@@ -2,7 +2,7 @@ import axios from "axios";
 import { api } from "@/services/api";
 
 export type CheckoutPayload = {
-  items: Array<{ productId: number; quantity: number }>;
+  items: Array<{ productId: number; variantId?: number | null; quantity: number }>;
   paymentMethod: "cash" | "card";
   shippingMethod: "store" | "delivery";
   customerName: string;
@@ -45,6 +45,7 @@ export type OrderItemRecord = {
   id: number;
   orderId: number;
   productId: number;
+  variantId: number | null;
   sku: string;
   productName: string;
   quantity: number;

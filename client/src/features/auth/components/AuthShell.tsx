@@ -2,6 +2,9 @@ import { Box, Heart, ShoppingCart } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Container } from "@/components/layout/Container";
+import { useTheme } from "@/hooks/useTheme";
+import authLight from "@/assets/lifestyle/auth-light.png";
+import authDark from "@/assets/lifestyle/auth-dark.png";
 
 type AuthShellProps = {
   active: "login" | "register";
@@ -11,35 +14,39 @@ type AuthShellProps = {
 };
 
 export function AuthShell({ active, title, description, children }: AuthShellProps) {
+  const { theme } = useTheme();
+  const authImage = theme === "dark" ? authDark : authLight;
+
   return (
     <main className="brand-pattern auth-page-shell border-b border-[var(--border)]">
       <Container className="py-8 sm:py-10 lg:py-14">
         <section className="overflow-hidden rounded-[28px] border border-[var(--border)] bg-[var(--surface)] shadow-soft dark:shadow-soft-dark">
           <div className="grid lg:grid-cols-[1fr_1.02fr]">
-            <div className="auth-visual relative min-h-[460px] overflow-hidden border-b border-[var(--border)] bg-[#172027] p-7 text-white lg:min-h-[720px] lg:border-b-0 lg:border-r lg:p-10 xl:p-12">
-              <div className="absolute inset-0 auth-visual-gradient" />
-              <div className="absolute inset-0 auth-visual-honeycomb" />
-              <div className="absolute -right-20 bottom-4 h-72 w-72 rounded-full bg-brand-500/20 blur-3xl" />
-              <div className="relative z-10 flex h-full flex-col">
-                <p className="text-xs font-black uppercase tracking-[0.38em] text-brand-400">ANGLING MASTER</p>
-                <h1 className="font-brand mt-5 max-w-[7.5ch] text-5xl leading-[0.9] sm:text-6xl xl:text-7xl">
-                  Više od <span className="text-brand-500">ribolova.</span>
-                </h1>
-                <p className="mt-5 max-w-sm text-lg leading-7 text-white/82">
-                  Zajednica ljudi koje povezuje ista strast.
-                </p>
+            <div className="relative min-h-[520px] overflow-hidden border-b border-[var(--border)] text-white lg:min-h-[720px] lg:border-b-0 lg:border-r">
+              <img
+                src={authImage}
+                alt="Ribolovac pored jezera u zalasku sunca"
+                className={`absolute inset-0 h-full w-full object-cover transition-[filter] duration-300 ${theme === "dark" ? "brightness-[0.56] saturate-[0.9]" : "brightness-[0.98] saturate-[0.9]"}`}
+              />
+              <div className={`absolute inset-0 ${theme === "dark" ? "bg-gradient-to-b from-black/55 via-black/18 to-black/70" : "bg-gradient-to-b from-black/20 via-black/5 to-black/48"}`} />
+              <div className="absolute inset-0 auth-visual-honeycomb opacity-50" />
 
-                <div className="mt-auto pt-16">
-                  <div className="auth-photo-placeholder relative min-h-[250px] overflow-hidden rounded-[24px] border border-white/10 bg-black/25 p-6">
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                    <div className="absolute inset-5 rounded-[20px] border border-dashed border-white/15" />
-                    <div className="relative flex h-full min-h-[205px] flex-col justify-end">
-                      <p className="font-brand text-3xl">Ribolov je način života.</p>
-                      <p className="mt-2 text-sm text-white/60">
-                        Ovde će kasnije ići tvoja finalna lifestyle fotografija.
-                      </p>
-                    </div>
-                  </div>
+              <div className="relative z-10 flex min-h-[520px] flex-col justify-between p-7 sm:p-9 lg:min-h-[720px] lg:p-10 xl:p-12">
+                <div>
+                  <p className="text-xs font-black uppercase tracking-[0.38em] text-brand-400">ANGLING MASTER</p>
+                  <h1 className="font-brand mt-4 max-w-[7ch] text-5xl leading-[0.88] sm:text-6xl xl:text-7xl">
+                    Više od <span className="text-brand-500">ribolova.</span>
+                  </h1>
+                  <p className="mt-5 max-w-sm text-lg leading-7 text-white/90">
+                    Zajednica ljudi koje povezuje ista strast.
+                  </p>
+                </div>
+
+                <div className="pb-2">
+                  <p className="font-brand max-w-[10ch] text-3xl leading-[0.95] text-white sm:text-4xl">
+                    Ribolov je način života.
+                  </p>
+                  <span className="mt-4 block h-1 w-20 rounded-full bg-brand-500" />
                 </div>
               </div>
             </div>

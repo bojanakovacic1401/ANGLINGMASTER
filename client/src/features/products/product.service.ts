@@ -13,11 +13,20 @@ export type ProductListResponse = {
   pageSize: number;
 };
 
+async function hydrateProducts(products: ApiProduct[]) {
+  return Promise.all(
+    products.map(async (product) => {
+      const images = await getProductImages(product.id).catch(() => [] as ProductImage[]);
+      return toShopProduct(product, images);
+    }),
+  );
+}
+
 export async function listProducts(page = 1, pageSize = 100) {
   const { data } = await api.get<ProductListResponse>("/products", {
     params: { page, pageSize },
   });
-  return data.products.map((product) => toShopProduct(product));
+  return hydrateProducts(data.products);
 }
 
 export async function listAllProducts(pageSize = 100, maxPages = 20) {
@@ -34,14 +43,14 @@ export async function searchProducts(query: string) {
   const { data } = await api.get<{ products: ApiProduct[] }>("/products/search", {
     params: { q: query },
   });
-  return data.products.map((product) => toShopProduct(product));
+  return hydrateProducts(data.products);
 }
 
 export async function listProductsByCategory(category: string) {
   const { data } = await api.get<{ products: ApiProduct[] }>(
     `/products/category/${encodeURIComponent(category)}`,
   );
-  return data.products.map((product) => toShopProduct(product));
+  return hydrateProducts(data.products);
 }
 
 export async function getProductImages(productId: number) {

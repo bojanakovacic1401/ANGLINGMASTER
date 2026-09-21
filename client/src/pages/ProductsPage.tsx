@@ -6,12 +6,14 @@ import { Container } from "@/components/layout/Container";
 import { PageHero } from "@/components/layout/PageHero";
 import { Select } from "@/components/ui/Select";
 import { ProductFilters } from "@/features/products/components/ProductFilters";
+import productsHeroDark from "@/assets/lifestyle/products-hero-dark.png";
+import productsHeroLight from "@/assets/lifestyle/products-hero-light.png";
 import { listAllProducts, productErrorMessage, searchProducts } from "@/features/products/product.service";
 import type { ShopProduct } from "@/features/products/products.data";
 
-const PAGE_SIZE = 8;
 type Availability = "available" | "unavailable";
 type SortOption = "newest" | "price-asc" | "price-desc" | "name";
+type PageSize = 12 | 24;
 
 export function ProductsPage() {
   const [searchParams] = useSearchParams();
@@ -26,6 +28,10 @@ export function ProductsPage() {
   const [minPrice, setMinPrice] = useState(0);
   const [maxPrice, setMaxPrice] = useState(5000);
   const [sort, setSort] = useState<SortOption>("newest");
+  const [pageSize, setPageSize] = useState<PageSize>(() => {
+    if (typeof window === "undefined") return 12;
+    return window.localStorage.getItem("anglingmaster-products-per-page") === "24" ? 24 : 12;
+  });
   const [page, setPage] = useState(1);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
@@ -51,11 +57,11 @@ export function ProductsPage() {
   }, [categoryFromUrl]);
 
   const availableCategories = useMemo(
-    () => Array.from(new Set(sourceProducts.map((product) => product.category).filter(Boolean))).sort((a, b) => a.localeCompare(b, "sr")),
+    () => Array.from(new Set(sourceProducts.flatMap((product) => product.categories).filter(Boolean))).sort((a, b) => a.localeCompare(b, "sr")),
     [sourceProducts],
   );
   const priceLimit = useMemo(() => Math.max(5000, Math.ceil(sourceProducts.reduce((max, product) => Math.max(max, product.price), 0) / 500) * 500), [sourceProducts]);
-  const categoryCounts = useMemo(() => countBy(sourceProducts.map((product) => product.category)), [sourceProducts]);
+  const categoryCounts = useMemo(() => countBy(sourceProducts.flatMap((product) => product.categories)), [sourceProducts]);
   const availabilityCounts = useMemo(() => ({
     available: sourceProducts.filter((product) => product.available).length,
     unavailable: sourceProducts.filter((product) => !product.available).length,
@@ -63,7 +69,7 @@ export function ProductsPage() {
 
   const filteredProducts = useMemo(() => {
     const next = sourceProducts.filter((product) => {
-      const categoryMatch = categories.length === 0 || categories.includes(product.category);
+      const categoryMatch = categories.length === 0 || categories.some((category) => product.categories.includes(category));
       const availabilityMatch = availability.length === 0 || (availability.includes("available") && product.available) || (availability.includes("unavailable") && !product.available);
       const priceMatch = product.price >= minPrice && product.price <= maxPrice;
       return categoryMatch && availabilityMatch && priceMatch;
@@ -79,12 +85,15 @@ export function ProductsPage() {
     });
   }, [availability, categories, maxPrice, minPrice, sort, sourceProducts]);
 
-  const pageCount = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const visibleProducts = filteredProducts.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const visibleProducts = filteredProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const activeFilterCount = categories.length + availability.length + (minPrice > 0 ? 1 : 0) + (maxPrice < priceLimit ? 1 : 0);
 
-  useEffect(() => { setPage(1); }, [categories, availability, minPrice, maxPrice, sort]);
+  useEffect(() => { setPage(1); }, [categories, availability, minPrice, maxPrice, sort, pageSize]);
+  useEffect(() => {
+    window.localStorage.setItem("anglingmaster-products-per-page", String(pageSize));
+  }, [pageSize]);
   useEffect(() => {
     document.body.style.overflow = mobileFiltersOpen ? "hidden" : "";
     return () => { document.body.style.overflow = ""; };
@@ -115,7 +124,13 @@ export function ProductsPage() {
 
   return (
     <>
-      <PageHero title="Proizvodi" description={query ? `Rezultati pretrage za „${query}“.` : "Sve što vam je potrebno za uspešan ribolov na jednom mestu."} />
+      <PageHero
+        eyebrow=""
+        title="Proizvodi"
+        description={query ? `Rezultati pretrage za „${query}“.` : "Sve što vam je potrebno za uspešan ribolov na jednom mestu."}
+        backgroundImageDark={productsHeroDark}
+        backgroundImageLight={productsHeroLight}
+      />
       <Container className="py-8 sm:py-10 lg:py-12">
         <div className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[270px_minmax(0,1fr)]">
           <aside className="hidden self-start rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm lg:block">
@@ -130,13 +145,28 @@ export function ProductsPage() {
                 </button>
                 <p className="text-sm text-[var(--text-muted)]">Prikazano <strong className="text-[var(--text)]">{visibleProducts.length}</strong> od <strong className="text-[var(--text)]">{filteredProducts.length}</strong> proizvoda</p>
               </div>
-              <div className="w-full sm:w-[220px]">
-                <Select value={sort} onChange={(event) => setSort(event.target.value as SortOption)} aria-label="Sortiraj proizvode">
-                  <option value="newest">Najnoviji</option>
-                  <option value="price-asc">Cena: niža prvo</option>
-                  <option value="price-desc">Cena: viša prvo</option>
-                  <option value="name">Naziv A–Z</option>
-                </Select>
+              <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-sm font-semibold text-[var(--text-muted)]">Prikaži:</span>
+                  <div className="w-[105px]">
+                    <Select
+                      value={pageSize}
+                      onChange={(event) => setPageSize(Number(event.target.value) as PageSize)}
+                      aria-label="Broj proizvoda po stranici"
+                    >
+                      <option value={12}>12</option>
+                      <option value={24}>24</option>
+                    </Select>
+                  </div>
+                </div>
+                <div className="w-full sm:w-[220px]">
+                  <Select value={sort} onChange={(event) => setSort(event.target.value as SortOption)} aria-label="Sortiraj proizvode">
+                    <option value="newest">Najnoviji</option>
+                    <option value="price-asc">Cena: niža prvo</option>
+                    <option value="price-desc">Cena: viša prvo</option>
+                    <option value="name">Naziv A–Z</option>
+                  </Select>
+                </div>
               </div>
             </div>
 

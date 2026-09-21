@@ -1,6 +1,7 @@
 import { NavLink, useParams } from "react-router-dom";
 import { Container } from "@/components/layout/Container";
 import { PageHero } from "@/components/layout/PageHero";
+import legalHero from "@/assets/lifestyle/legal-hero.webp";
 
 const legalPages = {
   "uslovi-online-kupovine": "Uslovi online kupovine",
@@ -16,7 +17,7 @@ export function LegalPage() {
 
   return (
     <>
-      <PageHero title={title} description="Pravne informacije Angling Master prodavnice." />
+      <PageHero title={title} description="Pravne informacije Angling Master prodavnice." backgroundImage={legalHero} />
       <Container className="grid gap-8 py-12 lg:grid-cols-[280px_1fr]">
         <aside className="h-fit rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
           <p className="mb-3 px-3 text-xs font-bold uppercase tracking-[0.18em] text-brand-500">Pravila i obrasci</p>

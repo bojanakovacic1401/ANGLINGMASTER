@@ -18,6 +18,7 @@ import { ProductsPage } from "@/pages/ProductsPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { WishlistPage } from "@/pages/WishlistPage";
+import { VerifyEmailPage } from "@/pages/VerifyEmailPage";
 import { AdminGuard } from "@/features/admin/components/AdminGuard";
 import { AdminLayout } from "@/features/admin/components/AdminLayout";
 import { AdminDashboardPage } from "@/features/admin/pages/AdminDashboardPage";
@@ -60,6 +61,7 @@ const router = createBrowserRouter([
       { path: "/payment/result", element: <PaymentResultPage /> },
       { path: "/prijava", element: <LoginPage /> },
       { path: "/registracija", element: <RegisterPage /> },
+      { path: "/verify-email", element: <VerifyEmailPage /> },
       { path: "/zaboravljena-lozinka", element: <ForgotPasswordPage /> },
       { path: "/nalog", element: <ProfilePage /> },
       { path: "/nalog/porudzbine", element: <OrdersPage /> },

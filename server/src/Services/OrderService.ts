@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import {
     Pool,
+    PoolConnection,
     ResultSetHeader,
     RowDataPacket
 } from "mysql2/promise";
@@ -23,6 +24,7 @@ import { EmailService } from "./EmailService";
 
 export type CheckoutItemInput = {
     productId: number;
+    variantId?: number | null;
     quantity: number;
 };
 
@@ -60,6 +62,7 @@ type ProductRow = RowDataPacket & {
 
 type ReservationRow = RowDataPacket & {
     product_id: number;
+    variant_id: number | null;
     quantity: number;
     reservation_type: "card_payment" | "cod_confirmation";
     expires_at: Date;
@@ -74,7 +77,20 @@ type OrderStateRow = RowDataPacket & {
 
 type OrderItemStockRow = RowDataPacket & {
     product_id: number;
+    variant_id: number | null;
     quantity: number;
+};
+
+type VariantCheckoutRow = RowDataPacket & {
+    variant_id: number;
+    product_id: number;
+    sku: string;
+    aroma: string | null;
+    size_label: string | null;
+    package_label: string | null;
+    price: string;
+    stock: number;
+    is_active: number | boolean;
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -204,6 +220,7 @@ export class OrderService {
 
             const orderProducts: Array<{
                 productId: number;
+                variantId: number | null;
                 sku: string;
                 productName: string;
                 quantity: number;
@@ -235,30 +252,59 @@ export class OrderService {
                 }
 
                 const product = rows[0];
-
                 const fiscalTaxLabel = product.fiscal_tax_label?.trim();
 
                 if (!fiscalTaxLabel) {
-                    throw new HttpError(
-                        409,
-                        `Product ${product.product_name} is missing a fiscal tax label.`
-                    );
+                    throw new HttpError(409, `Product ${product.product_name} is missing a fiscal tax label.`);
                 }
 
-                if (product.stock < item.quantity) {
-                    throw new HttpError(
-                        409,
-                        `Not enough stock for ${product.product_name}.`
+                let selectedSku = product.sku;
+                let selectedName = product.product_name;
+                let selectedPrice = product.product_price;
+                let selectedStock = product.stock;
+                let selectedVariantId: number | null = null;
+
+                if (item.variantId) {
+                    const [variantRows] = await connection.query<VariantCheckoutRow[]>(
+                        `SELECT variant_id, product_id, sku, aroma, size_label, package_label, price, stock, is_active
+                         FROM product_variants
+                         WHERE variant_id = ? AND product_id = ?
+                         LIMIT 1
+                         FOR UPDATE`,
+                        [item.variantId, item.productId]
                     );
+                    if (!variantRows.length || !Boolean(variantRows[0].is_active)) {
+                        throw new HttpError(404, `Variant ${item.variantId} is not available for ${product.product_name}.`);
+                    }
+                    const variant = variantRows[0];
+                    selectedVariantId = variant.variant_id;
+                    selectedSku = variant.sku;
+                    selectedPrice = variant.price;
+                    selectedStock = variant.stock;
+                    const label = [variant.aroma, variant.size_label, variant.package_label].filter(Boolean).join(" · ");
+                    selectedName = label ? `${product.product_name} – ${label}` : product.product_name;
+                } else {
+                    const [variantCountRows] = await connection.query<(RowDataPacket & { total: number })[]>(
+                        `SELECT COUNT(*) AS total FROM product_variants WHERE product_id = ? AND is_active = TRUE`,
+                        [item.productId]
+                    );
+                    if (Number(variantCountRows[0]?.total ?? 0) > 0) {
+                        throw new HttpError(400, `Choose a variant for ${product.product_name}.`);
+                    }
                 }
 
-                const unitMinor = this.decimalToMinor(product.product_price);
+                if (selectedStock < item.quantity) {
+                    throw new HttpError(409, `Not enough stock for ${selectedName}.`);
+                }
+
+                const unitMinor = this.decimalToMinor(selectedPrice);
                 subtotalMinor += unitMinor * BigInt(item.quantity);
 
                 orderProducts.push({
                     productId: product.product_id,
-                    sku: product.sku,
-                    productName: product.product_name,
+                    variantId: selectedVariantId,
+                    sku: selectedSku,
+                    productName: selectedName,
                     quantity: item.quantity,
                     unitPrice: this.minorToDecimal(unitMinor),
                     fiscalTaxLabel
@@ -350,17 +396,19 @@ export class OrderService {
                     (
                         order_id,
                         product_id,
+                        variant_id,
                         sku,
                         product_name,
                         quantity,
                         unit_price,
                         fiscal_tax_label
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     `,
                     [
                         orderId,
                         product.productId,
+                        product.variantId,
                         product.sku,
                         product.productName,
                         product.quantity,
@@ -369,22 +417,13 @@ export class OrderService {
                     ]
                 );
 
-                const [stockResult] = await connection.query<ResultSetHeader>(
-                    `
-                    UPDATE product
-                    SET stock = stock - ?
-                    WHERE product_id = ?
-                      AND stock >= ?
-                      AND is_active = TRUE
-                    `,
-                    [
-                        product.quantity,
-                        product.productId,
-                        product.quantity
-                    ]
+                const stockResult = await this.decrementStock(
+                    connection,
+                    product.productId,
+                    product.variantId,
+                    product.quantity
                 );
-
-                if (stockResult.affectedRows !== 1) {
+                if (!stockResult) {
                     throw new HttpError(409, "Stock changed during checkout. Try again.");
                 }
 
@@ -403,19 +442,21 @@ export class OrderService {
                     (
                         order_id,
                         product_id,
+                        variant_id,
                         quantity,
                         reservation_type,
                         status,
                         expires_at
                     )
                     VALUES (
-                        ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
                         DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? MINUTE)
                     )
                     `,
                     [
                         orderId,
                         product.productId,
+                        product.variantId,
                         product.quantity,
                         reservationType,
                         InventoryReservationStatus.ACTIVE,
@@ -428,6 +469,7 @@ export class OrderService {
                         itemResult.insertId,
                         orderId,
                         product.productId,
+                        product.variantId,
                         product.sku,
                         product.productName,
                         product.quantity,
@@ -697,7 +739,7 @@ export class OrderService {
             const [reservations] = await connection.query<
                 (ReservationRow & { is_expired: number | boolean })[]
             >(
-                `SELECT product_id, quantity, reservation_type, expires_at,
+                `SELECT product_id, variant_id, quantity, reservation_type, expires_at,
                         (expires_at <= CURRENT_TIMESTAMP) AS is_expired
                  FROM inventory_reservations
                  WHERE order_id = ?
@@ -716,10 +758,7 @@ export class OrderService {
             }
 
             for (const reservation of reservations) {
-                await connection.query<ResultSetHeader>(
-                    `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
-                    [reservation.quantity, reservation.product_id]
-                );
+                await this.restoreStock(connection, reservation.product_id, reservation.variant_id, reservation.quantity);
             }
 
             await connection.query<ResultSetHeader>(
@@ -837,6 +876,7 @@ export class OrderService {
                 `
                 SELECT
                     product_id,
+                    variant_id,
                     quantity,
                     expires_at,
                     (expires_at <= CURRENT_TIMESTAMP) AS is_expired
@@ -865,14 +905,7 @@ export class OrderService {
             }
 
             for (const reservation of reservations) {
-                await connection.query<ResultSetHeader>(
-                    `
-                    UPDATE product
-                    SET stock = stock + ?
-                    WHERE product_id = ?
-                    `,
-                    [reservation.quantity, reservation.product_id]
-                );
+                await this.restoreStock(connection, reservation.product_id, reservation.variant_id, reservation.quantity);
             }
 
             await connection.query<ResultSetHeader>(
@@ -1022,7 +1055,7 @@ export class OrderService {
             const [reservations] = await connection.query<
                 (ReservationRow & { is_expired: number | boolean })[]
             >(
-                `SELECT product_id, quantity, reservation_type, expires_at,
+                `SELECT product_id, variant_id, quantity, reservation_type, expires_at,
                         (expires_at <= CURRENT_TIMESTAMP) AS is_expired
                  FROM inventory_reservations
                  WHERE order_id = ?
@@ -1226,7 +1259,7 @@ export class OrderService {
                 if (order.payment_status === PaymentStatus.REFUNDED) {
                     const [items] = await connection.query<OrderItemStockRow[]>(
                         `
-                        SELECT product_id, quantity
+                        SELECT product_id, variant_id, quantity
                         FROM order_items
                         WHERE order_id = ?
                         FOR UPDATE
@@ -1235,15 +1268,12 @@ export class OrderService {
                     );
 
                     for (const item of items) {
-                        await connection.query<ResultSetHeader>(
-                            `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
-                            [item.quantity, item.product_id]
-                        );
+                        await this.restoreStock(connection, item.product_id, item.variant_id, item.quantity);
                     }
                 } else {
                     const [reservations] = await connection.query<ReservationRow[]>(
                         `
-                        SELECT product_id, quantity, expires_at
+                        SELECT product_id, variant_id, quantity, expires_at
                         FROM inventory_reservations
                         WHERE order_id = ? AND status = ?
                         FOR UPDATE
@@ -1252,10 +1282,7 @@ export class OrderService {
                     );
 
                     for (const reservation of reservations) {
-                        await connection.query<ResultSetHeader>(
-                            `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
-                            [reservation.quantity, reservation.product_id]
-                        );
+                        await this.restoreStock(connection, reservation.product_id, reservation.variant_id, reservation.quantity);
                     }
 
                     await connection.query<ResultSetHeader>(
@@ -1278,7 +1305,7 @@ export class OrderService {
                 }
             } else {
                 const [reservations] = await connection.query<ReservationRow[]>(
-                    `SELECT product_id, quantity, reservation_type, expires_at
+                    `SELECT product_id, variant_id, quantity, reservation_type, expires_at
                      FROM inventory_reservations
                      WHERE order_id = ?
                        AND reservation_type = 'cod_confirmation'
@@ -1288,10 +1315,7 @@ export class OrderService {
                 );
 
                 for (const reservation of reservations) {
-                    await connection.query<ResultSetHeader>(
-                        `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
-                        [reservation.quantity, reservation.product_id]
-                    );
+                    await this.restoreStock(connection, reservation.product_id, reservation.variant_id, reservation.quantity);
                 }
 
                 if (reservations.length > 0) {
@@ -1519,36 +1543,72 @@ export class OrderService {
     }
 
     private normalizeItems(items: CheckoutItemInput[]): CheckoutItemInput[] {
-        const quantities = new Map<number, number>();
+        const quantities = new Map<string, { productId: number; variantId: number | null; quantity: number }>();
 
         for (const item of items) {
             if (!Number.isInteger(item.productId) || item.productId <= 0) {
                 throw new HttpError(400, "Invalid product id.");
             }
-
+            const variantId = item.variantId == null ? null : Number(item.variantId);
+            if (variantId !== null && (!Number.isInteger(variantId) || variantId <= 0)) {
+                throw new HttpError(400, "Invalid variant id.");
+            }
             if (!Number.isInteger(item.quantity) || item.quantity <= 0 || item.quantity > 1000) {
                 throw new HttpError(400, "Invalid quantity.");
             }
-
-            const combinedQuantity =
-                (quantities.get(item.productId) ?? 0) + item.quantity;
-
+            const key = `${item.productId}:${variantId ?? "base"}`;
+            const current = quantities.get(key);
+            const combinedQuantity = (current?.quantity ?? 0) + item.quantity;
             if (combinedQuantity > 1000) {
-                throw new HttpError(
-                    400,
-                    "Total quantity for one product cannot exceed 1000."
-                );
+                throw new HttpError(400, "Total quantity for one product variant cannot exceed 1000.");
             }
-
-            quantities.set(
-                item.productId,
-                combinedQuantity
-            );
+            quantities.set(key, { productId: item.productId, variantId, quantity: combinedQuantity });
         }
 
-        return Array.from(quantities.entries())
-            .map(([productId, quantity]) => ({ productId, quantity }))
-            .sort((a, b) => a.productId - b.productId);
+        return Array.from(quantities.values()).sort((a, b) =>
+            a.productId - b.productId || (a.variantId ?? 0) - (b.variantId ?? 0)
+        );
+    }
+
+    private async decrementStock(
+        connection: PoolConnection,
+        productId: number,
+        variantId: number | null,
+        quantity: number
+    ): Promise<boolean> {
+        if (variantId) {
+            const [result] = await connection.query<ResultSetHeader>(
+                `UPDATE product_variants
+                 SET stock = stock - ?
+                 WHERE variant_id = ? AND product_id = ? AND stock >= ? AND is_active = TRUE`,
+                [quantity, variantId, productId, quantity]
+            );
+            return result.affectedRows === 1;
+        }
+        const [result] = await connection.query<ResultSetHeader>(
+            `UPDATE product SET stock = stock - ? WHERE product_id = ? AND stock >= ? AND is_active = TRUE`,
+            [quantity, productId, quantity]
+        );
+        return result.affectedRows === 1;
+    }
+
+    private async restoreStock(
+        connection: PoolConnection,
+        productId: number,
+        variantId: number | null,
+        quantity: number
+    ): Promise<void> {
+        if (variantId) {
+            await connection.query<ResultSetHeader>(
+                `UPDATE product_variants SET stock = stock + ? WHERE variant_id = ? AND product_id = ?`,
+                [quantity, variantId, productId]
+            );
+            return;
+        }
+        await connection.query<ResultSetHeader>(
+            `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
+            [quantity, productId]
+        );
     }
 
     private decimalToMinor(value: string): bigint {

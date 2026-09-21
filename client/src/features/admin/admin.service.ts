@@ -9,6 +9,19 @@ export type AdminDashboardMetrics = {
   operations: { pendingRefunds: number; failedEmails: number; failedFiscalJobs: number; shipmentExceptions: number; unresolvedPaymentReconciliations: number };
 };
 
+export type AdminProductVariant = {
+  id: number;
+  productId: number;
+  sku: string;
+  aroma: string | null;
+  size: string | null;
+  packageLabel: string | null;
+  price: string;
+  stock: number;
+  isActive: boolean;
+  sortOrder: number;
+};
+
 export type AdminProduct = {
   id: number;
   sku: string;
@@ -16,6 +29,8 @@ export type AdminProduct = {
   price: string;
   stock: number;
   category: string;
+  categories?: string[];
+  variants?: AdminProductVariant[];
   fiscalTaxLabel: string | null;
   image: string | null;
   isActive: boolean;
@@ -109,7 +124,19 @@ export type ProductPayload = {
   description: string | null;
   stock: number;
   category: string;
+  categories?: string[];
   fiscalTaxLabel: string;
+};
+
+
+export type ProductVariantPayload = {
+  sku: string;
+  aroma: string | null;
+  size: string | null;
+  packageLabel: string | null;
+  price: string;
+  stock: number;
+  sortOrder?: number;
 };
 
 export async function getAdminDashboard() {
@@ -166,8 +193,32 @@ export async function updateProductStock(id: number, stock: number) {
   await api.patch(`/products/${id}/stock`, { stock });
 }
 
+
+export async function deleteProductPermanently(id: number) {
+  await api.delete(`/products/${id}/permanent`);
+}
+
 export async function setProductActive(id: number, isActive: boolean) {
   await api.patch(`/admin/products/${id}/active`, { isActive });
+}
+
+export async function setProductCategories(productId: number, categories: string[]) {
+  const { data } = await api.put<{ product: AdminProduct }>(`/products/${productId}/categories`, { categories });
+  return data.product;
+}
+
+export async function createProductVariant(productId: number, payload: ProductVariantPayload) {
+  const { data } = await api.post<{ variant: AdminProductVariant }>(`/products/${productId}/variants`, payload);
+  return data.variant;
+}
+
+export async function updateProductVariant(productId: number, variantId: number, payload: Partial<ProductVariantPayload> & { isActive?: boolean }) {
+  const { data } = await api.patch<{ product: AdminProduct }>(`/products/${productId}/variants/${variantId}`, payload);
+  return data.product;
+}
+
+export async function deactivateProductVariant(productId: number, variantId: number) {
+  await api.delete(`/products/${productId}/variants/${variantId}`);
 }
 
 export async function getProductImages(productId: number) {
@@ -183,13 +234,20 @@ export async function uploadProductImage(productId: number, file: File, altText 
     contentLength: file.size,
   });
 
-  const formData = new FormData();
-  Object.entries(data.upload.fields).forEach(([key, value]) => formData.append(key, value));
-  formData.append("file", file);
+  if (data.upload.fields.__localRawUpload === "true") {
+    await axios.post(data.upload.uploadUrl, file, {
+      headers: { "Content-Type": file.type },
+      withCredentials: true,
+    });
+  } else {
+    const formData = new FormData();
+    Object.entries(data.upload.fields).forEach(([key, value]) => formData.append(key, value));
+    formData.append("file", file);
 
-  await axios.post(data.upload.uploadUrl, formData, {
-    withCredentials: false,
-  });
+    await axios.post(data.upload.uploadUrl, formData, {
+      withCredentials: false,
+    });
+  }
 
   const { data: finalized } = await api.post<{ image: ProductImageRecord }>(`/products/${productId}/images/finalize`, {
     uploadToken: data.upload.uploadToken,

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { getProductsByIds } from "@/features/products/product.service";
-import type { ShopProduct } from "@/features/products/products.data";
+import type { ShopProduct, ShopProductVariant } from "@/features/products/products.data";
 import type { CartLine } from "./cart.store";
 
 export type ResolvedCartLine = CartLine & {
   product: ShopProduct;
+  variant: ShopProductVariant | null;
   unitPrice: number;
+  availableStock: number;
   lineTotal: number;
 };
 
@@ -23,35 +25,24 @@ export function useCartProducts(items: CartLine[]) {
       setError(null);
       return;
     }
-
     setLoading(true);
     setError(null);
     getProductsByIds(items.map((item) => item.productId))
-      .then((result) => {
-        if (active) setProducts(result);
-      })
-      .catch(() => {
-        if (active) setError("Nije moguće učitati proizvode iz korpe.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
+      .then((result) => { if (active) setProducts(result); })
+      .catch(() => { if (active) setError("Nije moguće učitati proizvode iz korpe."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resolved = useMemo<ResolvedCartLine[]>(() => {
     return items.flatMap((item) => {
       const product = products.find((candidate) => candidate.id === item.productId);
       if (!product) return [];
-      return [{
-        ...item,
-        product,
-        unitPrice: product.price,
-        lineTotal: product.price * item.quantity,
-      }];
+      const variant = item.variantId == null ? null : product.variants.find((candidate) => candidate.id === item.variantId) ?? null;
+      if (item.variantId != null && !variant) return [];
+      const unitPrice = variant?.price ?? product.price;
+      const availableStock = variant?.stock ?? product.stock;
+      return [{ ...item, product, variant, unitPrice, availableStock, lineTotal: unitPrice * item.quantity }];
     });
   }, [items, products]);
 

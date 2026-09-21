@@ -14,6 +14,7 @@ import { CartItemRow } from "./components/CartItemRow";
 import { CheckoutChoice } from "./components/CheckoutChoice";
 import { CheckoutSteps } from "./components/CheckoutSteps";
 import { OrderSummary } from "./components/OrderSummary";
+import checkoutHero from "@/assets/lifestyle/checkout-hero.webp";
 
 const cities = [
   "Aleksandrovac", "Aleksinac", "Aranđelovac", "Apatin", "Arilje", "Bačka Palanka", "Bačka Topola", "Bački Petrovac", "Bajina Bašta", "Batočina",
@@ -89,9 +90,9 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
 
   useEffect(() => {
     if (cartLoading) return;
-    const resolvedIds = new Set(cartProducts.map((item) => item.product.id));
+    const resolvedKeys = new Set(cartProducts.map((item) => `${item.productId}:${item.variantId ?? "base"}`));
     items.forEach((item) => {
-      if (!resolvedIds.has(item.productId)) removeItem(item.productId);
+      if (!resolvedKeys.has(`${item.productId}:${item.variantId ?? "base"}`)) removeItem(item.productId, item.variantId);
     });
   }, [cartLoading, cartProducts, items, removeItem]);
 
@@ -99,7 +100,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   const subtotal = cartProducts.reduce((sum, item) => sum + item.lineTotal, 0);
   const qualifiesForFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD;
   const shipping = checkout.shippingMethod === "courier" && subtotal > 0 && !qualifiesForFreeShipping ? SHIPPING_PRICE : 0;
-  const hasStockProblem = useMemo(() => cartProducts.some((item) => item.quantity > item.product.stock || !item.product.available), [cartProducts]);
+  const hasStockProblem = useMemo(() => cartProducts.some((item) => item.quantity > item.availableStock || item.availableStock <= 0), [cartProducts]);
 
   const handleContinue = async () => {
     setSubmitError(null);
@@ -122,7 +123,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     setSubmitting(true);
     try {
       const payload = {
-        items: items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+        items: items.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity })),
         paymentMethod: checkout.paymentMethod,
         shippingMethod: checkout.shippingMethod === "courier" ? "delivery" as const : "store" as const,
         customerName: `${checkout.firstName.trim()} ${checkout.lastName.trim()}`.trim(),
@@ -167,6 +168,8 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   return (
     <>
       <section className="checkout-hero brand-pattern relative overflow-hidden border-b border-[var(--border)] bg-[var(--hero-bg)]">
+        <img src={checkoutHero} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-center" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[var(--hero-bg)] via-[var(--hero-bg)]/88 to-[var(--hero-bg)]/20 dark:from-[#070b0e] dark:via-[#070b0e]/84 dark:to-black/20" />
         <Container className="relative py-8 sm:py-10 lg:py-12">
           <Breadcrumbs items={[{ label: "Početna", href: "/" }, { label: "Korpa i poručivanje" }]} />
           <div className="mt-5 max-w-3xl">
@@ -195,7 +198,18 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                   <button type="button" onClick={clearCart} className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] transition hover:text-brand-500"><Trash2 size={15} /> Obriši korpu</button>
                 </div>
                 <div className="px-4 sm:px-5">
-                  {cartProducts.map(({ product, quantity }) => <CartItemRow key={product.id} product={product} quantity={quantity} onQuantityChange={(next) => setQuantity(product.id, next)} onRemove={() => removeItem(product.id)} />)}
+                  {cartProducts.map(({ product, variant, variantId, quantity, unitPrice, availableStock }) => (
+                    <CartItemRow
+                      key={`${product.id}:${variantId ?? "base"}`}
+                      product={product}
+                      variant={variant}
+                      quantity={quantity}
+                      unitPrice={unitPrice}
+                      availableStock={availableStock}
+                      onQuantityChange={(next) => setQuantity(product.id, variantId, next)}
+                      onRemove={() => removeItem(product.id, variantId)}
+                    />
+                  ))}
                 </div>
                 {cartError ? <p className="border-t border-[var(--border)] px-5 py-3 text-xs font-semibold text-rose-500">{cartError}</p> : null}
                 {hasStockProblem ? <p className="border-t border-[var(--border)] px-5 py-3 text-xs font-semibold text-rose-500">Neki proizvod više nema dovoljnu količinu na stanju. Smanji količinu ili ukloni proizvod.</p> : null}

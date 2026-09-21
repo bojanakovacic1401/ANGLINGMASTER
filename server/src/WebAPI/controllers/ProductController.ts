@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { ProductService } from "../../Services/ProductService";
+import { ProductImageService } from "../../Services/ProductImageService";
 import { HttpError } from "../../Middleware/errorMiddleware";
 
 function singleParam(
@@ -14,7 +15,10 @@ function singleParam(
 }
 
 export class ProductController {
-    public constructor(private productService: ProductService) {}
+    public constructor(
+        private productService: ProductService,
+        private productImageService: ProductImageService
+    ) {}
 
     public list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
@@ -86,6 +90,62 @@ export class ProductController {
                 id,
                 Number(req.body.stock)
             );
+            res.status(204).send();
+        } catch (error) {
+            next(error);
+        }
+    };
+
+
+    public setCategories = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const id = Number(singleParam(req.params.id, "product id"));
+            const product = await this.productService.setCategories(id, req.body.categories);
+            res.status(200).json({ product });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public createVariant = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const id = Number(singleParam(req.params.id, "product id"));
+            const variant = await this.productService.createVariant(id, req.body);
+            res.status(201).json({ variant });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public updateVariant = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const id = Number(singleParam(req.params.id, "product id"));
+            const variantId = Number(singleParam(req.params.variantId, "variant id"));
+            const product = await this.productService.updateVariant(id, variantId, req.body);
+            res.status(200).json({ product });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public deactivateVariant = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const id = Number(singleParam(req.params.id, "product id"));
+            const variantId = Number(singleParam(req.params.variantId, "variant id"));
+            await this.productService.deactivateVariant(id, variantId);
+            res.status(204).send();
+        } catch (error) {
+            next(error);
+        }
+    };
+
+
+    public removePermanently = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const id = Number(singleParam(req.params.id, "product id"));
+            const storageKeys = await this.productImageService.storageKeysForProduct(id);
+            await this.productService.removePermanently(id);
+            await this.productImageService.removeStorageKeys(storageKeys);
             res.status(204).send();
         } catch (error) {
             next(error);

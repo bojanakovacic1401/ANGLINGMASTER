@@ -1,7 +1,13 @@
-Kopiraj svoje lokalno licencirane fajlove u ovaj folder pre pokretanja/build-a:
+Hemi Head font
+==============
 
-- HemiHead-Bold.otf
-- HemiHead-BoldItalic.otf
+Frontend je podešen da koristi pravi Hemi Head font.
 
-CSS je vec konfigurisan da ih cita sa /fonts/HemiHead-Bold.otf i /fonts/HemiHead-BoldItalic.otf.
-Font binarni fajlovi nisu ukljuceni u ovaj frontend paket.
+1. Kopiraj svoje licencirane fajlove u ovaj folder:
+   - HemiHead-Bold.otf
+   - HemiHead-BoldItalic.otf
+
+2. Restartuj Vite dev server posle kopiranja.
+
+CSS prvo pokušava lokalno instaliran Hemi Head, a zatim /fonts/*.otf fajlove.
+Ako fajlovi nisu prisutni niti je font instaliran na računaru, browser koristi fallback font i zato izgled nije isti kao u referenci.

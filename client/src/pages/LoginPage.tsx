@@ -1,4 +1,4 @@
-import { Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
+import { Eye, EyeOff, KeyRound, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { Input } from "@/components/ui/Input";
 import { AuthShell } from "@/features/auth/components/AuthShell";
 import { authErrorMessage, login } from "@/features/auth/auth.service";
+import { resendVerification } from "@/features/auth/account.service";
 import { useAuthStore } from "@/features/auth/auth.store";
 
 export function LoginPage() {
@@ -17,6 +18,11 @@ export function LoginPage() {
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [needsMfa, setNeedsMfa] = useState(false);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+  const [secondFactor, setSecondFactor] = useState("");
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [verificationStatus, setVerificationStatus] = useState("");
   const setUser = useAuthStore((state) => state.setUser);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -25,14 +31,38 @@ export function LoginPage() {
     setLoading(true);
 
     try {
-      const user = await login({ email: email.trim(), password });
+      const user = await login({
+        email: email.trim(),
+        password,
+        ...(needsMfa && secondFactor.trim()
+          ? useRecoveryCode
+            ? { recoveryCode: secondFactor.trim() }
+            : { mfaCode: secondFactor.trim() }
+          : {}),
+      });
+
       setUser(user);
       if (remember) localStorage.setItem("angling-master-login-email", email.trim());
       else localStorage.removeItem("angling-master-login-email");
+
       const requested = (location.state as { from?: string } | null)?.from;
-      navigate(user.role === "admin" && !requested ? "/admin" : requested || "/nalog", { replace: true });
+      if (user.role === "admin" && !user.mfaEnabled) {
+        navigate("/nalog/detalji?mfa=required", { replace: true });
+      } else {
+        navigate(user.role === "admin" && !requested ? "/admin" : requested || "/nalog", { replace: true });
+      }
     } catch (requestError) {
-      setError(authErrorMessage(requestError));
+      const message = authErrorMessage(requestError);
+      if (/mfa|second factor|recovery code/i.test(message)) {
+        setNeedsMfa(true);
+        setNeedsVerification(false);
+        setError("Unesi kod iz authenticator aplikacije ili recovery kod.");
+      } else if (/email verification/i.test(message)) {
+        setNeedsVerification(true);
+        setError("Email mora biti potvrđen pre prijave.");
+      } else {
+        setError(message);
+      }
     } finally {
       setLoading(false);
     }
@@ -82,6 +112,33 @@ export function LoginPage() {
           </div>
         </div>
 
+        {needsMfa ? (
+          <div className="rounded-2xl border border-brand-500/25 bg-brand-500/5 p-4">
+            <div className="mb-3 flex items-center gap-2 text-sm font-bold text-[var(--text)]">
+              <ShieldCheck size={18} className="text-brand-500" />
+              Dvofaktorska prijava
+            </div>
+            <Input
+              label={useRecoveryCode ? "Recovery kod" : "Kod iz authenticator aplikacije"}
+              value={secondFactor}
+              onChange={(event) => setSecondFactor(event.target.value)}
+              placeholder={useRecoveryCode ? "XXXX-XXXX-XXXX" : "123456"}
+              inputMode={useRecoveryCode ? undefined : "numeric"}
+              autoComplete="one-time-code"
+              icon={<KeyRound size={18} />}
+              required
+              className="h-[52px] rounded-xl px-4"
+            />
+            <button
+              type="button"
+              onClick={() => { setUseRecoveryCode((current) => !current); setSecondFactor(""); }}
+              className="mt-3 text-xs font-bold text-brand-500 hover:text-brand-600"
+            >
+              {useRecoveryCode ? "Koristi authenticator kod" : "Koristi recovery kod"}
+            </button>
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} label="Zapamti me" />
           <Link to="/zaboravljena-lozinka" className="text-sm font-semibold text-brand-500 transition hover:text-brand-600">
@@ -95,8 +152,29 @@ export function LoginPage() {
           </div>
         ) : null}
 
+        {needsVerification ? (
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm">
+            <button
+              type="button"
+              onClick={async () => {
+                setVerificationStatus("");
+                try {
+                  await resendVerification(email.trim());
+                  setVerificationStatus("Novi verification email je poslat ako nalog postoji i još nije potvrđen.");
+                } catch {
+                  setVerificationStatus("Nije moguće poslati email trenutno.");
+                }
+              }}
+              className="font-bold text-brand-500 hover:text-brand-600"
+            >
+              Pošalji verification email ponovo
+            </button>
+            {verificationStatus ? <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{verificationStatus}</p> : null}
+          </div>
+        ) : null}
+
         <Button type="submit" disabled={loading} className="h-[52px] w-full rounded-xl text-base font-black">
-          {loading ? "Prijavljivanje..." : "Prijavi se"}
+          {loading ? "Prijavljivanje..." : needsMfa ? "Potvrdi i prijavi se" : "Prijavi se"}
           {!loading ? <span aria-hidden="true">→</span> : null}
         </Button>
 

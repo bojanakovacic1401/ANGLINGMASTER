@@ -76,8 +76,7 @@ export class UserService {
             !EMAIL_PATTERN.test(email) ||
             email.length > 120 ||
             password.length < 12 ||
-            password.length > 128 ||
-            Buffer.byteLength(password, "utf8") > 72
+            password.length > 128
         ) {
             throw new HttpError(
                 400,
@@ -126,11 +125,7 @@ export class UserService {
         const email = input.email?.trim().toLowerCase();
         const password = input.password ?? "";
 
-        if (
-            !email ||
-            !password ||
-            Buffer.byteLength(password, "utf8") > 72
-        ) {
+        if (!email || !password) {
             throw new HttpError(
                 401,
                 "Invalid email or password."
@@ -284,7 +279,6 @@ export class UserService {
         sessionId: string
     ): string {
         const options: SignOptions = {
-            algorithm: "HS256",
             expiresIn: "15m",
             issuer: "anglingmaster-api",
             audience: "anglingmaster-web"

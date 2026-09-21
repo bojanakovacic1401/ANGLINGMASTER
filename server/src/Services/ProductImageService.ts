@@ -255,6 +255,26 @@ export class ProductImageService {
         return updated;
     }
 
+
+    public async storageKeysForProduct(productId: number): Promise<string[]> {
+        this.validateId(productId, "product id");
+        const records = await this.images.list(productId);
+        return records
+            .map((record) => record.storageKey)
+            .filter((key): key is string => Boolean(key));
+    }
+
+    public async removeStorageKeys(storageKeys: string[]): Promise<void> {
+        if (this.storage.name === "disabled") return;
+        for (const storageKey of storageKeys) {
+            try {
+                await this.storage.deleteObject(storageKey);
+            } catch (error) {
+                console.error("Failed to delete product image from storage", error);
+            }
+        }
+    }
+
     public async remove(productId: number, imageId: number): Promise<void> {
         this.validateId(productId, "product id");
         this.validateId(imageId, "image id");

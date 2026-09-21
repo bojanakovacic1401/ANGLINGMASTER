@@ -9,13 +9,17 @@ import { validateRequest } from "../../Middleware/validateRequest";
 import {
     validateCategoryParamRequest,
     validateCreateProductRequest,
+    validateCreateProductVariantRequest,
     validateFinalizeImageRequest,
     validateImageMetadataRequest,
     validatePagination30Request,
     validateProductIdRequest,
     validateProductImageIdsRequest,
+    validateProductCategoriesRequest,
+    validateProductVariantIdsRequest,
     validateProductSearchRequest,
     validateUpdateProductRequest,
+    validateUpdateProductVariantRequest,
     validateUpdateStockRequest,
     validateUploadIntentRequest
 } from "../validation/requestSchemas";
@@ -107,6 +111,47 @@ export function createProductRoutes(
         requireAdmin,
         validateRequest(validateUpdateProductRequest),
         controller.updateDetails
+    );
+
+    router.put(
+        "/:id/categories",
+        requireAuth,
+        requireAdmin,
+        validateRequest(validateProductCategoriesRequest),
+        controller.setCategories
+    );
+
+    router.post(
+        "/:id/variants",
+        requireAuth,
+        requireAdmin,
+        validateRequest(validateCreateProductVariantRequest),
+        controller.createVariant
+    );
+
+    router.patch(
+        "/:id/variants/:variantId",
+        requireAuth,
+        requireAdmin,
+        validateRequest(validateUpdateProductVariantRequest),
+        controller.updateVariant
+    );
+
+    router.delete(
+        "/:id/variants/:variantId",
+        requireAuth,
+        requireAdmin,
+        validateRequest(validateProductVariantIdsRequest),
+        controller.deactivateVariant
+    );
+
+
+    router.delete(
+        "/:id/permanent",
+        requireAuth,
+        requireAdmin,
+        validateRequest(validateProductIdRequest),
+        controller.removePermanently
     );
 
     router.patch(

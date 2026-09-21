@@ -16,6 +16,8 @@ export type AuthUser = {
 export type LoginPayload = {
   email: string;
   password: string;
+  mfaCode?: string;
+  recoveryCode?: string;
 };
 
 export type RegisterPayload = {
