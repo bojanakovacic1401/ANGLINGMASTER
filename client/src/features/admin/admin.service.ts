@@ -1,5 +1,6 @@
 import axios from "axios";
 import { api } from "@/services/api";
+import { invalidateProductImagesCache } from "@/features/products/product.service";
 
 export type AdminDashboardMetrics = {
   users: { total: number; active: number; admins: number; unverified: number };
@@ -255,11 +256,13 @@ export async function uploadProductImage(productId: number, file: File, altText 
     ...(sortOrder === undefined ? {} : { sortOrder }),
   });
 
+  invalidateProductImagesCache(productId);
   return finalized.image;
 }
 
 export async function deleteProductImage(productId: number, imageId: number) {
   await api.delete(`/products/${productId}/images/${imageId}`);
+  invalidateProductImagesCache(productId);
 }
 
 export function adminErrorMessage(error: unknown) {

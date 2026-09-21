@@ -26,7 +26,6 @@ const legalLinks = [
 const quickLinks = [
   ["/", "Početna"],
   ["/proizvodi", "Proizvodi"],
-  ["/kategorije", "Kategorije"],
   ["/o-nama", "O nama"],
   ["/kontakt", "Kontakt"],
 ] as const;

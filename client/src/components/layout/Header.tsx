@@ -11,7 +11,6 @@ import { MobileMenu } from "./MobileMenu";
 const navItems = [
   ["/", "Početna"],
   ["/proizvodi", "Proizvodi"],
-  ["/kategorije", "Kategorije"],
   ["/o-nama", "O nama"],
   ["/kontakt", "Kontakt"],
 ] as const;

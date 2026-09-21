@@ -1,4 +1,3 @@
-import { useTheme } from "@/hooks/useTheme";
 import { Container } from "./Container";
 
 export function PageHero({
@@ -16,21 +15,17 @@ export function PageHero({
   backgroundImageDark?: string;
   backgroundImageLight?: string;
 }) {
-  const { theme } = useTheme();
-  const themedBackground = theme === "dark" ? backgroundImageDark : backgroundImageLight;
-  const activeBackground = themedBackground ?? backgroundImage;
   const hasThemeSpecificBackground = Boolean(backgroundImageDark || backgroundImageLight);
+  const lightBackground = backgroundImageLight ?? backgroundImageDark ?? backgroundImage;
+  const darkBackground = backgroundImageDark ?? backgroundImageLight ?? backgroundImage;
+  const hasDistinctThemeBackgrounds = Boolean(lightBackground && darkBackground && lightBackground !== darkBackground);
 
   return (
     <section className="relative overflow-hidden border-b border-[var(--border)] bg-[var(--hero-bg)]">
-      {activeBackground ? (
+      {lightBackground ? (
         <>
-          <img
-            src={activeBackground}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 h-full w-full object-cover object-center"
-          />
+          <img src={lightBackground} alt="" aria-hidden="true" className={`absolute inset-0 h-full w-full object-cover object-center ${hasDistinctThemeBackgrounds ? "dark:hidden" : ""}`} />
+          {hasDistinctThemeBackgrounds && darkBackground ? <img src={darkBackground} alt="" aria-hidden="true" className="absolute inset-0 hidden h-full w-full object-cover object-center dark:block" /> : null}
           {!hasThemeSpecificBackground ? (
             <>
               <div className="absolute inset-0 bg-gradient-to-r from-[var(--hero-bg)] via-[var(--hero-bg)]/88 to-[var(--hero-bg)]/18 dark:from-[#080c0f] dark:via-[#080c0f]/82 dark:to-black/15" />

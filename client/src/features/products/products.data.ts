@@ -96,9 +96,10 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
       available: variant.stock > 0,
       sortOrder: variant.sortOrder,
     }));
+  const basePrice = Number(product.price);
   const variantPrices = variants.map((variant) => variant.price);
-  const displayPrice = variantPrices.length ? Math.min(...variantPrices) : Number(product.price);
-  const displayStock = variants.length ? variants.reduce((sum, variant) => sum + variant.stock, 0) : product.stock;
+  const displayPrice = Math.min(basePrice, ...variantPrices);
+  const displayStock = product.stock + variants.reduce((sum, variant) => sum + variant.stock, 0);
   const categories = Array.from(new Set([...(product.categories ?? []), product.category].map((value) => value?.trim()).filter(Boolean))) as string[];
 
   return {
@@ -121,6 +122,17 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
   };
+}
+
+export function extractSizeFromProductName(name: string) {
+  return name.match(/\b\d+(?:[.,]\d+)?\s*mm\b/i)?.[0]?.replace(/\s+/g, "") ?? null;
+}
+
+export function productNameForVariant(name: string, variant: Pick<ShopProductVariant, "size"> | null) {
+  const baseSize = extractSizeFromProductName(name);
+  if (!variant?.size || !baseSize) return name;
+  const escaped = baseSize.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
+  return name.replace(new RegExp(escaped, "i"), variant.size);
 }
 
 export function variantLabel(variant: ShopProductVariant) {

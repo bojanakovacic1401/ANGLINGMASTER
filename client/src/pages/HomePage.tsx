@@ -13,12 +13,16 @@ import waftersCategoryLight from "@/assets/categories/wafters-light.png";
 import waftersCategoryDark from "@/assets/categories/wafters-dark.png";
 import additivesCategoryLight from "@/assets/categories/additives-light.png";
 import additivesCategoryDark from "@/assets/categories/additives-dark.png";
+import prihranaCategoryLight from "@/assets/categories/prihrana-light.png";
+import prihranaCategoryDark from "@/assets/categories/prihrana-dark.png";
 
 const representativeCategories: Array<{ title: string; description: string; href: string; backgroundLight?: string; backgroundDark?: string }> = [
   {
     title: "Prihrana",
     description: "Prihrana za method, feeder i šaranski ribolov.",
     href: categoryHref("Prihrana"),
+    backgroundLight: prihranaCategoryLight,
+    backgroundDark: prihranaCategoryDark,
   },
   {
     title: "Wafters",
@@ -28,9 +32,9 @@ const representativeCategories: Array<{ title: string; description: string; href
     backgroundDark: waftersCategoryDark,
   },
   {
-    title: "Pelete",
-    description: "Pelete za prihranu i mamčenje u različitim uslovima.",
-    href: categoryHref("Pelete"),
+    title: "Kuvane žitarice",
+    description: "Kuvane žitarice kao neizostavni udični mamci.",
+    href: categoryHref("Kuvane žitarice"),
   },
   {
     title: "Aditivi",
@@ -64,10 +68,16 @@ export function HomePage() {
     <>
       <section className="home-hero relative min-h-[560px] overflow-hidden border-b border-[var(--border)] sm:min-h-[520px] lg:aspect-[2048/693] lg:min-h-0">
         <img
-          src={theme === "dark" ? homeHeroDark : homeHeroLight}
+          src={homeHeroLight}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center"
+          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center dark:hidden"
+        />
+        <img
+          src={homeHeroDark}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-cover object-center dark:block"
         />
         <div className="absolute inset-0 z-20">
           <Container className="flex h-full items-center">
@@ -121,7 +131,7 @@ export function HomePage() {
 
       <section className="py-16 sm:py-20">
         <Container>
-          <SectionHeading eyebrow="Kategorije" title="Sve za uspešan ribolov" description="Od prihrane i mamaca do dodataka i opreme za tvoju sledeću sesiju na vodi." action={{ label: "Pogledaj sve kategorije", href: "/kategorije" }} />
+          <SectionHeading eyebrow="Kategorije" title="Sve za uspešan ribolov" description="Od prihrane i mamaca do dodataka i opreme za tvoju sledeću sesiju na vodi." />
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-5">
             {representativeCategories.map((category) => <CategoryCard key={category.title} {...category} />)}
           </div>

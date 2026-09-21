@@ -13,6 +13,19 @@ export type ProductListResponse = {
   pageSize: number;
 };
 
+const productImageCache = new Map<number, ProductImage[]>();
+const productImageRequests = new Map<number, Promise<ProductImage[]>>();
+
+export function invalidateProductImagesCache(productId?: number) {
+  if (typeof productId === "number") {
+    productImageCache.delete(productId);
+    productImageRequests.delete(productId);
+    return;
+  }
+  productImageCache.clear();
+  productImageRequests.clear();
+}
+
 async function hydrateProducts(products: ApiProduct[]) {
   return Promise.all(
     products.map(async (product) => {
@@ -54,8 +67,25 @@ export async function listProductsByCategory(category: string) {
 }
 
 export async function getProductImages(productId: number) {
-  const { data } = await api.get<{ images: ProductImage[] }>(`/products/${productId}/images`);
-  return data.images;
+  const cached = productImageCache.get(productId);
+  if (cached) return cached;
+
+  const pending = productImageRequests.get(productId);
+  if (pending) return pending;
+
+  const request = api
+    .get<{ images: ProductImage[] }>(`/products/${productId}/images`)
+    .then(({ data }) => {
+      const images = data.images ?? [];
+      productImageCache.set(productId, images);
+      return images;
+    })
+    .finally(() => {
+      productImageRequests.delete(productId);
+    });
+
+  productImageRequests.set(productId, request);
+  return request;
 }
 
 export async function getProduct(productId: number) {

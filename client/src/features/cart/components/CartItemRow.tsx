@@ -1,6 +1,6 @@
 import { Minus, Plus, X } from "lucide-react";
 import type { ShopProduct, ShopProductVariant } from "@/features/products/products.data";
-import { variantLabel } from "@/features/products/products.data";
+import { productNameForVariant, variantLabel } from "@/features/products/products.data";
 import { formatPrice } from "@/utils/formatPrice";
 
 type Props = {
@@ -24,7 +24,7 @@ export function CartItemRow({ product, variant, quantity, unitPrice, availableSt
       </div>
 
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold leading-5 text-[var(--text)] sm:text-[15px]">{product.name}</p>
+        <p className="text-sm font-bold leading-5 text-[var(--text)] sm:text-[15px]">{productNameForVariant(product.name, variant)}</p>
         {variant ? <p className="mt-1 text-xs font-semibold text-brand-500">{variantLabel(variant)}</p> : null}
         <p className="mt-1 text-xs text-[var(--text-muted)]">SKU: {variant?.sku ?? product.sku} · {availableStock} kom na stanju</p>
       </div>

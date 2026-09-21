@@ -1,13 +1,13 @@
 import { Heart, Maximize2, Minus, Plus, ShoppingCart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { Select } from "@/components/ui/Select";
 import { useCartStore } from "@/features/cart/cart.store";
 import { getProduct, productErrorMessage } from "@/features/products/product.service";
 import type { ShopProduct } from "@/features/products/products.data";
-import { categoryHref, variantLabel } from "@/features/products/products.data";
+import { categoryHref, extractSizeFromProductName, productNameForVariant, variantLabel } from "@/features/products/products.data";
 import { useWishlistStore } from "@/features/wishlist/wishlist.store";
 import { useTheme } from "@/hooks/useTheme";
 import { formatPrice } from "@/utils/formatPrice";
@@ -15,6 +15,7 @@ import { formatPrice } from "@/utils/formatPrice";
 export function ProductDetailsPage() {
   const { theme } = useTheme();
   const { slug = "" } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const productId = Number(slug);
   const [product, setProduct] = useState<ShopProduct | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,13 +44,21 @@ export function ProductDetailsPage() {
         setProduct(result);
         setActiveImage(0);
         setQuantity(1);
-        const firstVariant = result.variants.find((variant) => variant.stock > 0) ?? result.variants[0] ?? null;
-        setSelectedVariantId(firstVariant?.id ?? null);
+        // The base product remains the default option. Extra variants are selected explicitly.
+        setSelectedVariantId(null);
       })
       .catch((reason) => active && setError(productErrorMessage(reason)))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
   }, [productId]);
+
+  useEffect(() => {
+    if (!product) return;
+    const requested = Number(searchParams.get("variant"));
+    const exists = Number.isInteger(requested) && product.variants.some((variant) => variant.id === requested);
+    setSelectedVariantId(exists ? requested : null);
+    setQuantity(1);
+  }, [product?.id, product?.variants, searchParams]);
 
   const gallery = useMemo(() => {
     if (!product) return [];
@@ -82,14 +91,25 @@ export function ProductDetailsPage() {
 
   const selectedVariant = product.variants.find((variant) => variant.id === selectedVariantId) ?? null;
   const hasVariants = product.variants.length > 0;
+  const baseSize = extractSizeFromProductName(product.name);
+  const baseLabel = baseSize ?? "Osnovna varijanta";
   const currentPrice = selectedVariant?.price ?? product.price;
   const currentStock = selectedVariant?.stock ?? product.stock;
   const currentSku = selectedVariant?.sku ?? product.sku;
-  const isAvailable = currentStock > 0 && (!hasVariants || Boolean(selectedVariant));
+  const currentName = productNameForVariant(product.name, selectedVariant);
+  const isAvailable = currentStock > 0;
   const isFavorite = wishlist.includes(product.id);
 
-  const selectVariant = (variantId: number) => {
-    setSelectedVariantId(variantId);
+  const selectVariant = (value: string) => {
+    if (value === "base") {
+      setSelectedVariantId(null);
+      setSearchParams({}, { replace: true });
+    } else {
+      const variantId = Number(value);
+      if (!Number.isInteger(variantId)) return;
+      setSelectedVariantId(variantId);
+      setSearchParams({ variant: String(variantId) }, { replace: true });
+    }
     setQuantity(1);
   };
 
@@ -100,17 +120,17 @@ export function ProductDetailsPage() {
           { label: "Početna", href: "/" },
           { label: "Proizvodi", href: "/proizvodi" },
           { label: product.category, href: categoryHref(product.category) },
-          { label: product.name },
+          { label: currentName },
         ]} />
       </Container>
 
       <Container className="pb-10 sm:pb-12 lg:pb-14">
         <section className="product-reference-shell brand-pattern overflow-hidden rounded-[24px] border border-[var(--border)] bg-[var(--surface)] shadow-soft dark:shadow-soft-dark">
           <div className="grid lg:grid-cols-[minmax(0,1.06fr)_minmax(380px,0.94fr)]">
-            <div className="border-b border-[var(--border)] p-4 sm:p-5 lg:border-b-0 lg:border-r lg:p-6">
-              <div className="grid gap-3 sm:grid-cols-[76px_minmax(0,1fr)]">
+            <div className="border-b border-[var(--border)] lg:border-b-0 lg:border-r">
+              <div className="grid sm:grid-cols-[88px_minmax(0,1fr)]">
                 {gallery.length > 1 ? (
-                  <div className="order-2 flex gap-2 overflow-x-auto sm:order-1 sm:flex-col sm:overflow-visible">
+                  <div className="order-2 flex gap-2 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] p-3 sm:order-1 sm:flex-col sm:overflow-visible sm:border-r sm:border-t-0">
                     {gallery.map((src, index) => (
                       <button key={`${src}-${index}`} type="button" onClick={() => setActiveImage(index)} className={`relative h-[72px] w-[72px] flex-none overflow-hidden rounded-lg border bg-[var(--surface-2)] transition lg:h-[78px] lg:w-[78px] ${activeImage === index ? "border-brand-500 ring-1 ring-brand-500" : "border-[var(--border)] hover:border-brand-500/55"}`} aria-label={`Fotografija ${index + 1}`}>
                         <img src={src} alt="" className="h-full w-full object-cover" />
@@ -118,9 +138,9 @@ export function ProductDetailsPage() {
                     ))}
                   </div>
                 ) : null}
-                <div className={gallery.length > 1 ? "order-1 sm:order-2" : "sm:col-span-2"}>
-                  <div className="relative aspect-square overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-2)]">
-                    {activeSrc ? <img src={activeSrc} alt={product.name} className="h-full w-full object-cover" /> : <div className="product-image-placeholder absolute inset-0 grid place-items-center"><span className="font-brand text-7xl text-[var(--text)]/45">AM</span></div>}
+                <div className={gallery.length > 1 ? "order-1 min-w-0 sm:order-2" : "min-w-0 sm:col-span-2"}>
+                  <div className="relative aspect-square h-full min-h-[320px] w-full overflow-hidden bg-[var(--surface-2)] sm:min-h-[520px] lg:min-h-[620px]">
+                    {activeSrc ? <img src={activeSrc} alt={currentName} className="h-full w-full object-cover" /> : <div className="product-image-placeholder absolute inset-0 grid place-items-center"><span className="font-brand text-7xl text-[var(--text)]/45">AM</span></div>}
                     {activeSrc ? <a href={activeSrc} target="_blank" rel="noreferrer" className="absolute bottom-3 right-3 z-20 grid h-9 w-9 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alpha)] text-[var(--text)] backdrop-blur-sm transition hover:border-brand-500 hover:text-brand-500" aria-label="Otvori sliku u punoj veličini"><Maximize2 size={16} /></a> : null}
                   </div>
                 </div>
@@ -131,7 +151,7 @@ export function ProductDetailsPage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap gap-2">{product.categories.map((category) => <Link key={category} to={categoryHref(category)} className="inline-flex rounded border border-brand-500/45 bg-brand-500/8 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">{category}</Link>)}</div>
-                  <h1 className="font-brand mt-3 text-3xl leading-[0.98] text-[var(--text)] sm:text-4xl lg:text-[2.65rem]">{product.name}</h1>
+                  <h1 className="font-brand mt-3 text-3xl leading-[0.98] text-[var(--text)] sm:text-4xl lg:text-[2.65rem]">{currentName}</h1>
                 </div>
                 <button type="button" onClick={() => toggleWishlist(product.id)} className={`grid h-10 w-10 flex-none place-items-center rounded-lg border transition ${isFavorite ? "border-brand-500 bg-brand-500/10 text-brand-500" : "border-[var(--border)] text-[var(--text-muted)] hover:border-brand-500 hover:text-brand-500"}`} aria-label={isFavorite ? "Ukloni iz liste želja" : "Dodaj u listu želja"} aria-pressed={isFavorite}><Heart size={19} fill={isFavorite ? "currentColor" : "none"} /></button>
               </div>
@@ -148,10 +168,11 @@ export function ProductDetailsPage() {
                 <div className="mt-7 border-y border-[var(--border)] py-5">
                   <p className="mb-2.5 text-xs font-black uppercase tracking-[0.18em] text-[var(--text-muted)]">Varijanta</p>
                   <Select
-                    value={selectedVariantId ?? ""}
-                    onChange={(event) => selectVariant(Number(event.target.value))}
+                    value={selectedVariantId === null ? "base" : String(selectedVariantId)}
+                    onChange={(event) => selectVariant(event.target.value)}
                     aria-label="Izaberi varijantu proizvoda"
                   >
+                    <option value="base">{baseLabel}{product.stock <= 0 ? " — Nije na stanju" : ""}</option>
                     {product.variants.map((variant) => (
                       <option key={variant.id} value={variant.id}>
                         {variantLabel(variant)}{variant.stock <= 0 ? " — Nije na stanju" : ""}

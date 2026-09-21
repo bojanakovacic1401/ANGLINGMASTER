@@ -281,16 +281,15 @@ export class OrderService {
                     selectedSku = variant.sku;
                     selectedPrice = variant.price;
                     selectedStock = variant.stock;
-                    const label = [variant.aroma, variant.size_label, variant.package_label].filter(Boolean).join(" · ");
-                    selectedName = label ? `${product.product_name} – ${label}` : product.product_name;
+                    const baseSizePattern = /\b\d+(?:[.,]\d+)?\s*mm\b/i;
+                    const sizedName = variant.size_label && baseSizePattern.test(product.product_name)
+                        ? product.product_name.replace(baseSizePattern, variant.size_label)
+                        : product.product_name;
+                    const extraLabel = [variant.aroma, variant.package_label].filter(Boolean).join(" · ");
+                    selectedName = extraLabel ? `${sizedName} – ${extraLabel}` : sizedName;
                 } else {
-                    const [variantCountRows] = await connection.query<(RowDataPacket & { total: number })[]>(
-                        `SELECT COUNT(*) AS total FROM product_variants WHERE product_id = ? AND is_active = TRUE`,
-                        [item.productId]
-                    );
-                    if (Number(variantCountRows[0]?.total ?? 0) > 0) {
-                        throw new HttpError(400, `Choose a variant for ${product.product_name}.`);
-                    }
+                    // No variantId means the shopper intentionally selected the base product.
+                    // Base stock/SKU/price remain valid even when additional variants exist.
                 }
 
                 if (selectedStock < item.quantity) {

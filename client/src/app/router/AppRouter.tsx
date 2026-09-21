@@ -3,7 +3,6 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { AboutPage } from "@/pages/AboutPage";
 import { AccountDetailsPage } from "@/pages/AccountDetailsPage";
 import { CartPage } from "@/pages/CartPage";
-import { CategoriesPage } from "@/pages/CategoriesPage";
 import { CheckoutPage } from "@/pages/CheckoutPage";
 import { ContactPage } from "@/pages/ContactPage";
 import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
@@ -53,7 +52,6 @@ const router = createBrowserRouter([
       { path: "/", element: <HomePage /> },
       { path: "/proizvodi", element: <ProductsPage /> },
       { path: "/proizvodi/:slug", element: <ProductDetailsPage /> },
-      { path: "/kategorije", element: <CategoriesPage /> },
       { path: "/o-nama", element: <AboutPage /> },
       { path: "/kontakt", element: <ContactPage /> },
       { path: "/korpa", element: <CartPage /> },

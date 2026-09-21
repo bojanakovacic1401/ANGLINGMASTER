@@ -8,7 +8,6 @@ import { useCartStore } from "@/features/cart/cart.store";
 const navItems = [
   ["/", "Početna"],
   ["/proizvodi", "Proizvodi"],
-  ["/kategorije", "Kategorije"],
   ["/o-nama", "O nama"],
   ["/kontakt", "Kontakt"],
 ] as const;
