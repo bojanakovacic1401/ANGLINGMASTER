@@ -110,11 +110,17 @@ async function setupDatabase(): Promise<void> {
 }
 
 async function startApi(): Promise<void> {
-    const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+    const isWindows = process.platform === "win32";
+    const command = isWindows
+        ? process.env.ComSpec ?? "cmd.exe"
+        : "npm";
+    const args = isWindows
+        ? ["/d", "/s", "/c", "npm run start:test"]
+        : ["run", "start:test"];
 
     serverProcess = spawn(
-        npmCommand,
-        ["run", "start:test"],
+        command,
+        args,
         {
             cwd: process.cwd(),
             env: {
@@ -144,7 +150,7 @@ async function startApi(): Promise<void> {
                 MAX_ACTIVE_CARD_RESERVATIONS: "3",
                 GLOBAL_RATE_LIMIT_MAX: "10000",
                 AUTH_RATE_LIMIT_MAX: "1000",
-                AUTH_ACCOUNT_RATE_LIMIT_MAX: "1000",
+                AUTH_ACCOUNT_RATE_LIMIT_MAX: "500",
                 CHECKOUT_RATE_LIMIT_MAX: "1000",
                 SEARCH_RATE_LIMIT_MAX: "5000",
                 RATE_LIMIT_MAX_BUCKETS: "20000"
