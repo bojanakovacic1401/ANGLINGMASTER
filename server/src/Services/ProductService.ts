@@ -37,12 +37,19 @@ export class ProductService {
             throw new HttpError(400, "Invalid stock.");
         }
 
+        if (input.image) {
+            throw new HttpError(
+                400,
+                "Product images must be uploaded through the product image API."
+            );
+        }
+
         return this.productRepository.create({
             sku,
             name,
             price,
             description: input.description?.trim() || null,
-            image: input.image?.trim() || null,
+            image: null,
             stock: input.stock,
             category,
             fiscalTaxLabel
@@ -101,6 +108,13 @@ export class ProductService {
             throw new HttpError(404, "Product not found.");
         }
 
+        if (input.image !== undefined) {
+            throw new HttpError(
+                400,
+                "Product images must be managed through the product image API."
+            );
+        }
+
         const sku = (input.sku ?? current.sku).trim().toUpperCase();
         const name = (input.name ?? current.name).trim();
         const category = (input.category ?? current.category).trim();
@@ -128,16 +142,12 @@ export class ProductService {
             ? current.description
             : input.description?.trim() || null;
 
-        const image = input.image === undefined
-            ? current.image
-            : input.image?.trim() || null;
-
         const updated = await this.productRepository.updateDetails(id, {
             sku,
             name,
             price,
             description,
-            image,
+            image: current.image,
             category,
             fiscalTaxLabel
         });

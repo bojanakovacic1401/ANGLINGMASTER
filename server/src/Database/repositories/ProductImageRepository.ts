@@ -1,18 +1,207 @@
-import { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { IProductImageRepository, ProductImageRecord } from "../../Domain/repositories/IProductImageRepository";
-type Row = RowDataPacket & { product_image_id: number; product_id: number; image_url: string; alt_text: string; sort_order: number };
+import {
+    Pool,
+    ResultSetHeader,
+    RowDataPacket
+} from "mysql2/promise";
+import {
+    CreateProductImageRecord,
+    IProductImageRepository,
+    ProductImageRecord
+} from "../../Domain/repositories/IProductImageRepository";
+
+type ImageRow = RowDataPacket & {
+    product_image_id: number;
+    product_id: number;
+    storage_key: string | null;
+    image_url: string;
+    content_type: string | null;
+    size_bytes: number | string | null;
+    alt_text: string;
+    sort_order: number;
+    created_at: Date;
+    updated_at: Date;
+};
+
+type CountRow = RowDataPacket & {
+    total: number;
+};
+
 export class ProductImageRepository implements IProductImageRepository {
     public constructor(private db: Pool) {}
-    public async add(productId: number, imageUrl: string, altText: string, sortOrder: number): Promise<ProductImageRecord> {
-        const [result] = await this.db.query<ResultSetHeader>(`INSERT INTO product_images (product_id, image_url, alt_text, sort_order) VALUES (?, ?, ?, ?)`, [productId, imageUrl, altText, sortOrder]);
-        return { id: result.insertId, productId, imageUrl, altText, sortOrder };
+
+    public async add(
+        input: CreateProductImageRecord
+    ): Promise<ProductImageRecord> {
+        const [result] = await this.db.query<ResultSetHeader>(
+            `
+            INSERT INTO product_images
+            (
+                product_id,
+                storage_key,
+                image_url,
+                content_type,
+                size_bytes,
+                alt_text,
+                sort_order
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            `,
+            [
+                input.productId,
+                input.storageKey,
+                input.imageUrl,
+                input.contentType,
+                input.sizeBytes,
+                input.altText,
+                input.sortOrder
+            ]
+        );
+
+        const created = await this.findById(result.insertId);
+
+        if (!created) {
+            throw new Error("Created product image could not be loaded.");
+        }
+
+        return created;
     }
+
     public async list(productId: number): Promise<ProductImageRecord[]> {
-        const [rows] = await this.db.query<Row[]>(`SELECT product_image_id, product_id, image_url, alt_text, sort_order FROM product_images WHERE product_id = ? ORDER BY sort_order, product_image_id`, [productId]);
-        return rows.map((row) => ({ id: row.product_image_id, productId: row.product_id, imageUrl: row.image_url, altText: row.alt_text, sortOrder: row.sort_order }));
+        const [rows] = await this.db.query<ImageRow[]>(
+            `
+            SELECT
+                product_image_id,
+                product_id,
+                storage_key,
+                image_url,
+                content_type,
+                size_bytes,
+                alt_text,
+                sort_order,
+                created_at,
+                updated_at
+            FROM product_images
+            WHERE product_id = ?
+            ORDER BY sort_order ASC, product_image_id ASC
+            `,
+            [productId]
+        );
+
+        return rows.map((row) => this.mapRow(row));
     }
-    public async remove(imageId: number): Promise<boolean> {
-        const [result] = await this.db.query<ResultSetHeader>(`DELETE FROM product_images WHERE product_image_id = ?`, [imageId]);
-        return result.affectedRows === 1;
+
+    public async findById(imageId: number): Promise<ProductImageRecord | null> {
+        const [rows] = await this.db.query<ImageRow[]>(
+            `
+            SELECT
+                product_image_id,
+                product_id,
+                storage_key,
+                image_url,
+                content_type,
+                size_bytes,
+                alt_text,
+                sort_order,
+                created_at,
+                updated_at
+            FROM product_images
+            WHERE product_image_id = ?
+            LIMIT 1
+            `,
+            [imageId]
+        );
+
+        return rows.length === 0 ? null : this.mapRow(rows[0]);
+    }
+
+    public async count(productId: number): Promise<number> {
+        const [rows] = await this.db.query<CountRow[]>(
+            `
+            SELECT COUNT(*) AS total
+            FROM product_images
+            WHERE product_id = ?
+            `,
+            [productId]
+        );
+
+        return Number(rows[0]?.total ?? 0);
+    }
+
+    public async updateMetadata(
+        productId: number,
+        imageId: number,
+        altText: string,
+        sortOrder: number
+    ): Promise<ProductImageRecord | null> {
+        const [result] = await this.db.query<ResultSetHeader>(
+            `
+            UPDATE product_images
+            SET alt_text = ?, sort_order = ?
+            WHERE product_image_id = ? AND product_id = ?
+            `,
+            [altText, sortOrder, imageId, productId]
+        );
+
+        if (result.affectedRows === 0) {
+            return null;
+        }
+
+        return this.findById(imageId);
+    }
+
+    public async remove(
+        productId: number,
+        imageId: number
+    ): Promise<ProductImageRecord | null> {
+        const image = await this.findById(imageId);
+
+        if (!image || image.productId !== productId) {
+            return null;
+        }
+
+        const [result] = await this.db.query<ResultSetHeader>(
+            `
+            DELETE FROM product_images
+            WHERE product_image_id = ? AND product_id = ?
+            `,
+            [imageId, productId]
+        );
+
+        return result.affectedRows === 1 ? image : null;
+    }
+
+    public async refreshProductCover(productId: number): Promise<void> {
+        await this.db.query(
+            `
+            UPDATE product
+            SET product_image = (
+                SELECT pi.image_url
+                FROM product_images pi
+                WHERE pi.product_id = ?
+                ORDER BY pi.sort_order ASC, pi.product_image_id ASC
+                LIMIT 1
+            )
+            WHERE product_id = ?
+            `,
+            [productId, productId]
+        );
+    }
+
+    private mapRow(row: ImageRow): ProductImageRecord {
+        return {
+            id: row.product_image_id,
+            productId: row.product_id,
+            storageKey: row.storage_key,
+            imageUrl: row.image_url,
+            contentType: row.content_type,
+            sizeBytes:
+                row.size_bytes === null
+                    ? null
+                    : Number(row.size_bytes),
+            altText: row.alt_text,
+            sortOrder: row.sort_order,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at
+        };
     }
 }

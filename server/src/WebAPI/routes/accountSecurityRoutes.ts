@@ -2,20 +2,26 @@ import { Router } from "express";
 import { AccountSecurityController } from "../controllers/AccountSecurityController";
 import { requireAuth } from "../../Middleware/authMiddleware";
 import { createRateLimiter } from "../../Middleware/rateLimitMiddleware";
+import { validateRequest } from "../../Middleware/validateRequest";
+import {
+    validateEmailBodyRequest,
+    validateMfaConfirmRequest,
+    validateMfaProtectedRequest,
+    validatePasswordOnlyRequest,
+    validateResetPasswordRequest,
+    validateTokenBodyRequest
+} from "../validation/requestSchemas";
 
 export function createAccountSecurityRoutes(
     controller: AccountSecurityController
 ): Router {
     const router = Router();
 
-    // Public account-recovery routes. Keep limits tighter than the general API.
     const recoveryLimiter = createRateLimiter(
         15 * 60 * 1000,
         10
     );
 
-    // Authenticated MFA actions can be retried a few times but should not be
-    // brute-forced indefinitely.
     const mfaLimiter = createRateLimiter(
         10 * 60 * 1000,
         20
@@ -24,24 +30,28 @@ export function createAccountSecurityRoutes(
     router.post(
         "/email/verify",
         recoveryLimiter,
+        validateRequest(validateTokenBodyRequest),
         controller.verifyEmail
     );
 
     router.post(
         "/email/resend",
         recoveryLimiter,
+        validateRequest(validateEmailBodyRequest),
         controller.resendVerification
     );
 
     router.post(
         "/password/forgot",
         recoveryLimiter,
+        validateRequest(validateEmailBodyRequest),
         controller.forgotPassword
     );
 
     router.post(
         "/password/reset",
         recoveryLimiter,
+        validateRequest(validateResetPasswordRequest),
         controller.resetPassword
     );
 
@@ -49,6 +59,7 @@ export function createAccountSecurityRoutes(
         "/mfa/setup",
         requireAuth,
         mfaLimiter,
+        validateRequest(validatePasswordOnlyRequest),
         controller.beginMfa
     );
 
@@ -56,6 +67,7 @@ export function createAccountSecurityRoutes(
         "/mfa/confirm",
         requireAuth,
         mfaLimiter,
+        validateRequest(validateMfaConfirmRequest),
         controller.confirmMfa
     );
 
@@ -63,6 +75,7 @@ export function createAccountSecurityRoutes(
         "/mfa/recovery-codes",
         requireAuth,
         mfaLimiter,
+        validateRequest(validateMfaProtectedRequest),
         controller.regenerateRecoveryCodes
     );
 
@@ -70,6 +83,7 @@ export function createAccountSecurityRoutes(
         "/mfa/disable",
         requireAuth,
         mfaLimiter,
+        validateRequest(validateMfaProtectedRequest),
         controller.disableMfa
     );
 

@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { env } from "../config/env";
+import { RequestValidationError } from "./validateRequest";
 
 export class HttpError extends Error {
     public constructor(
@@ -11,17 +12,37 @@ export class HttpError extends Error {
     }
 }
 
-export function notFoundHandler(req: Request, _res: Response, next: NextFunction): void {
-    next(new HttpError(404, `Route not found: ${req.method} ${req.originalUrl}`));
+export function notFoundHandler(
+    req: Request,
+    _res: Response,
+    next: NextFunction
+): void {
+    next(
+        new HttpError(
+            404,
+            `Route not found: ${req.method} ${req.originalUrl}`
+        )
+    );
 }
 
 export function errorHandler(
-    error: Error | HttpError,
+    error: Error | HttpError | RequestValidationError,
     _req: Request,
     res: Response,
     _next: NextFunction
 ): void {
-    let statusCode = error instanceof HttpError ? error.statusCode : 500;
+    if (error instanceof RequestValidationError) {
+        res.status(400).json({
+            message: "Request validation failed.",
+            errors: error.issues
+        });
+        return;
+    }
+
+    let statusCode = error instanceof HttpError
+        ? error.statusCode
+        : 500;
+
     let message = error.message || "Internal server error.";
 
     const databaseCode = (error as { code?: string }).code;

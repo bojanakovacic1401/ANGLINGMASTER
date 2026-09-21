@@ -3,15 +3,23 @@ import {
     urlencoded
 } from "express";
 import { requireAuth } from "../../Middleware/authMiddleware";
+import { validateRequest } from "../../Middleware/validateRequest";
 import { PaymentController } from "../controllers/PaymentController";
+import {
+    validateMockCheckoutRequest,
+    validateMockCompleteRequest,
+    validatePaymentCheckoutRequest,
+    validatePaymentOrderIdRequest
+} from "../validation/requestSchemas";
 
 export function createPaymentRoutes(
     controller: PaymentController
 ): Router {
     const router = Router();
 
-    // Browser return endpoints from OTP/Fiserv. These are deliberately public
-    // and are NOT trusted as payment confirmation.
+    // OTP/Fiserv browser returns are intentionally not validated against a
+    // strict field allow-list because the provider owns this payload. These
+    // endpoints are UX-only and never mark a payment as paid.
     router.post(
         "/otp/return/success",
         urlencoded({ extended: false, limit: "50kb" }),
@@ -24,15 +32,16 @@ export function createPaymentRoutes(
         controller.otpReturnFailure
     );
 
-    // Development-only mock checkout endpoints.
     router.get(
         "/mock/checkout",
+        validateRequest(validateMockCheckoutRequest),
         controller.mockCheckout
     );
 
     router.post(
         "/mock/complete",
         urlencoded({ extended: false, limit: "10kb" }),
+        validateRequest(validateMockCompleteRequest),
         controller.mockComplete
     );
 
@@ -40,11 +49,13 @@ export function createPaymentRoutes(
 
     router.post(
         "/orders/:orderId/checkout",
+        validateRequest(validatePaymentCheckoutRequest),
         controller.startCheckout
     );
 
     router.get(
         "/orders/:orderId",
+        validateRequest(validatePaymentOrderIdRequest),
         controller.getForOrder
     );
 

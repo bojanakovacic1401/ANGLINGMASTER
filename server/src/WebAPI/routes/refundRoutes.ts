@@ -3,7 +3,14 @@ import {
     requireAdmin,
     requireAuth
 } from "../../Middleware/authMiddleware";
+import { validateRequest } from "../../Middleware/validateRequest";
 import { RefundController } from "../controllers/RefundController";
+import {
+    validateConfirmManualRefundRequest,
+    validateCreateRefundRequest,
+    validateRefundIdRequest,
+    validateRefundOrderIdRequest
+} from "../validation/requestSchemas";
 
 export function createRefundRoutes(
     controller: RefundController
@@ -14,24 +21,28 @@ export function createRefundRoutes(
 
     router.get(
         "/orders/:orderId",
+        validateRequest(validateRefundOrderIdRequest),
         controller.listForOrder
     );
 
     router.post(
         "/admin/orders/:orderId",
         requireAdmin,
+        validateRequest(validateCreateRefundRequest),
         controller.create
     );
 
     router.post(
         "/admin/:refundId/retry",
         requireAdmin,
+        validateRequest(validateRefundIdRequest),
         controller.retry
     );
 
     router.post(
         "/admin/:refundId/confirm-manual",
         requireAdmin,
+        validateRequest(validateConfirmManualRefundRequest),
         controller.confirmManual
     );
 

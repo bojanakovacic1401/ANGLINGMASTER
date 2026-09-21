@@ -1,6 +1,37 @@
-export type ProductImageRecord = { id: number; productId: number; imageUrl: string; altText: string; sortOrder: number };
+export type ProductImageRecord = {
+    id: number;
+    productId: number;
+    storageKey: string | null;
+    imageUrl: string;
+    contentType: string | null;
+    sizeBytes: number | null;
+    altText: string;
+    sortOrder: number;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export type CreateProductImageRecord = {
+    productId: number;
+    storageKey: string;
+    imageUrl: string;
+    contentType: string;
+    sizeBytes: number;
+    altText: string;
+    sortOrder: number;
+};
+
 export interface IProductImageRepository {
-    add(productId: number, imageUrl: string, altText: string, sortOrder: number): Promise<ProductImageRecord>;
+    add(input: CreateProductImageRecord): Promise<ProductImageRecord>;
     list(productId: number): Promise<ProductImageRecord[]>;
-    remove(imageId: number): Promise<boolean>;
+    findById(imageId: number): Promise<ProductImageRecord | null>;
+    count(productId: number): Promise<number>;
+    updateMetadata(
+        productId: number,
+        imageId: number,
+        altText: string,
+        sortOrder: number
+    ): Promise<ProductImageRecord | null>;
+    remove(productId: number, imageId: number): Promise<ProductImageRecord | null>;
+    refreshProductCover(productId: number): Promise<void>;
 }

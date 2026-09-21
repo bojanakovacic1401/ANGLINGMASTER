@@ -21,6 +21,24 @@ function optionalNullable(name: string): string | null {
     return value || null;
 }
 
+function optionalBoolean(name: string, fallback: boolean): boolean {
+    const raw = process.env[name]?.trim().toLowerCase();
+
+    if (!raw) {
+        return fallback;
+    }
+
+    if (raw === "true") {
+        return true;
+    }
+
+    if (raw === "false") {
+        return false;
+    }
+
+    throw new Error(`${name} must be either 'true' or 'false'.`);
+}
+
 const nodeEnv = optional("NODE_ENV", "development");
 const port = Number(process.env.PORT ?? "5000");
 
@@ -46,6 +64,24 @@ const paymentProvider = optional("PAYMENT_PROVIDER", "mock").toLowerCase();
 const emailProvider = optional("EMAIL_PROVIDER", "console").toLowerCase();
 const fiscalProvider = optional("FISCAL_PROVIDER", "mock").toLowerCase();
 const storageProvider = optional("STORAGE_PROVIDER", "disabled").toLowerCase();
+
+const s3Endpoint = optionalNullable("S3_ENDPOINT");
+const s3Region = optional("S3_REGION", "auto");
+const s3Bucket = optionalNullable("S3_BUCKET");
+const s3AccessKeyId = optionalNullable("S3_ACCESS_KEY_ID");
+const s3SecretAccessKey = optionalNullable("S3_SECRET_ACCESS_KEY");
+const s3PublicBaseUrl = optionalNullable("S3_PUBLIC_BASE_URL");
+const s3ForcePathStyle = optionalBoolean("S3_FORCE_PATH_STYLE", false);
+
+const productImageMaxBytes = Number(
+    process.env.PRODUCT_IMAGE_MAX_BYTES ?? String(8 * 1024 * 1024)
+);
+const productImageMaxCount = Number(
+    process.env.PRODUCT_IMAGE_MAX_COUNT ?? "10"
+);
+const productImageUploadExpiresSeconds = Number(
+    process.env.PRODUCT_IMAGE_UPLOAD_EXPIRES_SECONDS ?? "600"
+);
 
 const paymentWebhookSecret = optionalNullable("PAYMENT_WEBHOOK_SECRET");
 
@@ -189,6 +225,86 @@ if (fiscalShippingTaxLabel && fiscalShippingTaxLabel.length > 10) {
     throw new Error("FISCAL_SHIPPING_TAX_LABEL must be at most 10 characters.");
 }
 
+if (storageProvider !== "disabled" && storageProvider !== "s3") {
+    throw new Error("STORAGE_PROVIDER must currently be either 'disabled' or 's3'.");
+}
+
+if (
+    !Number.isInteger(productImageMaxBytes) ||
+    productImageMaxBytes < 1024 ||
+    productImageMaxBytes > 25 * 1024 * 1024
+) {
+    throw new Error(
+        "PRODUCT_IMAGE_MAX_BYTES must be an integer between 1024 and 26214400."
+    );
+}
+
+if (
+    !Number.isInteger(productImageMaxCount) ||
+    productImageMaxCount < 1 ||
+    productImageMaxCount > 20
+) {
+    throw new Error(
+        "PRODUCT_IMAGE_MAX_COUNT must be an integer between 1 and 20."
+    );
+}
+
+if (
+    !Number.isInteger(productImageUploadExpiresSeconds) ||
+    productImageUploadExpiresSeconds < 60 ||
+    productImageUploadExpiresSeconds > 3600
+) {
+    throw new Error(
+        "PRODUCT_IMAGE_UPLOAD_EXPIRES_SECONDS must be between 60 and 3600."
+    );
+}
+
+if (storageProvider === "s3") {
+    if (!s3Bucket || !s3AccessKeyId || !s3SecretAccessKey || !s3PublicBaseUrl) {
+        throw new Error(
+            "S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and S3_PUBLIC_BASE_URL are required when STORAGE_PROVIDER=s3."
+        );
+    }
+
+    if (!s3Region) {
+        throw new Error("S3_REGION is required when STORAGE_PROVIDER=s3.");
+    }
+
+    if (s3Endpoint) {
+        try {
+            const parsed = new URL(s3Endpoint);
+
+            if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+                throw new Error();
+            }
+
+            if (nodeEnv === "production" && parsed.protocol !== "https:") {
+                throw new Error();
+            }
+        } catch {
+            throw new Error(
+                "S3_ENDPOINT must be a valid URL and HTTPS in production."
+            );
+        }
+    }
+
+    try {
+        const parsed = new URL(s3PublicBaseUrl);
+
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+            throw new Error();
+        }
+
+        if (nodeEnv === "production" && parsed.protocol !== "https:") {
+            throw new Error();
+        }
+    } catch {
+        throw new Error(
+            "S3_PUBLIC_BASE_URL must be a valid URL and HTTPS in production."
+        );
+    }
+}
+
 if (nodeEnv === "production") {
     if (paymentProvider === "mock") {
         throw new Error("Mock payment provider is forbidden in production.");
@@ -322,7 +438,18 @@ export const env = {
 
     FISCAL_PROVIDER: fiscalProvider,
     FISCAL_SHIPPING_TAX_LABEL: fiscalShippingTaxLabel,
+
     STORAGE_PROVIDER: storageProvider,
+    S3_ENDPOINT: s3Endpoint,
+    S3_REGION: s3Region,
+    S3_BUCKET: s3Bucket,
+    S3_ACCESS_KEY_ID: s3AccessKeyId,
+    S3_SECRET_ACCESS_KEY: s3SecretAccessKey,
+    S3_PUBLIC_BASE_URL: s3PublicBaseUrl,
+    S3_FORCE_PATH_STYLE: s3ForcePathStyle,
+    PRODUCT_IMAGE_MAX_BYTES: productImageMaxBytes,
+    PRODUCT_IMAGE_MAX_COUNT: productImageMaxCount,
+    PRODUCT_IMAGE_UPLOAD_EXPIRES_SECONDS: productImageUploadExpiresSeconds,
 
     LOW_STOCK_THRESHOLD: lowStockThreshold,
     RESERVATION_MINUTES: reservationMinutes,

@@ -11,6 +11,7 @@ import { UserRepository } from "./Database/repositories/UserRepository";
 import { AuthSessionRepository } from "./Database/repositories/AuthSessionRepository";
 import { AccountTokenRepository } from "./Database/repositories/AccountTokenRepository";
 import { ProductRepository } from "./Database/repositories/ProductRepository";
+import { ProductImageRepository } from "./Database/repositories/ProductImageRepository";
 import { OrderRepository } from "./Database/repositories/OrderRepository";
 import { OrderItemRepository } from "./Database/repositories/OrderItemRepository";
 import { PaymentRepository } from "./Database/repositories/PaymentRepository";
@@ -24,6 +25,7 @@ import { AccountService } from "./Services/AccountService";
 import { MfaService } from "./Services/MfaService";
 import { EmailService } from "./Services/EmailService";
 import { ProductService } from "./Services/ProductService";
+import { ProductImageService } from "./Services/ProductImageService";
 import { OrderService } from "./Services/OrderService";
 import { PaymentService } from "./Services/PaymentService";
 import { FiscalService } from "./Services/FiscalService";
@@ -33,9 +35,11 @@ import { RefundService } from "./Services/RefundService";
 import { createEmailProvider } from "./Integrations/email/createEmailProvider";
 import { createPaymentGateway } from "./Integrations/payment/createPaymentGateway";
 import { createFiscalProvider } from "./Integrations/fiscal/createFiscalProvider";
+import { createStorageProvider } from "./Integrations/storage/createStorageProvider";
 
 import { AuthController } from "./WebAPI/controllers/AuthController";
 import { ProductController } from "./WebAPI/controllers/ProductController";
+import { ProductImageController } from "./WebAPI/controllers/ProductImageController";
 import { OrderController } from "./WebAPI/controllers/OrderController";
 import { PaymentController } from "./WebAPI/controllers/PaymentController";
 import { FiscalController } from "./WebAPI/controllers/FiscalController";
@@ -80,6 +84,9 @@ const accountTokenRepository =
 const productRepository =
     new ProductRepository(db);
 
+const productImageRepository =
+    new ProductImageRepository(db);
+
 const orderRepository =
     new OrderRepository(db);
 
@@ -113,6 +120,9 @@ const paymentGateway =
 
 const fiscalProvider =
     createFiscalProvider();
+
+const storageProvider =
+    createStorageProvider();
 
 // ==========================
 // SERVICES
@@ -149,6 +159,13 @@ const userService =
 
 const productService =
     new ProductService(productRepository);
+
+const productImageService =
+    new ProductImageService(
+        productRepository,
+        productImageRepository,
+        storageProvider
+    );
 
 const orderService =
     new OrderService(
@@ -197,6 +214,9 @@ const authController =
 
 const productController =
     new ProductController(productService);
+
+const productImageController =
+    new ProductImageController(productImageService);
 
 const orderController =
     new OrderController(orderService);
@@ -370,7 +390,8 @@ app.get(
                 status: "ok",
                 paymentProvider: paymentGateway.name,
                 fiscalProvider: fiscalProvider.name,
-                emailProvider: emailProvider.name
+                emailProvider: emailProvider.name,
+                storageProvider: storageProvider.name
             });
         } catch (error) {
             next(error);
@@ -395,7 +416,10 @@ app.use(
 
 app.use(
     "/api/products",
-    createProductRoutes(productController)
+    createProductRoutes(
+        productController,
+        productImageController
+    )
 );
 
 app.use(
@@ -448,6 +472,10 @@ const server = app.listen(
 
         console.log(
             `Email provider: ${emailProvider.name}`
+        );
+
+        console.log(
+            `Storage provider: ${storageProvider.name}`
         );
     }
 );

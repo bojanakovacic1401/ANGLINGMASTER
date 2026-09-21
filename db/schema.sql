@@ -117,19 +117,26 @@ CREATE INDEX idx_product_active_created
 CREATE TABLE IF NOT EXISTS product_images (
     product_image_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     product_id INT UNSIGNED NOT NULL,
+    storage_key VARCHAR(700) NOT NULL,
     image_url VARCHAR(1000) NOT NULL,
+    content_type VARCHAR(100) NOT NULL,
+    size_bytes BIGINT UNSIGNED NOT NULL,
     alt_text VARCHAR(200) NOT NULL DEFAULT '',
     sort_order INT UNSIGNED NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     CONSTRAINT fk_product_images_product
         FOREIGN KEY (product_id)
         REFERENCES product(product_id)
-        ON DELETE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT uq_product_images_storage_key
+        UNIQUE (storage_key)
 );
 
 CREATE INDEX idx_product_images_product_sort
-    ON product_images(product_id, sort_order);
+    ON product_images(product_id, sort_order, product_image_id);
 
 CREATE TABLE IF NOT EXISTS orders (
     order_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
