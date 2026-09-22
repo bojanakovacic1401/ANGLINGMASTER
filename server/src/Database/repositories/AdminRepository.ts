@@ -37,6 +37,7 @@ import {
 } from "../../Domain/enums/PaymentLifecycle";
 import { ShipmentStatus } from "../../Domain/enums/Shipping";
 import { UserRole } from "../../Domain/enums/UserRole";
+import { searchTerms } from "../../utils/searchTerms";
 
 type CountRow = RowDataPacket & { total: number };
 
@@ -745,15 +746,38 @@ export class AdminRepository implements IAdminRepository {
             ELSE p.stock END`;
 
         if (filters.search) {
-            where.push(`(
-                p.sku LIKE ? OR
-                p.product_name LIKE ? OR
-                p.product_category LIKE ? OR
-                EXISTS (SELECT 1 FROM product_variants pv WHERE pv.product_id = p.product_id AND (pv.sku LIKE ? OR pv.aroma LIKE ? OR pv.size_label LIKE ? OR pv.package_label LIKE ?)) OR
-                EXISTS (SELECT 1 FROM product_category_map pcm INNER JOIN product_categories pc ON pc.category_id = pcm.category_id WHERE pcm.product_id = p.product_id AND pc.name LIKE ?)
-            )`);
-            const like = `%${filters.search}%`;
-            params.push(like, like, like, like, like, like, like, like);
+            const terms = searchTerms(filters.search);
+            const termCondition = `(
+                LOCATE(LOWER(?), LOWER(COALESCE(p.sku, ''))) > 0 OR
+                LOCATE(LOWER(?), LOWER(COALESCE(p.product_name, ''))) > 0 OR
+                LOCATE(LOWER(?), LOWER(COALESCE(p.product_category, ''))) > 0 OR
+                LOCATE(LOWER(?), LOWER(COALESCE(p.product_description, ''))) > 0 OR
+                EXISTS (
+                    SELECT 1
+                    FROM product_variants pv
+                    WHERE pv.product_id = p.product_id
+                      AND (
+                        LOCATE(LOWER(?), LOWER(COALESCE(pv.sku, ''))) > 0 OR
+                        LOCATE(LOWER(?), LOWER(COALESCE(pv.aroma, ''))) > 0 OR
+                        LOCATE(LOWER(?), LOWER(COALESCE(pv.size_label, ''))) > 0 OR
+                        LOCATE(LOWER(?), LOWER(COALESCE(pv.package_label, ''))) > 0
+                      )
+                ) OR
+                EXISTS (
+                    SELECT 1
+                    FROM product_category_map pcm
+                    INNER JOIN product_categories pc ON pc.category_id = pcm.category_id
+                    WHERE pcm.product_id = p.product_id
+                      AND LOCATE(LOWER(?), LOWER(COALESCE(pc.name, ''))) > 0
+                )
+            )`;
+
+            if (terms.length) {
+                where.push(terms.map(() => termCondition).join(" AND "));
+                for (const term of terms) {
+                    params.push(...Array(9).fill(term));
+                }
+            }
         }
 
         if (filters.category) {

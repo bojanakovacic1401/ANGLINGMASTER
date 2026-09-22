@@ -30,8 +30,12 @@
   --bg: #f7f8fa;
   --surface: #ffffff;
   --surface-2: #f4f5f7;
+  --surface-3: #eceff3;
+  --surface-filter: #f0f2f5;
   --surface-alpha: rgba(255, 255, 255, 0.9);
   --hero-bg: #f5f6f7;
+  --home-hero-edge: #f5f7f9;
+  --brand-glow: rgba(255, 122, 26, 0.24);
   --footer-bg: #ffffff;
   --border: #e5e7eb;
   --border-strong: #cfd4dc;
@@ -40,16 +44,21 @@
 }
 
 .dark {
-  --bg: #070a0d;
-  --surface: #0a0e11;
-  --surface-2: #0d1216;
-  --surface-alpha: rgba(7, 10, 13, 0.94);
-  --hero-bg: #070b0e;
-  --footer-bg: #06090b;
-  --border: #1d252b;
-  --border-strong: #313b43;
+  /* Više nivoa crne: pozadina, kartice, sekundarne površine i filteri nisu ista nijansa. */
+  --bg: #050607;
+  --surface: #090c0f;
+  --surface-2: #0d1115;
+  --surface-3: #12171c;
+  --surface-filter: #10161b;
+  --surface-alpha: rgba(9, 12, 15, 0.94);
+  --hero-bg: #050709;
+  --home-hero-edge: #070a0c;
+  --footer-bg: #030405;
+  --border: #171d22;
+  --border-strong: #252d34;
   --text: #f5f7f8;
-  --text-muted: #aeb5bc;
+  --text-muted: #9ea7af;
+  --brand-glow: rgba(255, 122, 26, 0.30);
 }
 
 * { box-sizing: border-box; }
@@ -173,41 +182,43 @@ a { color: inherit; text-decoration: none; }
   filter: invert(1) brightness(1.6);
 }
 
+/* Brand actions glow subtly instead of painting every interface detail orange. */
+.brand-action-glow {
+  box-shadow: 0 8px 22px rgba(255, 122, 26, 0.16);
+}
+.dark .brand-action-glow {
+  box-shadow: 0 0 18px rgba(255, 122, 26, 0.20), 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+.brand-action-glow:hover {
+  box-shadow: 0 0 22px rgba(255, 122, 26, 0.28), 0 10px 26px rgba(0, 0, 0, 0.12);
+}
+
+.product-card {
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.product-card-image {
+  transition: transform 240ms ease;
+}
+.product-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 122, 26, 0.50);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.10), 0 0 0 1px rgba(255, 122, 26, 0.05);
+}
+.dark .product-card:hover {
+  border-color: rgba(255, 122, 26, 0.48);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.34), 0 0 20px rgba(255, 122, 26, 0.10);
+}
+.product-card:hover .product-card-image {
+  transform: scale(1.02);
+}
+.product-title-clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 ::selection { background: rgba(255, 107, 10, 0.28); }
-
-
-/* Homepage dark palette matched to the bottom edge of the supplied dark hero.
-   The hero edge is approximately rgb(10, 10, 9) / #0a0a09, so the first
-   section starts on that exact tone for a seamless transition. */
-.dark .home-layout-theme {
-  --bg: #0a0a09;
-  --surface: #101111;
-  --surface-2: #080908;
-  --surface-alpha: rgba(10, 10, 9, 0.97);
-  --footer-bg: #080908;
-  --hero-bg: #0a0a09;
-  --border: #242625;
-  --border-strong: #323433;
-}
-
-.dark .home-page-rgb-preview {
-  background-color: #0a0a09;
-}
-
-/* The section directly below the hero deliberately uses the exact hero-edge
-   colour so there is no visible horizontal break. */
-.dark .home-categories-section {
-  background-color: #0a0a09;
-}
-
-.dark .home-featured-products {
-  background-color: #0d0e0e;
-  border-color: #262827;
-}
-
-.dark .home-featured-products .product-card {
-  background-color: #101111;
-}
 
 /* Home hero artwork already contains its final theme treatment. */
 .home-hero::after {
@@ -258,6 +269,9 @@ a { color: inherit; text-decoration: none; }
 
 .product-image-placeholder {
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background:
     linear-gradient(145deg, transparent 30%, rgba(255, 122, 26, 0.045) 100%),
     var(--surface-2);
@@ -309,6 +323,13 @@ a { color: inherit; text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .category-card-glow,
   .group:hover .category-card-glow {
+    transition: none;
+    transform: none;
+  }
+  .product-card,
+  .product-card-image,
+  .product-card:hover,
+  .product-card:hover .product-card-image {
     transition: none;
     transform: none;
   }
@@ -844,113 +865,4 @@ html.dark select option {
 
 html.dark select option:disabled {
   color: #667085;
-}
-
-
-/* Products area uses the same near-black family as the homepage, with
-   subtle surface shifts so filters/cards/header remain visually separated. */
-.dark .products-layout-theme {
-  --bg: #0c0d0d;
-  --surface: #111313;
-  --surface-2: #0f1010;
-  --surface-alpha: rgba(14, 15, 15, 0.97);
-  --footer-bg: #090a0a;
-  --hero-bg: #0c0d0d;
-  --border: #262828;
-  --border-strong: #343737;
-}
-
-.dark .products-layout-theme main {
-  background-color: #0c0d0d;
-}
-
-.dark .products-layout-theme .product-card {
-  background-color: #111313;
-}
-
-/* Legal pages */
-.legal-content {
-  color: var(--text-muted);
-  font-size: 0.95rem;
-  line-height: 1.8;
-}
-
-.legal-content > p {
-  margin-top: 0.8rem;
-}
-
-.legal-content > p:first-child {
-  margin-top: 0;
-}
-
-.legal-content h2,
-.legal-content h3 {
-  color: var(--text);
-  scroll-margin-top: 8rem;
-}
-
-.legal-content h2 {
-  margin-top: 2.25rem;
-  font-family: "Hemi Head", system-ui, sans-serif;
-  font-size: 1.65rem;
-  font-style: italic;
-  font-weight: 700;
-  line-height: 1.15;
-}
-
-.legal-content h3 {
-  margin-top: 2rem;
-  margin-bottom: 0.35rem;
-  font-size: 1rem;
-  font-weight: 900;
-}
-
-.legal-content strong {
-  color: var(--text);
-  font-weight: 800;
-}
-
-.legal-content .legal-connector {
-  margin: 0.25rem 0;
-  font-size: 0.8rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--text-muted);
-}
-
-.legal-form-line {
-  height: 2.2rem;
-  margin: 0.25rem 0 1rem;
-  border-bottom: 1px solid var(--border-strong);
-}
-
-@media print {
-  header,
-  footer,
-  .legal-content + *,
-  aside,
-  .checkout-hero,
-  .page-hero {
-    display: none !important;
-  }
-
-  body,
-  main,
-  article {
-    background: #fff !important;
-    color: #000 !important;
-  }
-
-  article {
-    border: 0 !important;
-    box-shadow: none !important;
-  }
-
-  .legal-content,
-  .legal-content h2,
-  .legal-content h3,
-  .legal-content strong {
-    color: #000 !important;
-  }
 }

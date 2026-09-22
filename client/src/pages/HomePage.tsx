@@ -15,6 +15,10 @@ import additivesCategoryLight from "@/assets/categories/additives-light.png";
 import additivesCategoryDark from "@/assets/categories/additives-dark.png";
 import prihranaCategoryLight from "@/assets/categories/prihrana-light.png";
 import prihranaCategoryDark from "@/assets/categories/prihrana-dark.png";
+import kuvaneZitariceLight from "@/assets/categories/kuvane-zitarice-light.png";
+import kuvaneZitariceDark from "@/assets/categories/kuvane-zitarice-dark.png";
+import aromeAditiviLight from "@/assets/categories/arome-i-aditivi-light.png";
+import aromeAditiviDark from "@/assets/categories/arome-i-aditivi-dark.png";
 
 const representativeCategories: Array<{ title: string; description: string; href: string; backgroundLight?: string; backgroundDark?: string }> = [
   {
@@ -32,16 +36,25 @@ const representativeCategories: Array<{ title: string; description: string; href
     backgroundDark: waftersCategoryDark,
   },
   {
-    title: "Pelete",
-    description: "Pelete za prihranu i mamčenje u različitim uslovima.",
-    href: categoryHref("Pelete"),
+    title: "Kuvane žitarice",
+    description: "Spremne kuvane žitarice za prihranu i mamčenje, idealne za brzo formiranje atraktivnog hranilišta.",
+    href: categoryHref("Kuvane žitarice"),
+    backgroundLight: kuvaneZitariceLight,
+    backgroundDark: kuvaneZitariceDark,
   },
   {
     title: "Aditivi",
-    description: "Arome i dodaci za pojačavanje atraktivnosti prihrane i mamaca.",
+    description: "Dodaci i pojačivači za prilagođavanje prihrane i mamaca uslovima na vodi.",
     href: categoryHref("Aditivi"),
     backgroundLight: additivesCategoryLight,
     backgroundDark: additivesCategoryDark,
+  },
+  {
+    title: "Arome i aditivi",
+    description: "Tečne arome, pojačivači i aditivi za dodatnu atraktivnost prihrane i mamaca.",
+    href: categoryHref("Arome i aditivi"),
+    backgroundLight: aromeAditiviLight,
+    backgroundDark: aromeAditiviDark,
   },
 ];
 
@@ -65,19 +78,19 @@ export function HomePage() {
   );
 
   return (
-    <div className="home-page-rgb-preview">
-      <section className="home-hero relative min-h-[500px] overflow-hidden sm:min-h-[500px] lg:aspect-[2048/555] lg:min-h-0">
+    <>
+      <section className={`home-hero relative min-h-[500px] overflow-hidden bg-[var(--home-hero-edge)] sm:min-h-[500px] lg:min-h-0 ${theme === "dark" ? "lg:aspect-[2048/682]" : "lg:aspect-[2048/555]"}`}>
         <img
           src={homeHeroLight}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center dark:hidden lg:object-fill"
+          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center dark:hidden"
         />
         <img
           src={homeHeroDark}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-fill dark:block"
+          className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-cover object-center dark:block"
         />
         <div className="absolute inset-0 z-20">
           <Container className="flex h-full items-center">
@@ -103,7 +116,7 @@ export function HomePage() {
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link
                   to="/proizvodi"
-                  className="inline-flex h-12 items-center gap-2 rounded-lg bg-brand-500 px-6 text-sm font-black text-[#070a0d] transition hover:bg-brand-600"
+                  className="brand-action-glow inline-flex h-12 items-center gap-2 rounded-lg bg-brand-500 px-6 text-sm font-black text-[#070a0d] transition hover:bg-brand-600"
                 >
                   Pogledaj proizvode <ArrowRight size={18} />
                 </Link>
@@ -130,16 +143,16 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="home-categories-section py-16 sm:py-20">
+      <section className="-mt-px bg-[var(--home-hero-edge)] py-16 sm:py-20">
         <Container>
           <SectionHeading eyebrow="Kategorije" title="Sve za uspešan ribolov" description="Od prihrane i mamaca do dodataka i opreme za tvoju sledeću sesiju na vodi." />
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-5">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 lg:gap-5">
             {representativeCategories.map((category) => <CategoryCard key={category.title} {...category} />)}
           </div>
         </Container>
       </section>
 
-      <section className="home-featured-products border-y border-[var(--border)] py-16 sm:py-20">
+      <section className="border-y border-[var(--border)] bg-[var(--surface-2)] py-16 sm:py-20">
         <Container>
           <SectionHeading eyebrow="Izdvojeni proizvodi" title="Izbor za pravi ribolov" description="Aktuelni proizvodi iz Angling Master ponude, sa cenom i dostupnošću iz prodavnice." action={{ label: "Pogledaj sve proizvode", href: "/proizvodi" }} />
           <div className="mt-8">
@@ -147,8 +160,7 @@ export function HomePage() {
           </div>
         </Container>
       </section>
-
-    </div>
+    </>
   );
 }
 

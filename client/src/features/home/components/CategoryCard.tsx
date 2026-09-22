@@ -23,8 +23,8 @@ export function CategoryCard({ title, description, href, backgroundLight, backgr
         <>
           {lightBackground ? <img src={lightBackground} alt="" aria-hidden="true" className={`pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center transition duration-500 group-hover:scale-[1.025] ${hasDistinctBackgrounds ? "dark:hidden" : ""}`} /> : null}
           {hasDistinctBackgrounds && darkBackground ? <img src={darkBackground} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-cover object-center transition duration-500 group-hover:scale-[1.025] dark:block" /> : null}
-          <div className="absolute inset-0 bg-gradient-to-t from-white/95 via-white/25 to-transparent dark:hidden" aria-hidden="true" />
-          <div className="absolute inset-0 hidden bg-gradient-to-t from-black/90 via-black/28 to-black/5 dark:block" aria-hidden="true" />
+          <div className="absolute inset-0 bg-gradient-to-t from-white/96 via-white/34 to-white/6 dark:hidden" aria-hidden="true" />
+          <div className="absolute inset-0 hidden bg-gradient-to-t from-[#020304]/96 via-[#020304]/44 to-transparent dark:block" aria-hidden="true" />
         </>
       ) : (
         <div className="category-card-glow" aria-hidden="true" />
@@ -33,7 +33,7 @@ export function CategoryCard({ title, description, href, backgroundLight, backgr
       <div className="relative flex h-full min-h-[260px] flex-col justify-end p-6">
         <div>
           <h3 className={`text-xl font-extrabold tracking-tight ${hasBackground ? "text-[var(--text)] dark:text-white" : "text-[var(--text)]"}`}>{title}</h3>
-          <p className={`mt-2 max-w-[30ch] text-sm leading-6 ${hasBackground ? "text-[var(--text-muted)] dark:text-white/80" : "text-[var(--text-muted)]"}`}>{description}</p>
+          <p className={`mt-2 max-w-[30ch] text-sm leading-6 ${hasBackground ? "text-[var(--text-muted)] dark:text-white/84" : "text-[var(--text-muted)]"}`}>{description}</p>
         </div>
       </div>
     </Link>

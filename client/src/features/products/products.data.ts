@@ -143,7 +143,12 @@ export function variantLabel(variant: ShopProductVariant) {
 }
 
 export function normalizeCategory(value: string) {
-  return value.trim().toLowerCase();
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
 }
 
 export function categoryHref(category: string) {

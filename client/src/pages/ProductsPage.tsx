@@ -9,7 +9,7 @@ import { ProductFilters } from "@/features/products/components/ProductFilters";
 import productsHeroDark from "@/assets/lifestyle/products-hero-dark.png";
 import productsHeroLight from "@/assets/lifestyle/products-hero-light.png";
 import { listAllProducts, productErrorMessage, searchProducts } from "@/features/products/product.service";
-import type { ShopProduct } from "@/features/products/products.data";
+import { normalizeCategory, type ShopProduct } from "@/features/products/products.data";
 
 type Availability = "available" | "unavailable";
 type SortOption = "newest" | "price-asc" | "price-desc" | "name";
@@ -52,10 +52,6 @@ export function ProductsPage() {
     return () => { active = false; };
   }, [query]);
 
-  useEffect(() => {
-    setCategories(categoryFromUrl ? [categoryFromUrl] : []);
-  }, [categoryFromUrl]);
-
   const availableCategories = useMemo(
     () => Array.from(new Set(sourceProducts.flatMap((product) => product.categories).filter(Boolean))).sort((a, b) => a.localeCompare(b, "sr")),
     [sourceProducts],
@@ -67,9 +63,19 @@ export function ProductsPage() {
     unavailable: sourceProducts.filter((product) => !product.available).length,
   }), [sourceProducts]);
 
+  useEffect(() => {
+    if (!categoryFromUrl) {
+      setCategories([]);
+      return;
+    }
+    const matchedCategory = availableCategories.find((category) => normalizeCategory(category) === normalizeCategory(categoryFromUrl));
+    setCategories(matchedCategory ? [matchedCategory] : [categoryFromUrl]);
+  }, [availableCategories, categoryFromUrl]);
+
   const filteredProducts = useMemo(() => {
+    const normalizedSelectedCategories = categories.map((category) => normalizeCategory(category));
     const next = sourceProducts.filter((product) => {
-      const categoryMatch = categories.length === 0 || categories.some((category) => product.categories.includes(category));
+      const categoryMatch = normalizedSelectedCategories.length === 0 || product.categories.some((productCategory) => normalizedSelectedCategories.includes(normalizeCategory(productCategory)));
       const availabilityMatch = availability.length === 0 || (availability.includes("available") && product.available) || (availability.includes("unavailable") && !product.available);
       const priceMatch = product.price >= minPrice && product.price <= maxPrice;
       return categoryMatch && availabilityMatch && priceMatch;
@@ -135,7 +141,7 @@ export function ProductsPage() {
       />
       <Container className="py-8 sm:py-10 lg:py-12">
         <div className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[270px_minmax(0,1fr)]">
-          <aside className="hidden self-start rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm lg:block">
+          <aside className="hidden self-start rounded-2xl border border-[var(--border)] bg-[var(--surface-filter)] p-5 shadow-sm lg:sticky lg:top-24 lg:block lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
             <ProductFilters {...filtersProps} />
           </aside>
           <section className="min-w-0">
@@ -196,10 +202,7 @@ export function ProductsPage() {
                 {Array.from({ length: pageCount }).map((_, index) => {
                   const pageNumber = index + 1;
                   const active = pageNumber === currentPage;
-                  return <button key={pageNumber} type="button" onClick={() => {
-                    setPage(pageNumber);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }} aria-current={active ? "page" : undefined} className={`grid h-10 min-w-10 place-items-center rounded-lg border px-3 text-sm font-bold transition ${active ? "border-brand-500 bg-brand-500 text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-brand-500 hover:text-brand-500"}`}>{pageNumber}</button>;
+                  return <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={active ? "page" : undefined} className={`grid h-10 min-w-10 place-items-center rounded-lg border px-3 text-sm font-bold transition ${active ? "border-brand-500 bg-brand-500 text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-brand-500 hover:text-brand-500"}`}>{pageNumber}</button>;
                 })}
               </nav>
             ) : null}
@@ -210,7 +213,7 @@ export function ProductsPage() {
       {mobileFiltersOpen ? (
         <div className="fixed inset-0 z-[80] lg:hidden" role="dialog" aria-modal="true" aria-label="Filteri proizvoda">
           <button type="button" aria-label="Zatvori filtere" className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={() => setMobileFiltersOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[min(90vw,360px)] overflow-y-auto border-r border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl"><ProductFilters {...filtersProps} onClose={() => setMobileFiltersOpen(false)} /></aside>
+          <aside className="absolute inset-y-0 left-0 w-[min(90vw,360px)] overflow-y-auto border-r border-[var(--border)] bg-[var(--surface-filter)] p-5 shadow-2xl"><ProductFilters {...filtersProps} onClose={() => setMobileFiltersOpen(false)} /></aside>
         </div>
       ) : null}
     </>

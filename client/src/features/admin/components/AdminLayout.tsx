@@ -7,6 +7,7 @@ import {
   PackageSearch,
   ReceiptText,
   ShieldCheck,
+  Store,
   Truck,
   Users,
   X,
@@ -66,6 +67,9 @@ export function AdminLayout() {
             </div>
 
             <div className="flex items-center gap-3">
+              <Link to="/" className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs font-bold text-white/80 transition hover:border-brand-500 hover:text-brand-500 sm:hidden">
+                <Store size={15} /> Radnja
+              </Link>
               <Link to="/" className="hidden rounded-xl border border-white/10 px-4 py-2 text-xs font-bold text-white/70 transition hover:border-brand-500 hover:text-brand-500 sm:inline-flex">
                 Otvori prodavnicu
               </Link>
@@ -108,6 +112,12 @@ function AdminSidebar({ onNavigate, onLogout }: { onNavigate: () => void; onLogo
           <p className="font-brand text-xl leading-none text-white">Angling Master</p>
           <p className="mt-1 text-[10px] uppercase tracking-[0.22em] text-white/40">Admin panel</p>
         </div>
+      </div>
+
+      <div className="border-b border-white/10 px-3 py-3 lg:hidden">
+        <Link to="/" onClick={onNavigate} className="flex h-11 items-center gap-3 rounded-xl border border-white/10 px-3 text-sm font-bold text-white/80 transition hover:border-brand-500 hover:text-brand-500">
+          <Store size={18} /> Nazad u radnju
+        </Link>
       </div>
 
       <nav className="flex-1 space-y-1 px-3 py-5">

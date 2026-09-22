@@ -8,6 +8,7 @@ import {
 } from "../../Domain/repositories/IProductRepository";
 import { Product } from "../../Domain/models/Product";
 import { ProductVariant } from "../../Domain/models/ProductVariant";
+import { searchTerms } from "../../utils/searchTerms";
 
 type ProductRow = RowDataPacket & {
     product_id: number;
@@ -220,21 +221,50 @@ export class ProductRepository implements IProductRepository {
     }
 
     public async search(searchTerm: string, limit = 30): Promise<Product[]> {
-        const like = `%${searchTerm}%`;
+        const terms = searchTerms(searchTerm);
+        if (!terms.length) return [];
+
+        // Each word must match somewhere on the product, but the words may
+        // appear in any order and even in different searchable fields.
+        const termCondition = `(
+            LOCATE(LOWER(?), LOWER(COALESCE(p.product_name, ''))) > 0 OR
+            LOCATE(LOWER(?), LOWER(COALESCE(p.sku, ''))) > 0 OR
+            LOCATE(LOWER(?), LOWER(COALESCE(p.product_category, ''))) > 0 OR
+            LOCATE(LOWER(?), LOWER(COALESCE(p.product_description, ''))) > 0 OR
+            EXISTS (
+                SELECT 1
+                FROM product_category_map pcm_search
+                INNER JOIN product_categories pc_search ON pc_search.category_id = pcm_search.category_id
+                WHERE pcm_search.product_id = p.product_id
+                  AND LOCATE(LOWER(?), LOWER(COALESCE(pc_search.name, ''))) > 0
+            ) OR
+            EXISTS (
+                SELECT 1
+                FROM product_variants pv_search
+                WHERE pv_search.product_id = p.product_id
+                  AND pv_search.is_active = TRUE
+                  AND (
+                    LOCATE(LOWER(?), LOWER(COALESCE(pv_search.sku, ''))) > 0 OR
+                    LOCATE(LOWER(?), LOWER(COALESCE(pv_search.aroma, ''))) > 0 OR
+                    LOCATE(LOWER(?), LOWER(COALESCE(pv_search.size_label, ''))) > 0 OR
+                    LOCATE(LOWER(?), LOWER(COALESCE(pv_search.package_label, ''))) > 0
+                  )
+            )
+        )`;
+
+        const searchClause = terms.map(() => termCondition).join(" AND ");
+        const params = terms.flatMap((term) => Array(9).fill(term));
+
         const [rows] = await this.db.query<ProductRow[]>(
-            `SELECT DISTINCT p.product_id, p.sku, p.product_name, p.product_price, p.product_description,
+            `SELECT p.product_id, p.sku, p.product_name, p.product_price, p.product_description,
                     p.product_image, p.stock, p.shipping_weight_grams, p.product_category, p.fiscal_tax_label, p.is_active,
                     p.created_at, p.updated_at
              FROM product p
-             LEFT JOIN product_category_map pcm ON pcm.product_id = p.product_id
-             LEFT JOIN product_categories pc ON pc.category_id = pcm.category_id
-             LEFT JOIN product_variants pv ON pv.product_id = p.product_id AND pv.is_active = TRUE
              WHERE p.is_active = TRUE
-               AND (p.product_name LIKE ? OR p.sku LIKE ? OR p.product_category LIKE ? OR pc.name LIKE ?
-                    OR pv.sku LIKE ? OR pv.aroma LIKE ? OR pv.size_label LIKE ? OR pv.package_label LIKE ?)
+               AND ${searchClause}
              ORDER BY p.product_name ASC
              LIMIT ?`,
-            [like, like, like, like, like, like, like, like, limit]
+            [...params, limit]
         );
         return this.hydrate(rows.map((row) => this.mapRowToProduct(row)), false);
     }

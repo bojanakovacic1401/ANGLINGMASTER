@@ -167,7 +167,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
           aria-hidden="true"
           className="absolute inset-0 hidden h-full w-full object-cover object-[70%_center] dark:block"
         />
-        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-white/94 via-white/72 to-transparent dark:from-[#070a0d]/96 dark:via-[#070a0d]/74 dark:to-transparent" />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-white/94 via-white/72 to-transparent dark:from-[#050709]/97 dark:via-[#050709]/78 dark:to-transparent" />
         <Container className="relative flex h-full min-h-[210px] flex-col justify-center py-6 sm:min-h-[230px] lg:min-h-[245px] lg:py-7">
           <Breadcrumbs items={[{ label: "Početna", href: "/" }, { label: "Korpa i poručivanje" }]} />
           <div className="mt-3 max-w-[760px] sm:mt-4">
