@@ -79,7 +79,7 @@ export function HomePage() {
 
   return (
     <>
-      <section className={`home-hero relative min-h-[500px] overflow-hidden bg-[var(--home-hero-edge)] sm:min-h-[500px] lg:min-h-0 ${theme === "dark" ? "lg:aspect-[2048/682]" : "lg:aspect-[2048/555]"}`}>
+      <section className="home-hero relative min-h-[500px] overflow-hidden bg-[var(--home-hero-edge)] sm:min-h-[500px] lg:min-h-0 lg:aspect-[2048/555]">
         <img
           src={homeHeroLight}
           alt=""

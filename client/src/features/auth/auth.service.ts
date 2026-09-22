@@ -53,6 +53,10 @@ export async function requestPasswordReset(email: string) {
   await api.post("/account/password/forgot", { email });
 }
 
+export async function resetPassword(token: string, password: string) {
+  await api.post("/account/password/reset", { token, password });
+}
+
 export function authErrorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
     const responseMessage = error.response?.data?.message;

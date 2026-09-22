@@ -213,12 +213,15 @@ export class TaxCoreFiscalProvider implements IFiscalProvider {
             );
         }
 
-        if (this.isSuccessful(response.status)) {
-            return this.parseInvoiceResult(response.body, input);
-        }
-
+        // TaxCore uses 204/404 to mean that no signed invoice exists yet.
+        // Handle those before the generic 2xx branch so an empty 204 response
+        // is not parsed as a completed fiscal invoice.
         if (response.status === 404 || response.status === 204) {
             return null;
+        }
+
+        if (this.isSuccessful(response.status)) {
+            return this.parseInvoiceResult(response.body, input);
         }
 
         throw this.httpError("invoice recovery lookup", response);

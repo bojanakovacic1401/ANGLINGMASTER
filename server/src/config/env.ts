@@ -287,6 +287,12 @@ if (
     );
 }
 
+if (nodeEnv === "production" && fiscalCodSaleTrigger === "dispatch") {
+    throw new Error(
+        "FISCAL_COD_SALE_TRIGGER=dispatch is not production-safe until the returned/unpaid shipment fiscal-correction flow is implemented. Use 'delivered'."
+    );
+}
+
 if (!["disabled", "local", "s3"].includes(storageProvider)) {
     throw new Error("STORAGE_PROVIDER must be 'disabled', 'local' or 's3'.");
 }

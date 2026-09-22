@@ -1,7 +1,20 @@
 USE AnglingMaster;
 
-ALTER TABLE refunds
-    ADD COLUMN buyer_id VARCHAR(20) NULL AFTER reason;
+SET @column_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'refunds'
+      AND COLUMN_NAME = 'buyer_id'
+);
+SET @sql = IF(
+    @column_exists = 0,
+    'ALTER TABLE refunds ADD COLUMN buyer_id VARCHAR(20) NULL AFTER reason',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- Older COD orders could already be marked paid before cash payments were
 -- persisted in the payments ledger. Backfill one idempotent cash payment row

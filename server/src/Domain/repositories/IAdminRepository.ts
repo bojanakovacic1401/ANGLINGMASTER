@@ -29,9 +29,16 @@ export type AdminDashboardMetrics = {
         total: number;
         pending: number;
         processing: number;
+        delivered: number;
+        cancelled: number;
         createdToday: number;
         createdLast7Days: number;
     };
+    orderTrend: Array<{
+        date: string;
+        orders: number;
+        orderValue: string;
+    }>;
     money: {
         providerGrossCaptured: string;
         successfulRefunds: string;

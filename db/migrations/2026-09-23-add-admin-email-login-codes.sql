@@ -17,5 +17,18 @@ CREATE TABLE IF NOT EXISTS admin_email_login_codes (
         UNIQUE (user_id)
 );
 
-CREATE INDEX idx_admin_email_login_codes_expiry
-    ON admin_email_login_codes(expires_at, used_at);
+SET @index_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'admin_email_login_codes'
+      AND INDEX_NAME = 'idx_admin_email_login_codes_expiry'
+);
+SET @sql = IF(
+    @index_exists = 0,
+    'CREATE INDEX idx_admin_email_login_codes_expiry ON admin_email_login_codes(expires_at, used_at)',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

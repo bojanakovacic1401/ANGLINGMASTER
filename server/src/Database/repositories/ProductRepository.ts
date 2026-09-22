@@ -169,9 +169,19 @@ export class ProductRepository implements IProductRepository {
     public async createVariant(productId: number, variant: CreateProductVariantInput): Promise<ProductVariant> {
         const [result] = await this.db.query<ResultSetHeader>(
             `INSERT INTO product_variants
-                (product_id, sku, aroma, size_label, package_label, price, stock, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [productId, variant.sku, variant.aroma, variant.size, variant.packageLabel, variant.price, variant.stock, variant.sortOrder ?? 0]
+                (product_id, sku, aroma, size_label, package_label, price, stock, is_active, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                productId,
+                variant.sku,
+                variant.aroma,
+                variant.size,
+                variant.packageLabel,
+                variant.price,
+                variant.stock,
+                variant.isActive ?? true,
+                variant.sortOrder ?? 0
+            ]
         );
         const [rows] = await this.db.query<VariantRow[]>(
             `SELECT variant_id, product_id, sku, aroma, size_label, package_label, price, stock,

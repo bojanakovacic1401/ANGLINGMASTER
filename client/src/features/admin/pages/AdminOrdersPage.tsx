@@ -1,4 +1,4 @@
-import { ChevronRight, ExternalLink, PackageCheck, RefreshCw, RotateCcw, ShieldCheck, Truck, X } from "lucide-react";
+import { ChevronRight, ClipboardList, ExternalLink, PackageCheck, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingBag, Truck, WalletCards, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ButtonHTMLAttributes, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -20,7 +20,7 @@ import {
   type AdminShipmentDetail,
   type AdminStepUp,
 } from "@/features/admin/admin.service";
-import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminStatus } from "@/features/admin/components/AdminUi";
+import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
 
 const POLL_MS = 15_000;
 
@@ -33,6 +33,8 @@ export function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const selectedId = Number(searchParams.get("order") ?? 0) || null;
 
   const loadOrders = useCallback(async (silent = false) => {
@@ -58,7 +60,22 @@ export function AdminOrdersPage() {
     return () => window.clearInterval(timer);
   }, [loadOrders]);
 
-  const pendingCount = useMemo(() => orders.filter((order) => order.status === "pending").length, [orders]);
+  const stats = useMemo(() => ({
+    total: orders.length,
+    processing: orders.filter((order) => order.status === "processing").length,
+    delivered: orders.filter((order) => order.status === "delivered").length,
+    unpaid: orders.filter((order) => ["unpaid", "pending"].includes(order.paymentStatus)).length,
+  }), [orders]);
+
+  const filteredOrders = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return orders.filter((order) => {
+      if (statusFilter !== "all" && order.status !== statusFilter) return false;
+      if (!query) return true;
+      return [order.orderNumber, order.customerName, order.customerEmail, order.customerPhone]
+        .some((value) => value?.toLowerCase().includes(query));
+    });
+  }, [orders, search, statusFilter]);
 
   function openOrder(id: number) {
     const next = new URLSearchParams(searchParams);
@@ -75,74 +92,77 @@ export function AdminOrdersPage() {
   return (
     <>
       <AdminPageHeader
+        eyebrow="ORDER OPERATIONS"
         title="Porudžbine"
-        description="Operativni pregled automatski potvrđenih COD porudžbina, obrade, trackinga, isporuke i evidencije naplate. Lista se automatski osvežava."
+        description="Operativni centar za obradu, dostavu, naplatu i povraćaje. Lista se automatski osvežava na 15 sekundi."
         actions={(
           <button
             type="button"
             onClick={() => void loadOrders(true)}
             disabled={refreshing}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-xs font-black text-white/70 transition hover:border-brand-500 hover:text-brand-400 disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-3)] px-4 text-xs font-black text-[var(--admin-soft)] transition hover:border-brand-500/40 hover:text-brand-400 disabled:opacity-50"
           >
-            <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} /> Osveži
+            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /> Live osvežavanje
           </button>
         )}
       />
 
-      {pendingCount > 0 ? (
-        <div className="mb-4 rounded-2xl border border-amber-400/20 bg-amber-400/10 px-5 py-4 text-sm text-amber-100">
-          <strong>{pendingCount}</strong> {pendingCount === 1 ? "porudžbina čeka" : "porudžbine čekaju"} potvrdu.
+      <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard label="Prikazane porudžbine" value={stats.total} note="Do 100 najnovijih" icon={ClipboardList} />
+        <MetricCard label="U obradi" value={stats.processing} note="Čekaju slanje / završetak" icon={ShoppingBag} accent={stats.processing > 0 ? "brand" : "neutral"} />
+        <MetricCard label="Isporučeno" value={stats.delivered} note="Uspešno završene" icon={PackageCheck} accent="positive" />
+        <MetricCard label="Čeka naplatu" value={stats.unpaid} note="COD evidencija" icon={WalletCards} accent={stats.unpaid > 0 ? "warning" : "neutral"} />
+      </div>
+
+      <AdminPanel className="mb-5 overflow-hidden">
+        <AdminPanelHeader title="Pretraga i filter" description="Pronađi porudžbinu po referenci, kupcu, emailu ili telefonu." />
+        <div className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_220px]">
+          <label className="flex h-10 items-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 transition focus-within:border-brand-500/50"><Search size={15} className="text-[var(--admin-muted)]" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Referenca, kupac, email, telefon..." className="min-w-0 flex-1 bg-transparent text-sm text-[var(--admin-text)] outline-none placeholder:text-[var(--admin-faint)]" /></label>
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-xs font-bold text-[var(--admin-text)] outline-none focus:border-brand-500/50">
+            <option value="all">Svi statusi</option>
+            <option value="processing">U obradi</option>
+            <option value="delivered">Isporučeno</option>
+            <option value="cancelled">Otkazano</option>
+            <option value="pending">Na čekanju</option>
+          </select>
         </div>
-      ) : null}
+      </AdminPanel>
 
       {error ? <AdminError message={error} /> : null}
       {loading ? <AdminLoading /> : null}
 
       {!loading && !error ? (
         <AdminPanel className="overflow-hidden">
+          <AdminPanelHeader title={`Porudžbine · ${filteredOrders.length}`} description={search || statusFilter !== "all" ? "Prikaz je filtriran." : "Najnovije porudžbine iz baze."} />
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] text-left text-sm">
-              <thead className="border-b border-white/10 bg-white/[0.025] text-[10px] uppercase tracking-[0.16em] text-white/35">
+            <table className="w-full min-w-[980px] text-left text-sm">
+              <thead className="border-b border-[var(--admin-border)] bg-[var(--admin-subtle)] text-[9px] font-black uppercase tracking-[0.14em] text-[var(--admin-muted)]">
                 <tr>
-                  <th className="px-5 py-4">Porudžbina</th>
-                  <th className="px-5 py-4">Kupac</th>
-                  <th className="px-5 py-4">Iznos</th>
-                  <th className="px-5 py-4">Status</th>
-                  <th className="px-5 py-4">Plaćanje</th>
-                  <th className="px-5 py-4">Kreirana</th>
-                  <th className="px-5 py-4 text-right">Akcija</th>
+                  <th className="px-5 py-3.5">Referenca</th>
+                  <th className="px-4 py-3.5">Kupac</th>
+                  <th className="px-4 py-3.5">Iznos</th>
+                  <th className="px-4 py-3.5">Status</th>
+                  <th className="px-4 py-3.5">Plaćanje</th>
+                  <th className="px-4 py-3.5">Kreirana</th>
+                  <th className="px-5 py-3.5 text-right">Detalji</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.07]">
-                {orders.map((order) => (
-                  <tr key={order.id} className="transition hover:bg-white/[0.018]">
-                    <td className="px-5 py-4">
-                      <p className="font-black text-white">{order.orderNumber}</p>
-                      <p className="mt-1 text-xs text-white/35">#{order.id}</p>
-                    </td>
-                    <td className="px-5 py-4">
-                      <p className="font-bold text-white/80">{order.customerName}</p>
-                      <p className="mt-1 text-xs text-white/35">{order.customerPhone}</p>
-                    </td>
-                    <td className="px-5 py-4 font-black text-brand-400">{money(order.totalAmount, order.currency)}</td>
-                    <td className="px-5 py-4"><AdminStatus value={order.status} /></td>
-                    <td className="px-5 py-4"><AdminStatus value={order.paymentStatus} /></td>
-                    <td className="px-5 py-4 text-white/42">{formatDate(order.createdAt)}</td>
-                    <td className="px-5 py-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openOrder(order.id)}
-                        className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/10 px-3 text-xs font-black text-white/70 transition hover:border-brand-500 hover:text-brand-400"
-                      >
-                        Otvori <ChevronRight size={14} />
-                      </button>
-                    </td>
+              <tbody className="divide-y divide-[var(--admin-border)]">
+                {filteredOrders.map((order) => (
+                  <tr key={order.id} className="transition hover:bg-[var(--admin-subtle)]">
+                    <td className="px-5 py-4"><p className="font-mono text-[11px] font-bold text-[var(--admin-text)]">{shortOrderRef(order.orderNumber)}</p></td>
+                    <td className="px-4 py-4"><p className="font-black text-[var(--admin-text)]">{order.customerName}</p><p className="mt-1 text-[11px] text-[var(--admin-muted)]">{order.customerPhone}</p></td>
+                    <td className="px-4 py-4 font-black text-[var(--admin-text)]">{money(order.totalAmount, order.currency)}</td>
+                    <td className="px-4 py-4"><AdminStatus value={order.status} /></td>
+                    <td className="px-4 py-4"><AdminStatus value={order.paymentStatus} /></td>
+                    <td className="px-4 py-4 text-xs text-[var(--admin-muted)]">{formatDate(order.createdAt)}</td>
+                    <td className="px-5 py-4 text-right"><button type="button" onClick={() => openOrder(order.id)} className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-[10px] font-black uppercase tracking-[0.08em] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400">Otvori <ChevronRight size={13} /></button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {orders.length === 0 ? <p className="p-8 text-center text-sm text-white/40">Trenutno nema porudžbina.</p> : null}
+          {filteredOrders.length === 0 ? <p className="p-10 text-center text-sm font-bold text-[var(--admin-muted)]">Nema porudžbina za izabrani filter.</p> : null}
         </AdminPanel>
       ) : null}
 
@@ -157,6 +177,11 @@ export function AdminOrdersPage() {
       ) : null}
     </>
   );
+}
+
+function shortOrderRef(value: string) {
+  if (value.length <= 18) return value;
+  return `${value.slice(0, 8)}…${value.slice(-5)}`;
 }
 
 function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose: () => void; onChanged: () => Promise<void> }) {
@@ -316,20 +341,20 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
   return (
     <div className="fixed inset-0 z-[110] flex justify-end">
       <button type="button" className="absolute inset-0 bg-black/70" onClick={onClose} aria-label="Zatvori detalje porudžbine" />
-      <aside className="relative h-full w-full max-w-[720px] overflow-y-auto border-l border-white/10 bg-[#0b1014] shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#0b1014]/95 px-5 py-4 backdrop-blur-xl sm:px-7">
+      <aside className="relative h-full w-full max-w-[720px] overflow-y-auto border-l border-[var(--admin-border)] bg-[var(--admin-surface-2)] shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-5 py-4 backdrop-blur-xl sm:px-7">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[0.22em] text-brand-500">Porudžbina</p>
-            <h2 className="mt-1 text-xl font-black text-white">{order?.orderNumber ?? `#${orderId}`}</h2>
+            <h2 className="mt-1 text-xl font-black text-[var(--admin-text)]">{order?.orderNumber ?? `#${orderId}`}</h2>
           </div>
-          <button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-xl border border-white/10 text-white/60 hover:text-white" aria-label="Zatvori">
+          <button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-xl border border-[var(--admin-border)] text-[var(--admin-muted)] hover:text-[var(--admin-text)]" aria-label="Zatvori">
             <X size={18} />
           </button>
         </div>
 
         <div className="space-y-5 p-5 sm:p-7">
           {error ? <AdminError message={error} /> : null}
-          {success ? <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-5 py-4 text-sm text-emerald-300">{success}</div> : null}
+          {success ? <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-5 py-4 text-sm text-emerald-700 dark:text-emerald-300">{success}</div> : null}
           {loading ? <AdminLoading /> : null}
 
           {!loading && detail && order ? (
@@ -337,14 +362,14 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
               <AdminPanel className="p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <p className="text-xs text-white/35">Kreirana {order.createdAt ? formatDate(order.createdAt) : "—"}</p>
+                    <p className="text-xs text-[var(--admin-faint)]">Kreirana {order.createdAt ? formatDate(order.createdAt) : "—"}</p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <AdminStatus value={order.status} />
                       <AdminStatus value={order.paymentStatus} />
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-white/35">Ukupno</p>
+                    <p className="text-xs text-[var(--admin-faint)]">Ukupno</p>
                     <p className="mt-1 text-2xl font-black text-brand-400">{money(order.totalAmount, order.currency)}</p>
                   </div>
                 </div>
@@ -352,35 +377,35 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
 
               <div className="grid gap-5 md:grid-cols-2">
                 <AdminPanel className="p-5">
-                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-white/40">Kupac</h3>
-                  <p className="mt-4 font-black text-white">{order.customerName}</p>
+                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-[var(--admin-faint)]">Kupac</h3>
+                  <p className="mt-4 font-black text-[var(--admin-text)]">{order.customerName}</p>
                   <a className="mt-2 block text-sm text-brand-400 hover:text-brand-300" href={`mailto:${order.customerEmail}`}>{order.customerEmail}</a>
-                  <a className="mt-1 block text-sm text-white/65 hover:text-white" href={`tel:${order.customerPhone}`}>{order.customerPhone}</a>
+                  <a className="mt-1 block text-sm text-[var(--admin-muted)] hover:text-[var(--admin-text)]" href={`tel:${order.customerPhone}`}>{order.customerPhone}</a>
                 </AdminPanel>
                 <AdminPanel className="p-5">
-                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-white/40">Dostava</h3>
-                  <p className="mt-4 text-sm font-bold text-white">{order.addressLine ?? "—"}</p>
-                  <p className="mt-1 text-sm text-white/55">{[order.postalCode, order.city].filter(Boolean).join(" ") || "—"}</p>
-                  <p className="mt-3 text-xs text-white/35">{order.shippingMethod === "delivery" ? "Kurirska dostava" : "Lično preuzimanje"}</p>
+                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-[var(--admin-faint)]">Dostava</h3>
+                  <p className="mt-4 text-sm font-bold text-[var(--admin-text)]">{order.addressLine ?? "—"}</p>
+                  <p className="mt-1 text-sm text-[var(--admin-muted)]">{[order.postalCode, order.city].filter(Boolean).join(" ") || "—"}</p>
+                  <p className="mt-3 text-xs text-[var(--admin-faint)]">{order.shippingMethod === "delivery" ? "Kurirska dostava" : "Lično preuzimanje"}</p>
                 </AdminPanel>
               </div>
 
               <AdminPanel className="overflow-hidden">
-                <div className="border-b border-white/10 px-5 py-4">
-                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-white/40">Stavke porudžbine</h3>
+                <div className="border-b border-[var(--admin-border)] px-5 py-4">
+                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-[var(--admin-faint)]">Stavke porudžbine</h3>
                 </div>
-                <div className="divide-y divide-white/[0.07]">
+                <div className="divide-y divide-[var(--admin-border)]">
                   {detail.items.map((item) => (
                     <div key={item.id} className="flex items-center justify-between gap-4 px-5 py-4">
                       <div>
-                        <p className="font-bold text-white">{item.quantity} × {item.productName}</p>
-                        <p className="mt-1 text-xs text-white/35">{item.sku}</p>
+                        <p className="font-bold text-[var(--admin-text)]">{item.quantity} × {item.productName}</p>
+                        <p className="mt-1 text-xs text-[var(--admin-faint)]">{item.sku}</p>
                       </div>
-                      <p className="font-black text-white/75">{money((Number(item.unitPrice) * item.quantity).toFixed(2), order.currency)}</p>
+                      <p className="font-black text-[var(--admin-soft)]">{money((Number(item.unitPrice) * item.quantity).toFixed(2), order.currency)}</p>
                     </div>
                   ))}
                 </div>
-                <div className="space-y-2 border-t border-white/10 bg-white/[0.02] px-5 py-4 text-sm">
+                <div className="space-y-2 border-t border-[var(--admin-border)] bg-[var(--admin-subtle)] px-5 py-4 text-sm">
                   <SummaryRow label="Proizvodi" value={money(order.subtotal, order.currency)} />
                   <SummaryRow label="Poštarina" value={money(order.shippingCost, order.currency)} />
                   <SummaryRow label="Ukupno" value={money(order.totalAmount, order.currency)} strong />
@@ -425,18 +450,18 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
                   <div className="flex items-center gap-3">
                     <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-500/10 text-brand-400"><Truck size={19} /></span>
                     <div>
-                      <h3 className="font-black text-white">Dodaj broj za praćenje</h3>
-                      <p className="text-xs text-white/40">Kada u Pošti Srbije napraviš pošiljku i dobiješ prijemni broj, unesi ga ovde. Čuvanjem se pošiljka odmah označava kao poslata i kupac dobija tracking email.</p>
+                      <h3 className="font-black text-[var(--admin-text)]">Dodaj broj za praćenje</h3>
+                      <p className="text-xs text-[var(--admin-faint)]">Kada u Pošti Srbije napraviš pošiljku i dobiješ prijemni broj, unesi ga ovde. Čuvanjem se pošiljka odmah označava kao poslata i kupac dobija tracking email.</p>
                     </div>
                   </div>
                   <form onSubmit={submitShipment} className="mt-5 grid gap-4">
-                    <div className="rounded-xl border border-white/10 bg-white/[0.025] px-4 py-3">
-                      <p className="text-[10px] font-black uppercase tracking-[0.12em] text-white/35">Kurirska služba</p>
-                      <p className="mt-1 text-sm font-black text-white">Pošta Srbije</p>
+                    <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] px-4 py-3">
+                      <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--admin-faint)]">Kurirska služba</p>
+                      <p className="mt-1 text-sm font-black text-[var(--admin-text)]">Pošta Srbije</p>
                     </div>
                     <Field label="Broj za praćenje / prijemni broj" value={trackingNumber} onChange={setTrackingNumber} required />
-                    <p className="-mt-2 text-xs leading-5 text-white/35">To je broj sa potvrde/etikete Pošte koji identifikuje paket. Tracking link ka zvaničnoj stranici Pošte dodaje se automatski; URL ne unosiš ručno.</p>
-                    <button type="submit" disabled={busy} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-black text-white transition hover:bg-brand-600 disabled:opacity-50">
+                    <p className="-mt-2 text-xs leading-5 text-[var(--admin-faint)]">To je broj sa potvrde/etikete Pošte koji identifikuje paket. Tracking link ka zvaničnoj stranici Pošte dodaje se automatski; URL ne unosiš ručno.</p>
+                    <button type="submit" disabled={busy} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-black text-black transition hover:bg-brand-600 disabled:opacity-50">
                       <PackageCheck size={17} /> Sačuvaj pošiljku
                     </button>
                   </form>
@@ -445,14 +470,14 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
 
               {shipments.length > 0 ? (
                 <AdminPanel className="p-5">
-                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-white/40">Istorija dostave</h3>
+                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-[var(--admin-faint)]">Istorija dostave</h3>
                   <div className="mt-4 space-y-4">
                     {shipments.map(({ shipment, events }) => (
-                      <div key={shipment.id} className="rounded-xl border border-white/10 bg-white/[0.02] p-4">
+                      <div key={shipment.id} className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div>
-                            <p className="font-black text-white">{shipment.carrier} · {shipment.trackingNumber}</p>
-                            <p className="mt-1 text-xs text-white/35">Pošiljka #{shipment.id}</p>
+                            <p className="font-black text-[var(--admin-text)]">{shipment.carrier} · {shipment.trackingNumber}</p>
+                            <p className="mt-1 text-xs text-[var(--admin-faint)]">Pošiljka #{shipment.id}</p>
                           </div>
                           <AdminStatus value={shipment.status} />
                         </div>
@@ -461,11 +486,11 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
                             Otvori tracking <ExternalLink size={12} />
                           </a>
                         ) : null}
-                        <div className="mt-4 space-y-2 border-t border-white/[0.07] pt-3">
+                        <div className="mt-4 space-y-2 border-t border-[var(--admin-border)] pt-3">
                           {events.slice().reverse().map((event) => (
                             <div key={event.id} className="flex items-start justify-between gap-3 text-xs">
-                              <span className="text-white/55">{event.status}{event.location ? ` · ${event.location}` : ""}</span>
-                              <span className="whitespace-nowrap text-white/30">{event.occurredAt ? formatDate(event.occurredAt) : "—"}</span>
+                              <span className="text-[var(--admin-muted)]">{event.status}{event.location ? ` · ${event.location}` : ""}</span>
+                              <span className="whitespace-nowrap text-[var(--admin-faint)]">{event.occurredAt ? formatDate(event.occurredAt) : "—"}</span>
                             </div>
                           ))}
                         </div>
@@ -520,10 +545,10 @@ function WorkflowActions({
   return (
     <AdminPanel className="p-5">
       <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/[0.05] text-white/70"><ShieldCheck size={19} /></span>
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--admin-subtle)] text-[var(--admin-muted)]"><ShieldCheck size={19} /></span>
         <div>
-          <h3 className="font-black text-white">Workflow</h3>
-          <p className="text-xs text-white/40">Bez Pošta API-ja ovde ručno beležiš samo konačan ishod isporuke.</p>
+          <h3 className="font-black text-[var(--admin-text)]">Workflow</h3>
+          <p className="text-xs text-[var(--admin-faint)]">Bez Pošta API-ja ovde ručno beležiš samo konačan ishod isporuke.</p>
         </div>
       </div>
       <div className="mt-5 flex flex-wrap gap-2">
@@ -611,8 +636,8 @@ function RefundPanel({
         <div className="flex items-center gap-3">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-amber-400/10 text-amber-300"><RotateCcw size={18} /></span>
           <div>
-            <h3 className="font-black text-white">Povraćaj / refundacija</h3>
-            <p className="text-xs text-white/40">Za naplaćeno pouzeće. Delimični i puni povraćaj koriste isti kontrolisani workflow.</p>
+            <h3 className="font-black text-[var(--admin-text)]">Povraćaj / refundacija</h3>
+            <p className="text-xs text-[var(--admin-faint)]">Za naplaćeno pouzeće. Delimični i puni povraćaj koriste isti kontrolisani workflow.</p>
           </div>
         </div>
         {canCreate ? (
@@ -625,18 +650,18 @@ function RefundPanel({
       </div>
 
       {open && canCreate ? (
-        <form onSubmit={(event) => { event.preventDefault(); onPrepare(); }} className="mt-5 space-y-4 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+        <form onSubmit={(event) => { event.preventDefault(); onPrepare(); }} className="mt-5 space-y-4 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.14em] text-white/40">Stavke za povraćaj</p>
+            <p className="text-xs font-black uppercase tracking-[0.14em] text-[var(--admin-faint)]">Stavke za povraćaj</p>
             <div className="mt-3 space-y-3">
               {items.map((item) => {
                 const alreadyRefunded = refundedByItem.get(item.id) ?? 0;
                 const remaining = Math.max(0, item.quantity - alreadyRefunded);
                 return (
-                  <div key={item.id} className="grid items-center gap-3 rounded-xl border border-white/[0.07] p-3 sm:grid-cols-[1fr_110px]">
+                  <div key={item.id} className="grid items-center gap-3 rounded-xl border border-[var(--admin-border)] p-3 sm:grid-cols-[1fr_110px]">
                     <div>
-                      <p className="text-sm font-bold text-white">{item.productName}</p>
-                      <p className="mt-1 text-xs text-white/35">Preostalo za refund: {remaining} · {item.sku}</p>
+                      <p className="text-sm font-bold text-[var(--admin-text)]">{item.productName}</p>
+                      <p className="mt-1 text-xs text-[var(--admin-faint)]">Preostalo za refund: {remaining} · {item.sku}</p>
                     </div>
                     <input
                       type="number"
@@ -646,7 +671,7 @@ function RefundPanel({
                       value={quantities[item.id] ?? 0}
                       disabled={remaining === 0 || busy}
                       onChange={(event) => onQuantity(item.id, Math.min(remaining, Math.max(0, Number(event.target.value || 0))))}
-                      className="h-10 rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-white outline-none focus:border-brand-500 disabled:opacity-40"
+                      className="h-10 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-sm text-[var(--admin-text)] outline-none focus:border-brand-500 disabled:opacity-40"
                       aria-label={`Količina za refund: ${item.productName}`}
                     />
                   </div>
@@ -656,7 +681,7 @@ function RefundPanel({
           </div>
 
           {Number(order.shippingCost) > 0 ? (
-            <label className="flex items-start gap-3 rounded-xl border border-white/[0.07] p-3 text-sm text-white/65">
+            <label className="flex items-start gap-3 rounded-xl border border-[var(--admin-border)] p-3 text-sm text-[var(--admin-muted)]">
               <input
                 type="checkbox"
                 checked={refundShipping}
@@ -670,13 +695,13 @@ function RefundPanel({
 
           <Field label="ID kupca za fiskalnu refundaciju" value={buyerId} onChange={onBuyerId} required autoComplete="off" />
           <label className="block">
-            <span className="mb-2 block text-xs font-black uppercase tracking-[0.12em] text-white/40">Razlog (opciono)</span>
+            <span className="mb-2 block text-xs font-black uppercase tracking-[0.12em] text-[var(--admin-faint)]">Razlog (opciono)</span>
             <textarea
               value={reason}
               onChange={(event) => onReason(event.target.value)}
               maxLength={500}
               rows={3}
-              className="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-brand-500"
+              className="w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 py-2 text-sm text-[var(--admin-text)] outline-none transition placeholder:text-[var(--admin-faint)] focus:border-brand-500"
               placeholder="Npr. povraćaj robe"
             />
           </label>
@@ -685,32 +710,32 @@ function RefundPanel({
       ) : null}
 
       {refunds.length > 0 ? (
-        <div className="mt-5 space-y-3 border-t border-white/[0.07] pt-4">
+        <div className="mt-5 space-y-3 border-t border-[var(--admin-border)] pt-4">
           {refunds.map((refund) => (
-            <div key={refund.refundId} className="rounded-xl border border-white/[0.07] bg-black/10 p-4">
+            <div key={refund.refundId} className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="font-black text-white">Refund #{refund.refundId} · {money(refund.amount, refund.currency)}</p>
-                  <p className="mt-1 text-xs text-white/35">{refund.reason || "Bez navedenog razloga"} · ID kupca {maskBuyerId(refund.buyerId)}</p>
+                  <p className="font-black text-[var(--admin-text)]">Refund #{refund.refundId} · {money(refund.amount, refund.currency)}</p>
+                  <p className="mt-1 text-xs text-[var(--admin-faint)]">{refund.reason || "Bez navedenog razloga"} · ID kupca {maskBuyerId(refund.buyerId)}</p>
                 </div>
                 <AdminStatus value={refund.status} />
               </div>
-              <div className="mt-3 text-xs text-white/45">
+              <div className="mt-3 text-xs text-[var(--admin-muted)]">
                 {refund.items.map((item) => `${item.quantity} × ${item.productName}`).join(" · ") || "Samo poštarina"}
                 {Number(refund.shippingAmount) > 0 ? ` · poštarina ${money(refund.shippingAmount, refund.currency)}` : ""}
               </div>
               {refund.status === "pending" && refund.executionMode === "manual" ? (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--admin-border)] pt-3">
                   <p className="max-w-md text-xs leading-5 text-amber-100/65">Klikni tek kada je povraćaj stvarno izvršen kupcu prenosom na račun. Tada se refund zaključava i fiskalna refundacija ide u obradu.</p>
                   <ActionButton type="button" disabled={busy} onClick={() => onConfirm(refund.refundId)} primary>Novac vraćen — potvrdi</ActionButton>
                 </div>
               ) : null}
-              {refund.failureReason && refund.status !== "succeeded" ? <p className="mt-3 text-xs text-rose-300">{refund.failureReason}</p> : null}
+              {refund.failureReason && refund.status !== "succeeded" ? <p className="mt-3 text-xs text-rose-700 dark:text-rose-300">{refund.failureReason}</p> : null}
             </div>
           ))}
         </div>
       ) : (
-        <p className="mt-4 text-xs text-white/35">Za ovu porudžbinu još nema povraćaja.</p>
+        <p className="mt-4 text-xs text-[var(--admin-faint)]">Za ovu porudžbinu još nema povraćaja.</p>
       )}
     </AdminPanel>
   );
@@ -729,14 +754,14 @@ function ConfirmDialog({ busy, onClose, onConfirm }: { busy: boolean; onClose: (
   return (
     <div className="fixed inset-0 z-[130] grid place-items-center p-4">
       <button type="button" className="absolute inset-0 bg-black/75" onClick={onClose} aria-label="Zatvori potvrdu" />
-      <div role="dialog" aria-modal="true" aria-labelledby="confirm-order-title" className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#11181d] p-6 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="confirm-order-title" className="relative w-full max-w-md rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">Potvrda akcije</p>
-            <h3 id="confirm-order-title" className="mt-2 text-xl font-black text-white">Potvrdi porudžbinu</h3>
-            <p className="mt-2 text-sm leading-6 text-white/50">Jeste li sigurni da želite da potvrdite ovu porudžbinu? Porudžbina će odmah preći u obradu, a rezervisani lager će biti definitivno potvrđen.</p>
+            <h3 id="confirm-order-title" className="mt-2 text-xl font-black text-[var(--admin-text)]">Potvrdi porudžbinu</h3>
+            <p className="mt-2 text-sm leading-6 text-[var(--admin-faint)]">Jeste li sigurni da želite da potvrdite ovu porudžbinu? Porudžbina će odmah preći u obradu, a rezervisani lager će biti definitivno potvrđen.</p>
           </div>
-          <button type="button" onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 text-white/55" aria-label="Zatvori">
+          <button type="button" onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--admin-border)] text-[var(--admin-muted)]" aria-label="Zatvori">
             <X size={16} />
           </button>
         </div>
@@ -773,14 +798,14 @@ function StepUpDialog({ action, busy, onClose, onSubmit }: { action: FinancialAc
   return (
     <div className="fixed inset-0 z-[130] grid place-items-center p-4">
       <button type="button" className="absolute inset-0 bg-black/75" onClick={onClose} aria-label="Zatvori sigurnosnu potvrdu" />
-      <form onSubmit={submit} className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#11181d] p-6 shadow-2xl">
+      <form onSubmit={submit} className="relative w-full max-w-md rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">Sigurnosna potvrda</p>
-            <h3 className="mt-2 text-xl font-black text-white">{copy.title}</h3>
-            <p className="mt-2 text-sm leading-6 text-white/45">{copy.note}</p>
+            <h3 className="mt-2 text-xl font-black text-[var(--admin-text)]">{copy.title}</h3>
+            <p className="mt-2 text-sm leading-6 text-[var(--admin-muted)]">{copy.note}</p>
           </div>
-          <button type="button" onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 text-white/55"><X size={16} /></button>
+          <button type="button" onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--admin-border)] text-[var(--admin-muted)]"><X size={16} /></button>
         </div>
         <div className="mt-5 space-y-4">
           <Field label="Admin lozinka" type="password" value={password} onChange={setPassword} required autoComplete="current-password" />
@@ -798,14 +823,14 @@ function StepUpDialog({ action, busy, onClose, onSubmit }: { action: FinancialAc
 function Field({ label, value, onChange, type = "text", required, autoComplete }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; autoComplete?: string }) {
   return (
     <label className="block">
-      <span className="mb-2 block text-xs font-black uppercase tracking-[0.12em] text-white/40">{label}</span>
+      <span className="mb-2 block text-xs font-black uppercase tracking-[0.12em] text-[var(--admin-faint)]">{label}</span>
       <input
         type={type}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         required={required}
         autoComplete={autoComplete}
-        className="h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-brand-500"
+        className="h-11 w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-sm text-[var(--admin-text)] outline-none transition placeholder:text-[var(--admin-faint)] focus:border-brand-500"
       />
     </label>
   );
@@ -813,15 +838,15 @@ function Field({ label, value, onChange, type = "text", required, autoComplete }
 
 function ActionButton({ children, primary, danger, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; danger?: boolean }) {
   const tone = danger
-    ? "border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+    ? "border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
     : primary
-      ? "border-brand-500 bg-brand-500 text-white hover:bg-brand-600"
-      : "border-white/10 bg-white/[0.03] text-white/70 hover:border-brand-500 hover:text-brand-300";
+      ? "border-brand-500 bg-brand-500 text-black hover:bg-brand-600"
+      : "border-[var(--admin-border)] bg-[var(--admin-subtle)] text-[var(--admin-muted)] hover:border-brand-500 hover:text-brand-300";
   return <button className={`inline-flex h-10 items-center justify-center rounded-xl border px-4 text-xs font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${tone}`} {...props}>{children}</button>;
 }
 
 function SummaryRow({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
-  return <div className={`flex items-center justify-between gap-4 ${strong ? "pt-2 text-base font-black text-white" : "text-white/55"}`}><span>{label}</span><span>{value}</span></div>;
+  return <div className={`flex items-center justify-between gap-4 ${strong ? "pt-2 text-base font-black text-[var(--admin-text)]" : "text-[var(--admin-muted)]"}`}><span>{label}</span><span>{value}</span></div>;
 }
 
 function money(value: string, currency: string) {

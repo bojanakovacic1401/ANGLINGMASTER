@@ -41,6 +41,24 @@
   --border-strong: #cfd4dc;
   --text: #111827;
   --text-muted: #667085;
+
+  /* Admin control-center theme tokens. */
+  --admin-bg: #f4f6f8;
+  --admin-sidebar: #ffffff;
+  --admin-header: #ffffff;
+  --admin-surface: #ffffff;
+  --admin-surface-2: #f8fafb;
+  --admin-surface-3: #f1f4f6;
+  --admin-border: #e1e6ea;
+  --admin-text: #111827;
+  --admin-soft: #35404a;
+  --admin-muted: #68737c;
+  --admin-faint: #8b959e;
+  --admin-subtle: rgba(15, 23, 42, 0.025);
+  --admin-hover: rgba(15, 23, 42, 0.05);
+  --admin-grid-line: rgba(15, 23, 42, 0.028);
+  --admin-grid-glow: rgba(255, 122, 26, 0.055);
+  --admin-shadow: 0 12px 40px rgba(15, 23, 42, 0.08);
 }
 
 .dark {
@@ -59,6 +77,23 @@
   --text: #f5f7f8;
   --text-muted: #9ea7af;
   --brand-glow: rgba(255, 122, 26, 0.30);
+
+  --admin-bg: #07090b;
+  --admin-sidebar: #090c0f;
+  --admin-header: #080b0e;
+  --admin-surface: #0d1115;
+  --admin-surface-2: #0a0f13;
+  --admin-surface-3: #0e1418;
+  --admin-border: #20272d;
+  --admin-text: #f4f6f7;
+  --admin-soft: #c5ccd1;
+  --admin-muted: #8f9aa3;
+  --admin-faint: #59646c;
+  --admin-subtle: rgba(255, 255, 255, 0.018);
+  --admin-hover: rgba(255, 255, 255, 0.055);
+  --admin-grid-line: rgba(255, 255, 255, 0.012);
+  --admin-grid-glow: rgba(255, 122, 26, 0.075);
+  --admin-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
 }
 
 * { box-sizing: border-box; }
@@ -865,4 +900,16 @@ html.dark select option {
 
 html.dark select option:disabled {
   color: #667085;
+}
+
+
+/* Admin theme polish */
+.admin-shell,
+.admin-shell header,
+.admin-shell aside,
+.admin-shell section,
+.admin-shell input,
+.admin-shell textarea,
+.admin-shell select {
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }

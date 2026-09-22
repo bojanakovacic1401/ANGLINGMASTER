@@ -34,6 +34,7 @@ export type CreateProductVariantInput = {
     price: string;
     stock: number;
     sortOrder?: number;
+    isActive?: boolean;
 };
 
 export type UpdateProductVariantInput = Partial<CreateProductVariantInput> & {

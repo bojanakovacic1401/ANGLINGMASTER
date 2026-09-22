@@ -60,8 +60,16 @@ type DashboardOrderRow = RowDataPacket & {
     total: number;
     pending: number;
     processing: number;
+    delivered: number;
+    cancelled: number;
     created_today: number;
     created_last_7_days: number;
+};
+
+type DashboardOrderTrendRow = RowDataPacket & {
+    order_date: string;
+    order_count: number;
+    order_value: string | null;
 };
 
 type DashboardMoneyRow = RowDataPacket & {
@@ -208,6 +216,7 @@ export class AdminRepository implements IAdminRepository {
             [userRows],
             [productRows],
             [orderRows],
+            [trendRows],
             [moneyRows],
             [opsRows]
         ] = await Promise.all([
@@ -258,9 +267,21 @@ export class AdminRepository implements IAdminRepository {
                     COUNT(*) AS total,
                     SUM(status IN ('pending','confirmed')) AS pending,
                     SUM(status = 'processing') AS processing,
+                    SUM(status = 'delivered') AS delivered,
+                    SUM(status = 'cancelled') AS cancelled,
                     SUM(created_at >= CURRENT_DATE()) AS created_today,
                     SUM(created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 7 DAY)) AS created_last_7_days
                  FROM orders`
+            ),
+            this.db.query<DashboardOrderTrendRow[]>(
+                `SELECT
+                    DATE_FORMAT(created_at, '%Y-%m-%d') AS order_date,
+                    COUNT(*) AS order_count,
+                    COALESCE(SUM(total_amount), 0) AS order_value
+                 FROM orders
+                 WHERE created_at >= DATE_SUB(CURRENT_DATE(), INTERVAL 13 DAY)
+                 GROUP BY order_date
+                 ORDER BY order_date ASC`
             ),
             this.db.query<DashboardMoneyRow[]>(
                 `SELECT
@@ -320,6 +341,8 @@ export class AdminRepository implements IAdminRepository {
             total: 0,
             pending: 0,
             processing: 0,
+            delivered: 0,
+            cancelled: 0,
             created_today: 0,
             created_last_7_days: 0
         };
@@ -354,9 +377,16 @@ export class AdminRepository implements IAdminRepository {
                 total: Number(orders.total ?? 0),
                 pending: Number(orders.pending ?? 0),
                 processing: Number(orders.processing ?? 0),
+                delivered: Number(orders.delivered ?? 0),
+                cancelled: Number(orders.cancelled ?? 0),
                 createdToday: Number(orders.created_today ?? 0),
                 createdLast7Days: Number(orders.created_last_7_days ?? 0)
             },
+            orderTrend: trendRows.map((row) => ({
+                date: String(row.order_date).slice(0, 10),
+                orders: Number(row.order_count ?? 0),
+                orderValue: String(row.order_value ?? "0.00")
+            })),
             money: {
                 providerGrossCaptured: String(money.gross_captured ?? "0.00"),
                 successfulRefunds: String(money.successful_refunds ?? "0.00"),

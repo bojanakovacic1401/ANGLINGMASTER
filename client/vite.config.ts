@@ -1,12 +1,15 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { fileURLToPath, URL } from "node:url";
+
+const srcDir = decodeURIComponent(new URL("./src/", import.meta.url).pathname)
+  .replace(/^\/([A-Za-z]:\/)/, "$1")
+  .replace(/\/$/, "");
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@": srcDir,
     },
   },
   server: {

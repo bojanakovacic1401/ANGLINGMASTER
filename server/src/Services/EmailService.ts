@@ -1,4 +1,5 @@
-import { EmailTemplate } from "../Domain/enums/Email";
+import { PoolConnection, ResultSetHeader } from "mysql2/promise";
+import { EmailOutboxStatus, EmailTemplate } from "../Domain/enums/Email";
 import { Order } from "../Domain/models/Order";
 import { OrderItem } from "../Domain/models/OrderItem";
 import { Shipment } from "../Domain/models/Shipment";
@@ -106,7 +107,8 @@ export class EmailService {
 
     public async sendOrderCreated(
         order: Order,
-        items: OrderItem[] = []
+        items: OrderItem[] = [],
+        connection?: PoolConnection
     ): Promise<void> {
         const total = this.money(order.totalAmount, order.currency);
         const subtotal = this.money(order.subtotal, order.currency);
@@ -155,12 +157,14 @@ export class EmailService {
                     ${this.supportHtml()}
                     `
                 )
-            }
+            },
+            connection
         );
     }
 
     public async sendOrderApproved(
-        order: Order
+        order: Order,
+        connection?: PoolConnection
     ): Promise<void> {
         const orderUrl = this.orderUrl(order);
 
@@ -185,13 +189,15 @@ export class EmailService {
                     ${this.supportHtml()}
                     `
                 )
-            }
+            },
+            connection
         );
     }
 
     public async sendAdminOrderCreated(
         order: Order,
-        items: OrderItem[] = []
+        items: OrderItem[] = [],
+        connection?: PoolConnection
     ): Promise<void> {
         const recipient = env.ADMIN_ORDER_NOTIFICATION_EMAIL;
         if (!recipient) return;
@@ -236,7 +242,8 @@ export class EmailService {
                     ${this.button("Otvori porudžbinu u adminu", adminUrl.toString())}
                     `
                 )
-            }
+            },
+            connection
         );
     }
 
@@ -666,7 +673,8 @@ export class EmailService {
         template: EmailTemplate,
         recipient: string,
         dedupeKey: string,
-        message: EmailMessage
+        message: EmailMessage,
+        connection?: PoolConnection
     ): Promise<void> {
         const normalizedRecipient = recipient.trim().toLowerCase();
 
@@ -703,13 +711,43 @@ export class EmailService {
             text
         };
 
-        await this.outbox.enqueue({
+        const outboxInput = {
             recipient: normalizedRecipient,
             template,
             encryptedPayload: encryptSecret(JSON.stringify(normalizedMessage)),
             dedupeKey,
             maxAttempts: 8
-        });
+        };
+
+        if (connection) {
+            await connection.query<ResultSetHeader>(
+                `
+                INSERT INTO email_outbox
+                (
+                    recipient,
+                    template,
+                    encrypted_payload,
+                    dedupe_key,
+                    status,
+                    max_attempts
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    email_outbox_id = email_outbox_id
+                `,
+                [
+                    outboxInput.recipient,
+                    outboxInput.template,
+                    outboxInput.encryptedPayload,
+                    outboxInput.dedupeKey,
+                    EmailOutboxStatus.PENDING,
+                    outboxInput.maxAttempts
+                ]
+            );
+            return;
+        }
+
+        await this.outbox.enqueue(outboxInput);
     }
 
     private isEmailAddress(value: string): boolean {

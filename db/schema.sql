@@ -136,6 +136,26 @@ CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
         UNIQUE (user_id, code_hash)
 );
 
+CREATE TABLE IF NOT EXISTS admin_email_login_codes (
+    admin_email_login_code_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    code_hash CHAR(64) NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    used_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_admin_email_login_codes_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT uq_admin_email_login_codes_user
+        UNIQUE (user_id)
+);
+
+CREATE INDEX idx_admin_email_login_codes_expiry
+    ON admin_email_login_codes(expires_at, used_at);
+
 CREATE TABLE IF NOT EXISTS product (
     product_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     sku VARCHAR(80) NOT NULL UNIQUE,
@@ -497,6 +517,7 @@ CREATE TABLE IF NOT EXISTS refunds (
     amount DECIMAL(12,2) NOT NULL,
     currency CHAR(3) NOT NULL DEFAULT 'RSD',
     reason VARCHAR(500) NULL,
+    buyer_id VARCHAR(20) NULL,
     status VARCHAR(30) NOT NULL DEFAULT 'pending',
     failure_reason VARCHAR(500) NULL,
     manual_confirmed_by INT UNSIGNED NULL,
@@ -678,6 +699,7 @@ CREATE TABLE IF NOT EXISTS fiscal_receipts (
     status VARCHAR(30) NOT NULL DEFAULT 'pending',
     failure_reason VARCHAR(500) NULL,
     issued_at TIMESTAMP NULL,
+    provider_issued_at VARCHAR(64) NULL,
     attempt_count INT UNSIGNED NOT NULL DEFAULT 0,
     last_attempt_at TIMESTAMP NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

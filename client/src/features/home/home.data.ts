@@ -1,5 +1,4 @@
 import { Droplets, Fish, PackageOpen, Sparkles } from "lucide-react";
-import { shopProducts } from "@/features/products/products.data";
 
 export const homeCategories = [
   {
@@ -33,7 +32,3 @@ export const homeCategories = [
     icon: Droplets,
   },
 ] as const;
-
-export const featuredProducts = ["p02", "p03", "p06", "p19"]
-  .map((id) => shopProducts.find((product) => product.id === id))
-  .filter((product): product is NonNullable<typeof product> => Boolean(product));

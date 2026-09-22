@@ -57,3 +57,7 @@ export async function resendVerification(email: string) {
 export async function verifyEmail(token: string) {
   await api.post("/account/email/verify", { token });
 }
+
+export async function confirmEmailChange(token: string) {
+  await api.post("/account/email/change/confirm", { token });
+}

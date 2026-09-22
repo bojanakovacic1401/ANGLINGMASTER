@@ -87,6 +87,13 @@ type OrderItemStockRow = RowDataPacket & {
     quantity: number;
 };
 
+type ExistingCheckoutRow = RowDataPacket & {
+    order_id: number;
+    user_id: number | null;
+    customer_email: string;
+    customer_phone: string;
+};
+
 type VariantCheckoutRow = RowDataPacket & {
     variant_id: number;
     product_id: number;
@@ -134,9 +141,12 @@ export class OrderService {
             throw new HttpError(401, "An account is required for card payments.");
         }
 
-        const [existingRows] = await this.db.query<(RowDataPacket & { order_id: number })[]>(
+        const customerEmail = input.customerEmail.trim().toLowerCase();
+        const customerPhone = input.customerPhone.trim();
+
+        const [existingRows] = await this.db.query<ExistingCheckoutRow[]>(
             `
-            SELECT order_id
+            SELECT order_id, user_id, customer_email, customer_phone
             FROM orders
             WHERE checkout_key = ?
             LIMIT 1
@@ -145,13 +155,12 @@ export class OrderService {
         );
 
         if (existingRows.length > 0) {
+            this.assertCheckoutKeyOwner(existingRows[0], userId, customerEmail, customerPhone);
             return this.getCreatedOrder(existingRows[0].order_id);
         }
 
         const normalizedItems = this.normalizeItems(input.items);
         const customerName = input.customerName.trim();
-        const customerEmail = input.customerEmail.trim().toLowerCase();
-        const customerPhone = input.customerPhone.trim();
         const countryCode = (input.countryCode ?? "RS").trim().toUpperCase();
         const addressLine = input.addressLine?.trim() || null;
         const city = input.city?.trim() || null;
@@ -520,8 +529,6 @@ export class OrderService {
                 );
             }
 
-            await connection.commit();
-
             const now = new Date();
             const order = new Order(
                 orderId,
@@ -554,46 +561,25 @@ export class OrderService {
                 now
             );
 
-            try {
-                await this.emailService.sendOrderCreated(order, createdItems);
-            } catch (emailError) {
-                console.error(
-                    "Failed to queue order-created email",
-                    order.id,
-                    emailError
-                );
-            }
-
+            // Outbox rows are created in the SAME transaction as the order.
+            // This guarantees that a committed order cannot silently lose its
+            // initial customer/admin notification jobs.
+            await this.emailService.sendOrderCreated(order, createdItems, connection);
             if (isCashOnDelivery) {
-                try {
-                    await this.emailService.sendOrderApproved(order);
-                } catch (emailError) {
-                    console.error(
-                        "Failed to queue automatic COD approval email",
-                        order.id,
-                        emailError
-                    );
-                }
+                await this.emailService.sendOrderApproved(order, connection);
             }
+            await this.emailService.sendAdminOrderCreated(order, createdItems, connection);
 
-            try {
-                await this.emailService.sendAdminOrderCreated(order, createdItems);
-            } catch (emailError) {
-                console.error(
-                    "Failed to queue admin new-order email",
-                    order.id,
-                    emailError
-                );
-            }
+            await connection.commit();
 
             return { order, items: createdItems };
         } catch (error) {
             await connection.rollback();
 
             if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
-                const [rows] = await this.db.query<(RowDataPacket & { order_id: number })[]>(
+                const [rows] = await this.db.query<ExistingCheckoutRow[]>(
                     `
-                    SELECT order_id
+                    SELECT order_id, user_id, customer_email, customer_phone
                     FROM orders
                     WHERE checkout_key = ?
                     LIMIT 1
@@ -602,6 +588,7 @@ export class OrderService {
                 );
 
                 if (rows.length > 0) {
+                    this.assertCheckoutKeyOwner(rows[0], userId, customerEmail, customerPhone);
                     return this.getCreatedOrder(rows[0].order_id);
                 }
             }
@@ -1611,6 +1598,24 @@ export class OrderService {
             }
 
             lockConnection.release();
+        }
+    }
+
+    private assertCheckoutKeyOwner(
+        existing: ExistingCheckoutRow,
+        userId: number | null,
+        customerEmail: string,
+        customerPhone: string
+    ): void {
+        const belongsToRequester = userId !== null
+            ? existing.user_id === userId
+            : existing.user_id === null &&
+              existing.customer_email.trim().toLowerCase() === customerEmail &&
+              existing.customer_phone.trim() === customerPhone;
+
+        if (!belongsToRequester) {
+            // Do not disclose details of the order that already owns this key.
+            throw new HttpError(409, "Checkout key has already been used.");
         }
     }
 

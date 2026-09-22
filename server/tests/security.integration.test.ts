@@ -576,7 +576,7 @@ securityTest("late paid webhook after released stock creates persistent reconcil
     assert.equal(jobs[0].reason, "late_payment_stock_released");
 });
 
-securityTest("COD order spam is capped and stock is held only by expiring reservations", async () => {
+securityTest("COD order spam is capped and confirmed COD stock remains consumed until cancellation", async () => {
     const identity = await createIdentity();
     const productId = await createProduct(10);
     const statuses: number[] = [];
@@ -596,12 +596,12 @@ securityTest("COD order spam is capped and stock is held only by expiring reserv
             COUNT(*) AS total,
             SUM(cod_confirmation_expires_at IS NOT NULL) AS expiring
          FROM orders
-         WHERE user_id = ? AND payment_method = 'cash' AND status = 'pending'`,
+         WHERE user_id = ? AND payment_method = 'cash' AND status = 'processing'`,
         [identity.userId]
     );
 
     assert.equal(Number(orders[0].total), 3);
-    assert.equal(Number(orders[0].expiring), 3);
+    assert.equal(Number(orders[0].expiring), 0);
 
     const [reservations] = await db.execute<(RowDataPacket & { total: number })[]>(
         `SELECT COUNT(*) AS total
@@ -610,8 +610,7 @@ securityTest("COD order spam is capped and stock is held only by expiring reserv
              SELECT order_id FROM orders WHERE user_id = ? AND payment_method = 'cash'
          )
            AND reservation_type = 'cod_confirmation'
-           AND status = 'active'
-           AND expires_at > CURRENT_TIMESTAMP`,
+           AND status = 'consumed'`,
         [identity.userId]
     );
     assert.equal(Number(reservations[0].total), 3);

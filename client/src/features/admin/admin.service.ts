@@ -5,7 +5,8 @@ import { invalidateProductImagesCache } from "@/features/products/product.servic
 export type AdminDashboardMetrics = {
   users: { total: number; active: number; admins: number; unverified: number };
   products: { total: number; active: number; inactive: number; outOfStock: number; lowStock: number };
-  orders: { total: number; pending: number; processing: number; createdToday: number; createdLast7Days: number };
+  orders: { total: number; pending: number; processing: number; delivered: number; cancelled: number; createdToday: number; createdLast7Days: number };
+  orderTrend: Array<{ date: string; orders: number; orderValue: string }>;
   money: { providerGrossCaptured: string; successfulRefunds: string; providerNetCaptured: string };
   operations: { pendingRefunds: number; failedEmails: number; failedFiscalJobs: number; shipmentExceptions: number; unresolvedPaymentReconciliations: number };
 };

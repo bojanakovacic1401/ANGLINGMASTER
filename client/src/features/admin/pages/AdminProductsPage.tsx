@@ -1,4 +1,4 @@
-import { ImagePlus, PackagePlus, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Boxes, ImagePlus, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   adminErrorMessage,
@@ -19,7 +19,7 @@ import {
   type AdminProductVariant,
   type ProductImageRecord,
 } from "@/features/admin/admin.service";
-import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminStatus } from "@/features/admin/components/AdminUi";
+import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
 
 const emptyForm = { sku: "", name: "", price: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A" };
 type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean };
@@ -37,29 +37,82 @@ export function AdminProductsPage() {
   const [deletingProductId, setDeletingProductId] = useState<number | null>(null);
 
   useEffect(() => {
-    setLoading(true); setError("");
-    getAdminProducts({ page: 1, pageSize: 100, ...(search.trim() ? { search: search.trim() } : {}), ...(stockState !== "all" ? { stockState } : {}) })
-      .then((data) => setProducts(data.products)).catch((e) => setError(adminErrorMessage(e))).finally(() => setLoading(false));
+    setLoading(true);
+    setError("");
+    getAdminProducts({
+      page: 1,
+      pageSize: 100,
+      ...(search.trim() ? { search: search.trim() } : {}),
+      ...(stockState !== "all" ? { stockState } : {}),
+    })
+      .then((data) => setProducts(data.products))
+      .catch((e) => setError(adminErrorMessage(e)))
+      .finally(() => setLoading(false));
   }, [refreshKey, search, stockState]);
 
   const categories = useMemo(() => Array.from(new Set(products.flatMap((item) => item.categories?.length ? item.categories : [item.category]).filter(Boolean))).sort(), [products]);
+  const activeCount = useMemo(() => products.filter((item) => item.isActive).length, [products]);
+  const lowStockCount = useMemo(() => products.filter((item) => item.isActive && item.stock > 0 && item.stock <= 5).length, [products]);
+  const outOfStockCount = useMemo(() => products.filter((item) => item.isActive && item.stock <= 0).length, [products]);
 
   return <>
-    <AdminPageHeader title="Proizvodi" description="Dodavanje proizvoda, više kategorija, varijante/arome, zaseban SKU, cena i lager po varijanti." actions={<button type="button" onClick={() => setEditing("new")} className="inline-flex h-11 items-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-black text-white transition hover:bg-brand-600"><PackagePlus size={17} /> Dodaj proizvod</button>} />
+    <AdminPageHeader
+      eyebrow="CATALOG"
+      title="Proizvodi"
+      description="Centralno upravljanje katalogom, cenama, varijantama, slikama i stanjem zaliha."
+      actions={<button type="button" onClick={() => setEditing("new")} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-xs font-black text-black transition hover:bg-brand-400"><PackagePlus size={16} /> Novi proizvod</button>}
+    />
 
-    <AdminPanel className="mb-5 p-4"><div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px_auto]">
-      <label className="flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3"><Search size={16} className="text-white/35" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Pretraži naziv, SKU..." className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/28" /></label>
-      <select value={stockState} onChange={(e) => setStockState(e.target.value)} className="h-11 rounded-xl border border-white/10 bg-[#11181d] px-3 text-sm text-white outline-none focus:border-brand-500"><option value="all">Sve zalihe</option><option value="in_stock">Na stanju</option><option value="low_stock">Niska zaliha</option><option value="out_of_stock">Nema na stanju</option></select>
-      <button type="button" onClick={() => setRefreshKey((v) => v + 1)} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-white/65 hover:border-brand-500 hover:text-brand-500"><RefreshCw size={16} /> Osveži</button>
-    </div></AdminPanel>
+    <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <MetricCard label="Prikazani proizvodi" value={products.length} note={`${categories.length} kategorija`} icon={Boxes} />
+      <MetricCard label="Aktivni" value={activeCount} note="Vidljivi u prodavnici" icon={Boxes} accent="positive" />
+      <MetricCard label="Niska zaliha" value={lowStockCount} note="5 ili manje komada" icon={PackageX} accent={lowStockCount > 0 ? "warning" : "neutral"} />
+      <MetricCard label="Bez zalihe" value={outOfStockCount} note="Traži dopunu lagera" icon={PackageX} accent={outOfStockCount > 0 ? "warning" : "neutral"} />
+    </div>
 
-    {error ? <AdminError message={error} /> : null}{loading ? <AdminLoading /> : null}
-    {!loading && !error ? <AdminPanel className="overflow-hidden"><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="border-b border-white/10 bg-white/[0.025] text-[10px] uppercase tracking-[0.16em] text-white/35"><tr><th className="px-5 py-4">Proizvod</th><th className="px-4 py-4">Kategorija</th><th className="px-4 py-4">Cena</th><th className="px-4 py-4">Lager</th><th className="px-4 py-4">Status</th><th className="px-5 py-4 text-right">Akcija</th></tr></thead><tbody className="divide-y divide-white/[0.07]">
-      {products.map((product) => <tr key={product.id} className="transition hover:bg-white/[0.018]"><td className="px-5 py-4"><div className="flex items-center gap-3"><div className="grid h-12 w-12 flex-none place-items-center overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] text-[10px] font-black text-white/25">{product.image ? <img src={product.image} alt="" className="h-full w-full object-cover" /> : "AM"}</div><div><p className="max-w-[340px] font-bold text-white">{product.name}</p><p className="mt-1 text-[11px] text-white/36">SKU: {product.sku}</p></div></div></td><td className="px-4 py-4 text-white/55">{product.category}</td><td className="px-4 py-4 font-black text-brand-400">{product.price} RSD</td><td className="px-4 py-4"><span className={product.stock <= 5 ? "font-black text-amber-300" : "font-bold text-white/70"}>{product.stock}</span></td><td className="px-4 py-4"><AdminStatus value={product.isActive} /></td><td className="px-5 py-4"><div className="flex justify-end gap-2"><button type="button" onClick={() => setEditing(product)} className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-white/55 transition hover:border-brand-500 hover:text-brand-500" title="Izmeni proizvod"><Pencil size={15} /></button><button type="button" onClick={async () => { try { await setProductActive(product.id, !product.isActive); setRefreshKey((v) => v + 1); } catch (e) { setError(adminErrorMessage(e)); } }} className="h-9 rounded-xl border border-white/10 px-3 text-xs font-bold text-white/55 transition hover:border-brand-500 hover:text-brand-500">{product.isActive ? "Deaktiviraj" : "Aktiviraj"}</button><button type="button" disabled={deletingProductId === product.id} onClick={async () => { const confirmed = window.confirm(`Trajno obrisati proizvod "${product.name}"?\n\nOvo se ne može poništiti.`); if (!confirmed) return; try { setDeletingProductId(product.id); setError(""); await deleteProductPermanently(product.id); setProducts((current) => current.filter((item) => item.id !== product.id)); } catch (e) { setError(adminErrorMessage(e)); } finally { setDeletingProductId(null); } }} className="grid h-9 w-9 place-items-center rounded-xl border border-rose-500/25 text-rose-400 transition hover:border-rose-400 hover:bg-rose-500/10 hover:text-rose-300 disabled:cursor-wait disabled:opacity-45" title="Trajno obriši proizvod" aria-label={`Trajno obriši ${product.name}`}><Trash2 size={15} /></button></div></td></tr>)}
-    </tbody></table></div>{products.length === 0 ? <p className="p-8 text-center text-sm text-white/40">Nema proizvoda za izabrane filtere.</p> : null}</AdminPanel> : null}
+    <AdminPanel className="mb-5 overflow-hidden">
+      <AdminPanelHeader title="Filter kataloga" description="Pretraži naziv ili SKU i suzi prikaz prema stanju zalihe." />
+      <div className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_220px_auto]">
+        <label className="flex h-10 items-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 transition focus-within:border-brand-500/50"><Search size={15} className="text-[var(--admin-muted)]" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Pretraži naziv ili SKU..." className="min-w-0 flex-1 bg-transparent text-sm text-[var(--admin-text)] outline-none placeholder:text-[var(--admin-faint)]" /></label>
+        <select value={stockState} onChange={(e) => setStockState(e.target.value)} className="h-10 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-xs font-bold text-[var(--admin-text)] outline-none focus:border-brand-500/50"><option value="all">Sve zalihe</option><option value="in_stock">Na stanju</option><option value="low_stock">Niska zaliha</option><option value="out_of_stock">Bez zalihe</option></select>
+        <button type="button" onClick={() => setRefreshKey((v) => v + 1)} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-4 text-xs font-black text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400"><RefreshCw size={14} /> Osveži</button>
+      </div>
+    </AdminPanel>
+
+    {error ? <AdminError message={error} /> : null}
+    {loading ? <AdminLoading /> : null}
+    {!loading && !error ? (
+      <AdminPanel className="overflow-hidden">
+        <AdminPanelHeader title={`Katalog · ${products.length}`} description="Aktivacija, izmene i trajno brisanje proizvoda." />
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[920px] text-left text-sm">
+            <thead className="border-b border-[var(--admin-border)] bg-[var(--admin-subtle)] text-[9px] font-black uppercase tracking-[0.14em] text-[var(--admin-muted)]"><tr><th className="px-5 py-3.5">Proizvod</th><th className="px-4 py-3.5">Kategorija</th><th className="px-4 py-3.5">Cena</th><th className="px-4 py-3.5">Lager</th><th className="px-4 py-3.5">Status</th><th className="px-5 py-3.5 text-right">Akcije</th></tr></thead>
+            <tbody className="divide-y divide-[var(--admin-border)]">
+              {products.map((product) => (
+                <tr key={product.id} className="transition hover:bg-[var(--admin-subtle)]">
+                  <td className="px-5 py-3.5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] text-[9px] font-black text-[var(--admin-muted)]">{product.image ? <img src={product.image} alt="" className="h-full w-full object-cover" /> : "AM"}</div><div className="min-w-0"><p className="max-w-[340px] truncate font-black text-[var(--admin-text)]">{product.name}</p><p className="mt-1 font-mono text-[10px] text-[var(--admin-muted)]">{product.sku}</p></div></div></td>
+                  <td className="px-4 py-3.5 text-xs font-bold text-[var(--admin-muted)]">{product.category}</td>
+                  <td className="px-4 py-3.5 font-black text-[var(--admin-text)]">{formatProductMoney(product.price)}</td>
+                  <td className="px-4 py-3.5"><span className={`font-black ${product.stock <= 0 ? "text-rose-700 dark:text-rose-300" : product.stock <= 5 ? "text-amber-700 dark:text-amber-200" : "text-[var(--admin-text)]"}`}>{product.stock}</span></td>
+                  <td className="px-4 py-3.5"><AdminStatus value={product.isActive} /></td>
+                  <td className="px-5 py-3.5"><div className="flex justify-end gap-2"><button type="button" onClick={() => setEditing(product)} className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400" title="Izmeni proizvod"><Pencil size={14} /></button><button type="button" onClick={async () => { try { await setProductActive(product.id, !product.isActive); setRefreshKey((v) => v + 1); } catch (e) { setError(adminErrorMessage(e)); } }} className="h-8 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-[10px] font-black uppercase tracking-[0.08em] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400">{product.isActive ? "Deaktiviraj" : "Aktiviraj"}</button><button type="button" disabled={deletingProductId === product.id} onClick={async () => { const confirmed = window.confirm(`Trajno obrisati proizvod "${product.name}"?\n\nOvo se ne može poništiti.`); if (!confirmed) return; try { setDeletingProductId(product.id); setError(""); await deleteProductPermanently(product.id); setProducts((current) => current.filter((item) => item.id !== product.id)); } catch (e) { setError(adminErrorMessage(e)); } finally { setDeletingProductId(null); } }} className="grid h-8 w-8 place-items-center rounded-lg border border-rose-400/20 bg-rose-400/[0.035] text-rose-300 transition hover:bg-rose-400/[0.1] disabled:cursor-wait disabled:opacity-45" title="Trajno obriši proizvod" aria-label={`Trajno obriši ${product.name}`}><Trash2 size={14} /></button></div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {products.length === 0 ? <p className="p-10 text-center text-sm font-bold text-[var(--admin-muted)]">Nema proizvoda za izabrane filtere.</p> : null}
+      </AdminPanel>
+    ) : null}
 
     {editing ? <ProductEditor product={editing === "new" ? null : editing} knownCategories={categories} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setRefreshKey((v) => v + 1); }} /> : null}
   </>;
+}
+
+function formatProductMoney(value: string) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return `${value} RSD`;
+  return new Intl.NumberFormat("sr-RS", { style: "currency", currency: "RSD", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
 }
 
 function ProductEditor({ product, knownCategories, onClose, onSaved }: { product: AdminProduct | null; knownCategories: string[]; onClose: () => void; onSaved: () => void }) {
@@ -236,29 +289,29 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     });
   }
 
-  return <div className="fixed inset-0 z-[100]"><button type="button" className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} aria-label="Zatvori editor" /><aside className="absolute inset-y-0 right-0 w-full max-w-[820px] overflow-y-auto border-l border-white/10 bg-[#0c1115] shadow-2xl">
-    <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#0c1115]/95 px-5 py-4 backdrop-blur-xl sm:px-7"><div><p className="text-[10px] font-black uppercase tracking-[0.22em] text-brand-500">{product ? `PROIZVOD #${product.id}` : "NOVI PROIZVOD"}</p><h2 className="mt-1 text-xl font-black text-white">{product ? "Izmeni proizvod" : "Dodaj proizvod"}</h2></div><button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-xl border border-white/10 text-white/60 hover:border-brand-500 hover:text-brand-500"><X size={18} /></button></div>
+  return <div className="fixed inset-0 z-[100]"><button type="button" className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} aria-label="Zatvori editor" /><aside className="absolute inset-y-0 right-0 w-full max-w-[820px] overflow-y-auto border-l border-[var(--admin-border)] bg-[var(--admin-surface)] shadow-2xl">
+    <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--admin-border)] bg-[var(--admin-surface)] px-5 py-4 backdrop-blur-xl sm:px-7"><div><p className="text-[10px] font-black uppercase tracking-[0.22em] text-brand-500">{product ? `PROIZVOD #${product.id}` : "NOVI PROIZVOD"}</p><h2 className="mt-1 text-xl font-black text-[var(--admin-text)]">{product ? "Izmeni proizvod" : "Dodaj proizvod"}</h2></div><button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-xl border border-[var(--admin-border)] text-[var(--admin-muted)] hover:border-brand-500 hover:text-brand-500"><X size={18} /></button></div>
     {loading ? <AdminLoading /> : <form onSubmit={submit} className="space-y-6 p-5 sm:p-7">{error ? <AdminError message={error} /> : null}
       <div className="grid gap-4 sm:grid-cols-2"><AdminField label="Naziv proizvoda" value={form.name} onChange={(value) => setForm({ ...form, name: value })} required className="sm:col-span-2" /><AdminField label="Osnovni SKU" value={form.sku} onChange={(value) => setForm({ ...form, sku: value })} required /><AdminField label="Osnovna cena (RSD)" value={form.price} onChange={(value) => setForm({ ...form, price: value })} required placeholder="590.00" /><AdminField label="Osnovni lager" type="number" value={String(form.stock)} onChange={(value) => setForm({ ...form, stock: Math.max(0, Number(value || 0)) })} required /><AdminField label="Težina za dostavu (g)" type="number" value={String(form.shippingWeightGrams)} onChange={(value) => setForm({ ...form, shippingWeightGrams: Math.max(1, Math.min(31500, Number(value || 500))) })} required /><AdminField label="Fiskalna poreska oznaka" value={form.fiscalTaxLabel} onChange={(value) => setForm({ ...form, fiscalTaxLabel: value })} required /></div>
 
-      <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4"><p className="text-sm font-black text-white">Kategorije</p><p className="mt-1 text-xs text-white/38">Jedan proizvod može da bude u više kategorija. Prva kategorija je primarna.</p><div className="mt-3 flex flex-wrap gap-2">{form.categories.map((category) => <span key={category} className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-xs font-bold text-brand-300">{category}<button type="button" onClick={() => setForm((current) => ({ ...current, categories: current.categories.filter((item) => item !== category) }))}><X size={13} /></button></span>)}</div><div className="mt-3 flex gap-2"><input value={categoryInput} onChange={(e) => setCategoryInput(e.target.value)} onKeyDown={onCategoryKey} list="admin-categories" placeholder="npr. Wafters" className="h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#11181d] px-4 text-sm text-white outline-none focus:border-brand-500" /><button type="button" onClick={() => addCategory()} className="h-11 rounded-xl border border-brand-500/35 bg-brand-500/10 px-4 text-xs font-black text-brand-400">Dodaj</button></div><datalist id="admin-categories">{knownCategories.map((category) => <option key={category} value={category} />)}</datalist></div>
+      <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4"><p className="text-sm font-black text-[var(--admin-text)]">Kategorije</p><p className="mt-1 text-xs text-[var(--admin-faint)]">Jedan proizvod može da bude u više kategorija. Prva kategorija je primarna.</p><div className="mt-3 flex flex-wrap gap-2">{form.categories.map((category) => <span key={category} className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-xs font-bold text-brand-700 dark:text-brand-300">{category}<button type="button" onClick={() => setForm((current) => ({ ...current, categories: current.categories.filter((item) => item !== category) }))}><X size={13} /></button></span>)}</div><div className="mt-3 flex gap-2"><input value={categoryInput} onChange={(e) => setCategoryInput(e.target.value)} onKeyDown={onCategoryKey} list="admin-categories" placeholder="npr. Wafters" className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 text-sm text-[var(--admin-text)] outline-none focus:border-brand-500/60" /><button type="button" onClick={() => addCategory()} className="h-11 rounded-xl border border-brand-500/35 bg-brand-500/10 px-4 text-xs font-black text-brand-400">Dodaj</button></div><datalist id="admin-categories">{knownCategories.map((category) => <option key={category} value={category} />)}</datalist></div>
 
-      <label className="block"><span className="mb-2 block text-xs font-bold text-white/65">Opis</span><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={5} className="w-full rounded-xl border border-white/10 bg-[#11181d] px-4 py-3 text-sm leading-6 text-white outline-none focus:border-brand-500" /></label>
+      <label className="block"><span className="mb-2 block text-xs font-bold text-[var(--admin-muted)]">Opis</span><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={5} className="w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 py-3 text-sm leading-6 text-[var(--admin-text)] outline-none focus:border-brand-500/60" /></label>
 
-      <div className="rounded-2xl border border-brand-500/20 bg-brand-500/[0.045] p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-black text-white">Varijante</p><p className="mt-1 text-xs text-white/40">Svaka aroma / veličina / pakovanje može da ima svoj SKU, cenu i lager. Ako proizvod ima varijante, dodaj i originalnu opciju kao varijantu (npr. 10mm), ne samo novu 8mm opciju.</p></div><button type="button" onClick={() => setVariants((current) => [...current, emptyVariant()])} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-500 px-3 text-xs font-black text-white"><Plus size={15} /> Dodaj varijantu</button></div>
-        <div className="mt-4 space-y-3">{variants.map((variant, index) => <div key={variant.id} className="rounded-xl border border-white/10 bg-[#0f1519] p-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><AdminField label="SKU varijante" value={variant.sku} onChange={(value) => updateVariantLocal(variant.id, { sku: value })} required /><AdminField label="Aroma" value={variant.aroma ?? ""} onChange={(value) => updateVariantLocal(variant.id, { aroma: value || null })} placeholder="Pineapple Banana" /><AdminField label="Veličina" value={variant.size ?? ""} onChange={(value) => updateVariantLocal(variant.id, { size: value || null })} placeholder="8mm" /><AdminField label="Pakovanje" value={variant.packageLabel ?? ""} onChange={(value) => updateVariantLocal(variant.id, { packageLabel: value || null })} placeholder="50g" /><AdminField label="Cena (RSD)" value={variant.price} onChange={(value) => updateVariantLocal(variant.id, { price: value })} required /><AdminField label="Lager" type="number" value={String(variant.stock)} onChange={(value) => updateVariantLocal(variant.id, { stock: Math.max(0, Number(value || 0)) })} required /></div><div className="mt-3 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/25">Varijanta {index + 1}</span><button type="button" onClick={async () => { const targetProductId = product?.id ?? createdProductId; if (!variant.isNew && targetProductId) await deactivateProductVariant(targetProductId, variant.id); setVariants((current) => current.filter((item) => item.id !== variant.id)); }} className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-400 hover:text-rose-300"><Trash2 size={14} /> Ukloni</button></div></div>)}</div>
+      <div className="rounded-xl border border-brand-500/20 bg-brand-500/[0.045] p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-black text-[var(--admin-text)]">Varijante</p><p className="mt-1 text-xs text-[var(--admin-faint)]">Svaka aroma / veličina / pakovanje može da ima svoj SKU, cenu i lager. Ako proizvod ima varijante, dodaj i originalnu opciju kao varijantu (npr. 10mm), ne samo novu 8mm opciju.</p></div><button type="button" onClick={() => setVariants((current) => [...current, emptyVariant()])} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-500 px-3 text-xs font-black text-black"><Plus size={15} /> Dodaj varijantu</button></div>
+        <div className="mt-4 space-y-3">{variants.map((variant, index) => <div key={variant.id} className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><AdminField label="SKU varijante" value={variant.sku} onChange={(value) => updateVariantLocal(variant.id, { sku: value })} required /><AdminField label="Aroma" value={variant.aroma ?? ""} onChange={(value) => updateVariantLocal(variant.id, { aroma: value || null })} placeholder="Pineapple Banana" /><AdminField label="Veličina" value={variant.size ?? ""} onChange={(value) => updateVariantLocal(variant.id, { size: value || null })} placeholder="8mm" /><AdminField label="Pakovanje" value={variant.packageLabel ?? ""} onChange={(value) => updateVariantLocal(variant.id, { packageLabel: value || null })} placeholder="50g" /><AdminField label="Cena (RSD)" value={variant.price} onChange={(value) => updateVariantLocal(variant.id, { price: value })} required /><AdminField label="Lager" type="number" value={String(variant.stock)} onChange={(value) => updateVariantLocal(variant.id, { stock: Math.max(0, Number(value || 0)) })} required /></div><div className="mt-3 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--admin-faint)]">Varijanta {index + 1}</span><button type="button" onClick={async () => { const targetProductId = product?.id ?? createdProductId; if (!variant.isNew && targetProductId) await deactivateProductVariant(targetProductId, variant.id); setVariants((current) => current.filter((item) => item.id !== variant.id)); }} className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-400 hover:text-rose-300"><Trash2 size={14} /> Ukloni</button></div></div>)}</div>
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+      <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4">
         <div>
-          <p className="text-sm font-black text-white">Fotografije</p>
-          <p className="mt-1 text-xs leading-5 text-white/38">Možeš imati posebnu naslovnu sliku za svaku temu. Ako DARK naslovna nije dodata, koristiće se LIGHT slika. Ostale slike su galerija proizvoda.</p>
+          <p className="text-sm font-black text-[var(--admin-text)]">Fotografije</p>
+          <p className="mt-1 text-xs leading-5 text-[var(--admin-faint)]">Možeš imati posebnu naslovnu sliku za svaku temu. Ako DARK naslovna nije dodata, koristiće se LIGHT slika. Ostale slike su galerija proizvoda.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-white/12 bg-white/[0.035] px-3 text-xs font-black text-white/75 hover:border-brand-500/50 hover:text-brand-400">
+            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] px-3 text-xs font-black text-[var(--admin-soft)] hover:border-brand-500/50 hover:text-brand-400">
               <ImagePlus size={15} /> LIGHT naslovna
               <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, 0); e.currentTarget.value = ""; }} />
             </label>
-            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-white/12 bg-white/[0.035] px-3 text-xs font-black text-white/75 hover:border-brand-500/50 hover:text-brand-400">
+            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] px-3 text-xs font-black text-[var(--admin-soft)] hover:border-brand-500/50 hover:text-brand-400">
               <ImagePlus size={15} /> DARK naslovna
               <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, 1); e.currentTarget.value = ""; }} />
             </label>
@@ -287,7 +340,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
         {images.length > 0 ? (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {images.map((image) => (
-              <div key={image.id} className="group relative overflow-hidden rounded-xl border border-white/10 bg-white">
+              <div key={image.id} className="group relative overflow-hidden rounded-xl border border-[var(--admin-border)] bg-white">
                 <img src={image.imageUrl} alt={image.altText || form.name} className="aspect-square w-full object-cover" />
                 <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.sortOrder === 0 ? "LIGHT naslovna" : image.sortOrder === 1 ? "DARK naslovna" : "Galerija"}</span>
                 <button type="button" onClick={async () => { const targetProductId = product?.id ?? createdProductId; if (!targetProductId) return; await deleteProductImage(targetProductId, image.id); setImages((current) => current.filter((item) => item.id !== image.id)); }} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg bg-black/70 text-white" aria-label="Obriši fotografiju"><Trash2 size={14} /></button>
@@ -297,9 +350,9 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
         ) : null}
       </div>
 
-      <div className="flex justify-end gap-3 border-t border-white/10 pt-5"><button type="button" onClick={onClose} className="h-11 rounded-xl border border-white/10 px-5 text-sm font-bold text-white/60">Otkaži</button><button type="submit" disabled={saving} className="h-11 rounded-xl bg-brand-500 px-6 text-sm font-black text-white hover:bg-brand-600 disabled:opacity-50">{saving ? "Čuvanje..." : "Sačuvaj proizvod"}</button></div>
+      <div className="flex justify-end gap-3 border-t border-[var(--admin-border)] pt-5"><button type="button" onClick={onClose} className="h-11 rounded-xl border border-[var(--admin-border)] px-5 text-sm font-bold text-[var(--admin-muted)]">Otkaži</button><button type="submit" disabled={saving} className="h-11 rounded-xl bg-brand-500 px-6 text-sm font-black text-black hover:bg-brand-600 disabled:opacity-50">{saving ? "Čuvanje..." : "Sačuvaj proizvod"}</button></div>
     </form>}
   </aside></div>;
 }
 
-function AdminField({ label, value, onChange, type = "text", required = false, placeholder, className = "" }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; placeholder?: string; className?: string }) { return <label className={`block ${className}`}><span className="mb-2 block text-xs font-bold text-white/65">{label}{required ? <span className="text-brand-500"> *</span> : null}</span><input type={type} value={value} onChange={(e) => onChange(e.target.value)} required={required} placeholder={placeholder} className="h-11 w-full rounded-xl border border-white/10 bg-[#11181d] px-4 text-sm text-white outline-none placeholder:text-white/25 focus:border-brand-500" /></label>; }
+function AdminField({ label, value, onChange, type = "text", required = false, placeholder, className = "" }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; placeholder?: string; className?: string }) { return <label className={`block ${className}`}><span className="mb-2 block text-xs font-bold text-[var(--admin-muted)]">{label}{required ? <span className="text-brand-500"> *</span> : null}</span><input type={type} value={value} onChange={(e) => onChange(e.target.value)} required={required} placeholder={placeholder} className="h-11 w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 text-sm text-[var(--admin-text)] outline-none placeholder:text-[var(--admin-faint)] focus:border-brand-500/60" /></label>; }
