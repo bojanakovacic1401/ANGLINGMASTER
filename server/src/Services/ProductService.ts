@@ -26,6 +26,9 @@ export class ProductService {
         if (!sku || !SKU_PATTERN.test(sku)) throw new HttpError(400, "Invalid SKU.");
         if (!name || name.length > 120) throw new HttpError(400, "Invalid product name.");
         if (!Number.isInteger(input.stock) || input.stock < 0) throw new HttpError(400, "Invalid stock.");
+        if (!Number.isInteger(input.shippingWeightGrams) || input.shippingWeightGrams < 1 || input.shippingWeightGrams > 31_500) {
+            throw new HttpError(400, "Shipping weight must be between 1 and 31500 grams.");
+        }
         if (input.image) throw new HttpError(400, "Product images must be uploaded through the product image API.");
 
         return this.productRepository.create({
@@ -35,6 +38,7 @@ export class ProductService {
             description: input.description?.trim() || null,
             image: null,
             stock: input.stock,
+            shippingWeightGrams: input.shippingWeightGrams,
             category,
             categories,
             fiscalTaxLabel
@@ -83,9 +87,13 @@ export class ProductService {
         const category = categories[0];
         const price = input.price === undefined ? current.price : this.normalizeMoney(input.price);
         const fiscalTaxLabel = this.normalizeFiscalTaxLabel(input.fiscalTaxLabel ?? current.fiscalTaxLabel ?? "");
+        const shippingWeightGrams = input.shippingWeightGrams ?? current.shippingWeightGrams;
 
         if (!SKU_PATTERN.test(sku)) throw new HttpError(400, "Invalid SKU.");
         if (!name || name.length > 120) throw new HttpError(400, "Invalid product name.");
+        if (!Number.isInteger(shippingWeightGrams) || shippingWeightGrams < 1 || shippingWeightGrams > 31_500) {
+            throw new HttpError(400, "Shipping weight must be between 1 and 31500 grams.");
+        }
 
         const description = input.description === undefined ? current.description : input.description?.trim() || null;
         const updated = await this.productRepository.updateDetails(id, {
@@ -94,6 +102,7 @@ export class ProductService {
             price,
             description,
             image: current.image,
+            shippingWeightGrams,
             category,
             categories,
             fiscalTaxLabel

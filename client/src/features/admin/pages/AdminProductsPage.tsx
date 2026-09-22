@@ -21,7 +21,7 @@ import {
 } from "@/features/admin/admin.service";
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminStatus } from "@/features/admin/components/AdminUi";
 
-const emptyForm = { sku: "", name: "", price: "", description: "", stock: 0, categories: [] as string[], fiscalTaxLabel: "A" };
+const emptyForm = { sku: "", name: "", price: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A" };
 type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean };
 type PendingImage = { id: string; file: File; previewUrl: string; sortOrder: number };
 const emptyVariant = (): VariantDraft => ({ id: -Date.now(), sku: "", aroma: null, size: null, packageLabel: null, price: "", stock: 0, sortOrder: 0, isNew: true });
@@ -78,7 +78,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setLoading(false); return; }
     Promise.all([getProductById(product.id), getProductImages(product.id)])
       .then(([details, productImages]) => {
-        setForm({ sku: details.sku, name: details.name, price: details.price, description: details.description ?? "", stock: details.stock, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A" });
+        setForm({ sku: details.sku, name: details.name, price: details.price, description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A" });
         setVariants((details.variants ?? []).map((variant) => ({
           id: variant.id,
           sku: variant.sku,
@@ -114,6 +114,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           price: form.price,
           description: form.description.trim() || null,
           stock: Number(form.stock),
+          shippingWeightGrams: Number(form.shippingWeightGrams),
           category: form.categories[0],
           categories: form.categories,
           fiscalTaxLabel: form.fiscalTaxLabel,
@@ -126,6 +127,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           name: form.name,
           price: form.price,
           description: form.description.trim() || null,
+          shippingWeightGrams: Number(form.shippingWeightGrams),
           category: form.categories[0],
           categories: form.categories,
           fiscalTaxLabel: form.fiscalTaxLabel,
@@ -237,7 +239,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
   return <div className="fixed inset-0 z-[100]"><button type="button" className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} aria-label="Zatvori editor" /><aside className="absolute inset-y-0 right-0 w-full max-w-[820px] overflow-y-auto border-l border-white/10 bg-[#0c1115] shadow-2xl">
     <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#0c1115]/95 px-5 py-4 backdrop-blur-xl sm:px-7"><div><p className="text-[10px] font-black uppercase tracking-[0.22em] text-brand-500">{product ? `PROIZVOD #${product.id}` : "NOVI PROIZVOD"}</p><h2 className="mt-1 text-xl font-black text-white">{product ? "Izmeni proizvod" : "Dodaj proizvod"}</h2></div><button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-xl border border-white/10 text-white/60 hover:border-brand-500 hover:text-brand-500"><X size={18} /></button></div>
     {loading ? <AdminLoading /> : <form onSubmit={submit} className="space-y-6 p-5 sm:p-7">{error ? <AdminError message={error} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2"><AdminField label="Naziv proizvoda" value={form.name} onChange={(value) => setForm({ ...form, name: value })} required className="sm:col-span-2" /><AdminField label="Osnovni SKU" value={form.sku} onChange={(value) => setForm({ ...form, sku: value })} required /><AdminField label="Osnovna cena (RSD)" value={form.price} onChange={(value) => setForm({ ...form, price: value })} required placeholder="590.00" /><AdminField label="Osnovni lager" type="number" value={String(form.stock)} onChange={(value) => setForm({ ...form, stock: Math.max(0, Number(value || 0)) })} required /><AdminField label="Fiskalna poreska oznaka" value={form.fiscalTaxLabel} onChange={(value) => setForm({ ...form, fiscalTaxLabel: value })} required /></div>
+      <div className="grid gap-4 sm:grid-cols-2"><AdminField label="Naziv proizvoda" value={form.name} onChange={(value) => setForm({ ...form, name: value })} required className="sm:col-span-2" /><AdminField label="Osnovni SKU" value={form.sku} onChange={(value) => setForm({ ...form, sku: value })} required /><AdminField label="Osnovna cena (RSD)" value={form.price} onChange={(value) => setForm({ ...form, price: value })} required placeholder="590.00" /><AdminField label="Osnovni lager" type="number" value={String(form.stock)} onChange={(value) => setForm({ ...form, stock: Math.max(0, Number(value || 0)) })} required /><AdminField label="Težina za dostavu (g)" type="number" value={String(form.shippingWeightGrams)} onChange={(value) => setForm({ ...form, shippingWeightGrams: Math.max(1, Math.min(31500, Number(value || 500))) })} required /><AdminField label="Fiskalna poreska oznaka" value={form.fiscalTaxLabel} onChange={(value) => setForm({ ...form, fiscalTaxLabel: value })} required /></div>
 
       <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4"><p className="text-sm font-black text-white">Kategorije</p><p className="mt-1 text-xs text-white/38">Jedan proizvod može da bude u više kategorija. Prva kategorija je primarna.</p><div className="mt-3 flex flex-wrap gap-2">{form.categories.map((category) => <span key={category} className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-xs font-bold text-brand-300">{category}<button type="button" onClick={() => setForm((current) => ({ ...current, categories: current.categories.filter((item) => item !== category) }))}><X size={13} /></button></span>)}</div><div className="mt-3 flex gap-2"><input value={categoryInput} onChange={(e) => setCategoryInput(e.target.value)} onKeyDown={onCategoryKey} list="admin-categories" placeholder="npr. Wafters" className="h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#11181d] px-4 text-sm text-white outline-none focus:border-brand-500" /><button type="button" onClick={() => addCategory()} className="h-11 rounded-xl border border-brand-500/35 bg-brand-500/10 px-4 text-xs font-black text-brand-400">Dodaj</button></div><datalist id="admin-categories">{knownCategories.map((category) => <option key={category} value={category} />)}</datalist></div>
 

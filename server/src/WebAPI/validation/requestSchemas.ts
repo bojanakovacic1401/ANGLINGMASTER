@@ -682,7 +682,7 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "stock", "category", "categories", "fiscalTaxLabel"],
+        ["sku", "name", "price", "description", "stock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel"],
         issues
     );
 
@@ -694,6 +694,7 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
         nullable: true
     });
     requiredInteger("body", body, "stock", issues, 0, 4_294_967_295);
+    requiredInteger("body", body, "shippingWeightGrams", issues, 1, 31_500);
     requiredString("body", body, "category", issues, { min: 1, max: 80 });
     optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
     requiredString("body", body, "fiscalTaxLabel", issues, {
@@ -713,7 +714,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "category", "categories", "fiscalTaxLabel"],
+        ["sku", "name", "price", "description", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel"],
         issues
     );
 
@@ -728,6 +729,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
         max: 20_000,
         nullable: true
     });
+    optionalInteger("body", body, "shippingWeightGrams", issues, 1, 31_500);
     optionalString("body", body, "category", issues, { min: 1, max: 80 });
     optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
     optionalString("body", body, "fiscalTaxLabel", issues, {

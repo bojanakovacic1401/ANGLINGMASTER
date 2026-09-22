@@ -1,5 +1,4 @@
 import {
-  Clock3,
   Facebook,
   Headphones,
   Instagram,
@@ -21,6 +20,7 @@ const legalLinks = [
   ["/pravila-i-obrasci/nacin-isporuke", "Način isporuke"],
   ["/pravila-i-obrasci/nacin-placanja", "Način plaćanja"],
   ["/pravila-i-obrasci/obavestenja", "Obaveštenja"],
+  ["/pravila-i-obrasci/obrazac-za-odustanak", "Obrazac za odustanak"],
 ] as const;
 
 const quickLinks = [
@@ -33,7 +33,7 @@ const quickLinks = [
 const benefits = [
   [Trophy, "Proveren kvalitet", "Od ribolovaca za ribolovce"],
   [Truck, "Brza dostava", "Širom Srbije"],
-  [ShieldCheck, "Sigurna kupovina", "100% bezbedno plaćanje"],
+  [ShieldCheck, "Sigurna kupovina", "Zaštićeni podaci i jasni uslovi"],
   [Headphones, "Podrška ribolovcima", "Tu smo za sva vaša pitanja"],
 ] as const;
 
@@ -74,9 +74,13 @@ export function Footer() {
           <div>
             <h3 className="footer-title">Kontakt</h3>
             <div className="space-y-2.5 text-sm text-[var(--text-muted)]">
-              <a href="tel:+381601234567" className="footer-contact-row transition hover:text-brand-500">
+              <a href="tel:+381693022235" className="footer-contact-row transition hover:text-brand-500">
                 <Phone size={17} className="text-brand-500" />
-                +381 60 123 45 67
+                Bogojevo: 069/30-222-35
+              </a>
+              <a href="tel:+381693022115" className="footer-contact-row transition hover:text-brand-500">
+                <Phone size={17} className="text-brand-500" />
+                Apatin: 069/30-22-115
               </a>
               <a href="mailto:office@anglingmaster.rs" className="footer-contact-row transition hover:text-brand-500">
                 <Mail size={17} className="text-brand-500" />
@@ -84,11 +88,7 @@ export function Footer() {
               </a>
               <p className="footer-contact-row">
                 <MapPin size={17} className="text-brand-500" />
-                Beograd, Srbija
-              </p>
-              <p className="footer-contact-row">
-                <Clock3 size={17} className="text-brand-500" />
-                Pon - Pet: 08–16h
+                Bogojevo / Apatin
               </p>
             </div>
           </div>

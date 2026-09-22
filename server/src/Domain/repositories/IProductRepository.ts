@@ -8,6 +8,7 @@ export type CreateProductInput = {
     description: string | null;
     image: string | null;
     stock: number;
+    shippingWeightGrams: number;
     category: string;
     categories?: string[];
     fiscalTaxLabel: string;
@@ -19,6 +20,7 @@ export type UpdateProductDetailsInput = {
     price: string;
     description: string | null;
     image: string | null;
+    shippingWeightGrams: number;
     category: string;
     categories?: string[];
     fiscalTaxLabel: string;

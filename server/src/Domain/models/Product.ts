@@ -11,6 +11,8 @@ export class Product {
         public image: string | null = null,
         /** Base/fallback stock. Variant products use variant stock. */
         public stock: number = 0,
+        /** Shipping weight used for Pošta Srbije CC / otkupni paket calculation. */
+        public shippingWeightGrams: number = 500,
         /** Primary category kept for backwards compatibility. */
         public category: string = "",
         public fiscalTaxLabel: string | null = null,

@@ -1,4 +1,4 @@
-import { CreditCard, MapPin, PackageOpen, Store, Trash2, Truck } from "lucide-react";
+import { Banknote, PackageOpen, Trash2, Truck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -8,12 +8,13 @@ import { Input } from "@/components/ui/Input";
 import { useAuthStore } from "@/features/auth/auth.store";
 import { useCartStore } from "./cart.store";
 import { useCheckoutStore } from "./checkout.store";
-import { checkoutErrorMessage, createOrder, startCardPayment, submitPaymentInstruction } from "./order.service";
+import { checkoutErrorMessage, createOrder } from "./order.service";
 import { useCartProducts } from "./useCartProducts";
 import { CartItemRow } from "./components/CartItemRow";
 import { CheckoutChoice } from "./components/CheckoutChoice";
 import { CheckoutSteps } from "./components/CheckoutSteps";
 import { OrderSummary } from "./components/OrderSummary";
+import { calculatePostaCcCodShipping, POSTA_CC_MAX_VALUE_RSD, POSTA_CC_MAX_WEIGHT_GRAMS } from "./postaCcShipping";
 import checkoutHeroDark from "@/assets/lifestyle/cart-hero-dark.png";
 import checkoutHeroLight from "@/assets/lifestyle/cart-hero-light.png";
 
@@ -31,12 +32,17 @@ const cities = [
   "Vršac", "Zaječar", "Žabalj", "Žagubica", "Žitište", "Žitorađa", "Zrenjanin",
 ];
 
-const FREE_SHIPPING_THRESHOLD = 5000;
-const SHIPPING_PRICE = 350;
 const CHECKOUT_KEY_STORAGE = "angling-master-checkout-idempotency";
 const CHECKOUT_SIGNATURE_STORAGE = "angling-master-checkout-signature";
 
-function getOrCreateCheckoutKey(signature: string) {
+async function getCheckoutSignature(payload: unknown) {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+async function getOrCreateCheckoutKey(payload: unknown) {
+  const signature = await getCheckoutSignature(payload);
   const existing = sessionStorage.getItem(CHECKOUT_KEY_STORAGE);
   const existingSignature = sessionStorage.getItem(CHECKOUT_SIGNATURE_STORAGE);
   if (existing && existing.length >= 16 && existingSignature === signature) return existing;
@@ -49,15 +55,6 @@ function getOrCreateCheckoutKey(signature: string) {
 function clearCheckoutKey() {
   sessionStorage.removeItem(CHECKOUT_KEY_STORAGE);
   sessionStorage.removeItem(CHECKOUT_SIGNATURE_STORAGE);
-}
-
-function getOrCreatePaymentKey(orderId: number) {
-  const storageKey = `angling-master-payment-idempotency-${orderId}`;
-  const existing = sessionStorage.getItem(storageKey);
-  if (existing && existing.length >= 16) return { storageKey, value: existing };
-  const value = `payment-${crypto.randomUUID()}`;
-  sessionStorage.setItem(storageKey, value);
-  return { storageKey, value };
 }
 
 export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) {
@@ -99,8 +96,13 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
 
   const itemCount = cartProducts.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = cartProducts.reduce((sum, item) => sum + item.lineTotal, 0);
-  const qualifiesForFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD;
-  const shipping = checkout.shippingMethod === "courier" && subtotal > 0 && !qualifiesForFreeShipping ? SHIPPING_PRICE : 0;
+  const totalWeightGrams = cartProducts.reduce(
+    (sum, item) => sum + item.product.shippingWeightGrams * item.quantity,
+    0,
+  );
+  const calculatedShipping = calculatePostaCcCodShipping(subtotal, totalWeightGrams);
+  const shipping = calculatedShipping ?? 0;
+  const shippingUnavailable = subtotal > 0 && calculatedShipping === null;
   const hasStockProblem = useMemo(() => cartProducts.some((item) => item.quantity > item.availableStock || item.availableStock <= 0), [cartProducts]);
 
   const handleContinue = async () => {
@@ -115,7 +117,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
       return;
     }
 
-    const validationError = validateCheckout(checkout, items.length, hasStockProblem);
+    const validationError = validateCheckout(checkout, items.length, hasStockProblem, subtotal, totalWeightGrams);
     if (validationError) {
       setSubmitError(validationError);
       return;
@@ -125,36 +127,20 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     try {
       const payload = {
         items: items.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity })),
-        paymentMethod: checkout.paymentMethod,
-        shippingMethod: checkout.shippingMethod === "courier" ? "delivery" as const : "store" as const,
+        paymentMethod: "cash" as const,
+        shippingMethod: "delivery" as const,
         customerName: `${checkout.firstName.trim()} ${checkout.lastName.trim()}`.trim(),
         customerEmail: checkout.email.trim(),
         customerPhone: checkout.phone.trim(),
-        addressLine: checkout.shippingMethod === "courier" ? checkout.address.trim() : null,
-        city: checkout.shippingMethod === "courier" ? checkout.city.trim() : null,
-        postalCode: checkout.shippingMethod === "courier" ? checkout.postalCode.trim() : null,
+        addressLine: checkout.address.trim(),
+        city: checkout.city.trim(),
+        postalCode: checkout.postalCode.trim(),
         countryCode: "RS" as const,
         termsAccepted: true as const,
       };
-      const created = await createOrder(payload, getOrCreateCheckoutKey(JSON.stringify(payload)));
+      const created = await createOrder(payload, await getOrCreateCheckoutKey(payload));
 
       sessionStorage.setItem("angling-master-last-order-id", String(created.order.id));
-
-      if (checkout.paymentMethod === "card") {
-        const paymentKey = getOrCreatePaymentKey(created.order.id);
-        const payment = await startCardPayment(created.order.id, paymentKey.value);
-        clearCart();
-        resetCheckout();
-        clearCheckoutKey();
-        sessionStorage.removeItem(paymentKey.storageKey);
-        if (payment.checkout) {
-          submitPaymentInstruction(payment.checkout);
-          return;
-        }
-        navigate("/payment/result");
-        return;
-      }
-
       clearCart();
       resetCheckout();
       clearCheckoutKey();
@@ -235,11 +221,11 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                   <Input label="Prezime" name="lastName" value={checkout.lastName} onChange={(e) => updateCheckout({ lastName: e.target.value })} placeholder="Unesite prezime" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
                   <Input label="Email" name="email" type="email" value={checkout.email} onChange={(e) => updateCheckout({ email: e.target.value })} placeholder="vas@email.com" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
                   <Input label="Telefon" name="phone" type="tel" value={checkout.phone} onChange={(e) => updateCheckout({ phone: e.target.value })} placeholder="+381 6X XXX XX XX" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
-                  {checkout.shippingMethod === "courier" ? <>
+                  <>
                     <Input label="Adresa" name="address" value={checkout.address} onChange={(e) => updateCheckout({ address: e.target.value })} placeholder="Ulica i broj" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
                     <Input label="Grad" name="city" list="serbia-cities" value={checkout.city} onChange={(e) => updateCheckout({ city: e.target.value })} placeholder="Unesite ili izaberite grad" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
                     <Input label="Poštanski broj" name="postalCode" value={checkout.postalCode} onChange={(e) => updateCheckout({ postalCode: e.target.value })} placeholder="11000" required />
-                  </> : null}
+                  </>
                 </div>
                 <datalist id="serbia-cities">{cities.map((city) => <option key={city} value={city} />)}</datalist>
                 <div className="mt-5 border-t border-[var(--border)] pt-5">
@@ -250,23 +236,25 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
             </div>
 
             <aside className="space-y-4 self-start lg:sticky lg:top-28">
-              <OrderSummary subtotal={subtotal} shipping={shipping} onContinue={handleContinue} actionLabel={isCheckoutRoute ? (user ? "Potvrdi porudžbinu" : "Prijavi se za poručivanje") : "Nastavi na poručivanje"} loading={submitting} disabled={hasStockProblem} />
+              <OrderSummary subtotal={subtotal} shipping={shipping} onContinue={handleContinue} actionLabel={isCheckoutRoute ? (user ? "Potvrdi porudžbinu" : "Prijavi se za poručivanje") : "Nastavi na poručivanje"} loading={submitting} disabled={hasStockProblem || shippingUnavailable} shippingUnavailable={shippingUnavailable} />
 
               <section className="checkout-panel p-5 sm:p-6">
-                <div className="mb-4 flex items-center gap-2"><Truck size={21} className="text-brand-500" /><h2 className="text-lg font-black text-[var(--text)]">Način dostave</h2></div>
-                <div className="space-y-2.5">
-                  <CheckoutChoice checked={checkout.shippingMethod === "courier"} onChange={() => { updateCheckout({ shippingMethod: "courier" }); setActiveStep((step) => Math.max(step, 3)); }} icon={<Truck size={20} />} title="Brza dostava" description="Isporuka na adresu" trailing={qualifiesForFreeShipping ? <strong className="text-sm text-emerald-600 dark:text-emerald-400">Besplatno</strong> : <strong className="text-sm text-[var(--text)]">350 RSD</strong>} />
-                  <CheckoutChoice checked={checkout.shippingMethod === "pickup"} onChange={() => { updateCheckout({ shippingMethod: "pickup" }); setActiveStep((step) => Math.max(step, 3)); }} icon={<MapPin size={20} />} title="Preuzimanje u radnji" description="Lično preuzimanje" trailing={<strong className="text-sm text-emerald-600 dark:text-emerald-400">Besplatno</strong>} />
-                </div>
-                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Za robu u vrednosti od 5.000 RSD ili više dostava se obračunava kao besplatna, isto kao na backendu.</p>
+                <div className="mb-4 flex items-center gap-2"><Truck size={21} className="text-brand-500" /><h2 className="text-lg font-black text-[var(--text)]">Dostava</h2></div>
+                <CheckoutChoice
+                  checked
+                  onChange={() => setActiveStep((step) => Math.max(step, 3))}
+                  icon={<Truck size={20} />}
+                  title="Pošta Srbije – CC / otkupni paket"
+                  description={`Dostava na adresu · ukupna masa ${(totalWeightGrams / 1000).toFixed(2)} kg`}
+                  trailing={shippingUnavailable ? <strong className="text-sm text-rose-500">Nije dostupno</strong> : <strong className="text-sm text-[var(--text)]">{shipping.toFixed(2)} RSD</strong>}
+                />
+                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Poštarina se odmah obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.</p>
               </section>
 
               <section className="checkout-panel p-5 sm:p-6">
-                <div className="mb-4 flex items-center gap-2"><CreditCard size={21} className="text-brand-500" /><h2 className="text-lg font-black text-[var(--text)]">Način plaćanja</h2></div>
-                <div className="space-y-2.5">
-                  <CheckoutChoice checked={checkout.paymentMethod === "card"} onChange={() => { updateCheckout({ paymentMethod: "card" }); setActiveStep(4); }} icon={<CreditCard size={20} />} title="Platnom karticom" description="Preusmeravanje na bezbednu stranicu procesora plaćanja" />
-                  <CheckoutChoice checked={checkout.paymentMethod === "cash"} onChange={() => { updateCheckout({ paymentMethod: "cash" }); setActiveStep(4); }} icon={<Store size={20} />} title="Pouzećem" description="Plaćanje prilikom preuzimanja pošiljke" />
-                </div>
+                <div className="mb-4 flex items-center gap-2"><Banknote size={21} className="text-brand-500" /><h2 className="text-lg font-black text-[var(--text)]">Način plaćanja</h2></div>
+                <CheckoutChoice checked onChange={() => setActiveStep(4)} icon={<Banknote size={20} />} title="Pouzećem" description="Plaćanje kuriru / poštaru prilikom preuzimanja pošiljke" />
+                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Kartično plaćanje trenutno nije ponuđeno kupcima. Backend podrška ostaje sačuvana za kasnije uključivanje.</p>
               </section>
             </aside>
           </div>
@@ -276,13 +264,21 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   );
 }
 
-function validateCheckout(checkout: ReturnType<typeof useCheckoutStore.getState>, itemCount: number, stockProblem: boolean) {
+function validateCheckout(
+  checkout: ReturnType<typeof useCheckoutStore.getState>,
+  itemCount: number,
+  stockProblem: boolean,
+  subtotal: number,
+  totalWeightGrams: number,
+) {
   if (!itemCount) return "Korpa je prazna.";
   if (stockProblem) return "Ispravi količine proizvoda pre poručivanja.";
+  if (subtotal > POSTA_CC_MAX_VALUE_RSD) return "CC / otkupni paket Pošte podržava označenu vrednost do 50.000 RSD.";
+  if (totalWeightGrams > POSTA_CC_MAX_WEIGHT_GRAMS) return "Pošiljka prelazi maksimalnih 31,5 kg za CC paket.";
   if (!checkout.firstName.trim() || !checkout.lastName.trim()) return "Unesi ime i prezime.";
   if (!/^\S+@\S+\.\S+$/.test(checkout.email.trim())) return "Unesi ispravnu email adresu.";
   if (!checkout.phone.trim()) return "Unesi broj telefona.";
-  if (checkout.shippingMethod === "courier" && (!checkout.address.trim() || !checkout.city.trim() || !checkout.postalCode.trim())) return "Za dostavu su potrebni adresa, grad i poštanski broj.";
+  if (!checkout.address.trim() || !checkout.city.trim() || !checkout.postalCode.trim()) return "Za dostavu su potrebni adresa, grad i poštanski broj.";
   if (!checkout.termsAccepted) return "Potrebno je prihvatiti uslove online kupovine.";
   return null;
 }

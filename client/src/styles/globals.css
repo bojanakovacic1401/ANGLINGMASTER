@@ -175,6 +175,40 @@ a { color: inherit; text-decoration: none; }
 
 ::selection { background: rgba(255, 107, 10, 0.28); }
 
+
+/* Homepage dark palette matched to the bottom edge of the supplied dark hero.
+   The hero edge is approximately rgb(10, 10, 9) / #0a0a09, so the first
+   section starts on that exact tone for a seamless transition. */
+.dark .home-layout-theme {
+  --bg: #0a0a09;
+  --surface: #101111;
+  --surface-2: #080908;
+  --surface-alpha: rgba(10, 10, 9, 0.97);
+  --footer-bg: #080908;
+  --hero-bg: #0a0a09;
+  --border: #242625;
+  --border-strong: #323433;
+}
+
+.dark .home-page-rgb-preview {
+  background-color: #0a0a09;
+}
+
+/* The section directly below the hero deliberately uses the exact hero-edge
+   colour so there is no visible horizontal break. */
+.dark .home-categories-section {
+  background-color: #0a0a09;
+}
+
+.dark .home-featured-products {
+  background-color: #0d0e0e;
+  border-color: #262827;
+}
+
+.dark .home-featured-products .product-card {
+  background-color: #101111;
+}
+
 /* Home hero artwork already contains its final theme treatment. */
 .home-hero::after {
   display: none;
@@ -810,4 +844,113 @@ html.dark select option {
 
 html.dark select option:disabled {
   color: #667085;
+}
+
+
+/* Products area uses the same near-black family as the homepage, with
+   subtle surface shifts so filters/cards/header remain visually separated. */
+.dark .products-layout-theme {
+  --bg: #0c0d0d;
+  --surface: #111313;
+  --surface-2: #0f1010;
+  --surface-alpha: rgba(14, 15, 15, 0.97);
+  --footer-bg: #090a0a;
+  --hero-bg: #0c0d0d;
+  --border: #262828;
+  --border-strong: #343737;
+}
+
+.dark .products-layout-theme main {
+  background-color: #0c0d0d;
+}
+
+.dark .products-layout-theme .product-card {
+  background-color: #111313;
+}
+
+/* Legal pages */
+.legal-content {
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1.8;
+}
+
+.legal-content > p {
+  margin-top: 0.8rem;
+}
+
+.legal-content > p:first-child {
+  margin-top: 0;
+}
+
+.legal-content h2,
+.legal-content h3 {
+  color: var(--text);
+  scroll-margin-top: 8rem;
+}
+
+.legal-content h2 {
+  margin-top: 2.25rem;
+  font-family: "Hemi Head", system-ui, sans-serif;
+  font-size: 1.65rem;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.legal-content h3 {
+  margin-top: 2rem;
+  margin-bottom: 0.35rem;
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+.legal-content strong {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.legal-content .legal-connector {
+  margin: 0.25rem 0;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.legal-form-line {
+  height: 2.2rem;
+  margin: 0.25rem 0 1rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+@media print {
+  header,
+  footer,
+  .legal-content + *,
+  aside,
+  .checkout-hero,
+  .page-hero {
+    display: none !important;
+  }
+
+  body,
+  main,
+  article {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  article {
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .legal-content,
+  .legal-content h2,
+  .legal-content h3,
+  .legal-content strong {
+    color: #000 !important;
+  }
 }

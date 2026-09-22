@@ -29,6 +29,7 @@ export type AdminProduct = {
   name: string;
   price: string;
   stock: number;
+  shippingWeightGrams: number;
   category: string;
   categories?: string[];
   variants?: AdminProductVariant[];
@@ -124,6 +125,7 @@ export type ProductPayload = {
   price: string;
   description: string | null;
   stock: number;
+  shippingWeightGrams: number;
   category: string;
   categories?: string[];
   fiscalTaxLabel: string;

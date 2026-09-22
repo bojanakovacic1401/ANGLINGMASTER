@@ -65,8 +65,8 @@ export function HomePage() {
   );
 
   return (
-    <>
-      <section className={`home-hero relative min-h-[500px] overflow-hidden sm:min-h-[500px] lg:min-h-0 ${theme === "dark" ? "lg:aspect-[2048/682]" : "lg:aspect-[2048/555]"}`}>
+    <div className="home-page-rgb-preview">
+      <section className="home-hero relative min-h-[500px] overflow-hidden sm:min-h-[500px] lg:aspect-[2048/555] lg:min-h-0">
         <img
           src={homeHeroLight}
           alt=""
@@ -130,7 +130,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="py-16 sm:py-20">
+      <section className="home-categories-section py-16 sm:py-20">
         <Container>
           <SectionHeading eyebrow="Kategorije" title="Sve za uspešan ribolov" description="Od prihrane i mamaca do dodataka i opreme za tvoju sledeću sesiju na vodi." />
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-5">
@@ -139,7 +139,7 @@ export function HomePage() {
         </Container>
       </section>
 
-      <section className="border-y border-[var(--border)] bg-[var(--surface-2)] py-16 sm:py-20">
+      <section className="home-featured-products border-y border-[var(--border)] py-16 sm:py-20">
         <Container>
           <SectionHeading eyebrow="Izdvojeni proizvodi" title="Izbor za pravi ribolov" description="Aktuelni proizvodi iz Angling Master ponude, sa cenom i dostupnošću iz prodavnice." action={{ label: "Pogledaj sve proizvode", href: "/proizvodi" }} />
           <div className="mt-8">
@@ -148,7 +148,7 @@ export function HomePage() {
         </Container>
       </section>
 
-    </>
+    </div>
   );
 }
 

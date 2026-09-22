@@ -21,6 +21,7 @@ export type ApiProduct = {
   description: string | null;
   image: string | null;
   stock: number;
+  shippingWeightGrams: number;
   category: string;
   categories?: string[];
   variants?: ApiProductVariant[];
@@ -60,6 +61,7 @@ export type ShopProduct = {
   price: number;
   description: string | null;
   stock: number;
+  shippingWeightGrams: number;
   category: string;
   categories: string[];
   variants: ShopProductVariant[];
@@ -109,6 +111,7 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
     price: displayPrice,
     description: product.description,
     stock: displayStock,
+    shippingWeightGrams: product.shippingWeightGrams,
     category: categories[0] ?? product.category,
     categories,
     variants,

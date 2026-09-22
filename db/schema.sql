@@ -144,13 +144,15 @@ CREATE TABLE IF NOT EXISTS product (
     product_description TEXT NULL,
     product_image VARCHAR(500) NULL,
     stock INT UNSIGNED NOT NULL DEFAULT 0,
+    shipping_weight_grams INT UNSIGNED NOT NULL DEFAULT 500,
     product_category VARCHAR(80) NOT NULL,
     fiscal_tax_label VARCHAR(10) NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
-    CHECK (product_price >= 0)
+    CHECK (product_price >= 0),
+    CHECK (shipping_weight_grams BETWEEN 1 AND 31500)
 );
 
 CREATE INDEX idx_product_category_active

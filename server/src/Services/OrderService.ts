@@ -21,6 +21,7 @@ import { HttpError } from "../Middleware/errorMiddleware";
 import { env } from "../config/env";
 import { enqueueFiscalSaleJob } from "./FiscalJobQueue";
 import { EmailService } from "./EmailService";
+import { calculatePostaCcCodShippingMinor } from "./PostaCcShipping";
 
 export type CheckoutItemInput = {
     productId: number;
@@ -57,6 +58,7 @@ type ProductRow = RowDataPacket & {
     product_price: string;
     fiscal_tax_label: string | null;
     stock: number;
+    shipping_weight_grams: number;
     is_active: number | boolean;
 };
 
@@ -90,6 +92,7 @@ type VariantCheckoutRow = RowDataPacket & {
     package_label: string | null;
     price: string;
     stock: number;
+    shipping_weight_grams: number;
     is_active: number | boolean;
 };
 
@@ -97,8 +100,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const COUNTRY_PATTERN = /^[A-Z]{2}$/;
 
 export class OrderService {
-    private static readonly FREE_SHIPPING_LIMIT_MINOR = 500_000n; // 5000.00 RSD
-    private static readonly SHIPPING_PRICE_MINOR = 35_000n; // 350.00 RSD
+    private static readonly LEGACY_CARD_SHIPPING_PRICE_MINOR = 35_000n; // kept for future card re-enable
 
     public constructor(
         private db: Pool,
@@ -226,6 +228,7 @@ export class OrderService {
                 quantity: number;
                 unitPrice: string;
                 fiscalTaxLabel: string;
+                shippingWeightGrams: number;
             }> = [];
 
             // Ordered locking lowers the chance of deadlocks during concurrent checkout.
@@ -239,6 +242,7 @@ export class OrderService {
                         product_price,
                         fiscal_tax_label,
                         stock,
+                        shipping_weight_grams,
                         is_active
                     FROM product
                     WHERE product_id = ?
@@ -306,16 +310,22 @@ export class OrderService {
                     productName: selectedName,
                     quantity: item.quantity,
                     unitPrice: this.minorToDecimal(unitMinor),
-                    fiscalTaxLabel
+                    fiscalTaxLabel,
+                    shippingWeightGrams: product.shipping_weight_grams
                 });
             }
+
+            const totalWeightGrams = orderProducts.reduce(
+                (sum, product) => sum + product.shippingWeightGrams * product.quantity,
+                0
+            );
 
             const shippingMinor =
                 input.shippingMethod === ShippingMethod.IN_STORE
                     ? 0n
-                    : subtotalMinor >= OrderService.FREE_SHIPPING_LIMIT_MINOR
-                        ? 0n
-                        : OrderService.SHIPPING_PRICE_MINOR;
+                    : input.paymentMethod === PaymentMethod.CASH
+                        ? calculatePostaCcCodShippingMinor(subtotalMinor, totalWeightGrams)
+                        : OrderService.LEGACY_CARD_SHIPPING_PRICE_MINOR;
 
             const totalMinor = subtotalMinor + shippingMinor;
 

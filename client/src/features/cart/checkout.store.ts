@@ -1,8 +1,7 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 
-export type CheckoutShipping = "courier" | "pickup";
-export type CheckoutPayment = "card" | "cash";
+export type CheckoutShipping = "courier";
+export type CheckoutPayment = "cash";
 
 export type CheckoutForm = {
   firstName: string;
@@ -31,17 +30,12 @@ const initial: CheckoutForm = {
   city: "",
   postalCode: "",
   shippingMethod: "courier",
-  paymentMethod: "card",
+  paymentMethod: "cash",
   termsAccepted: false,
 };
 
-export const useCheckoutStore = create<CheckoutState>()(
-  persist(
-    (set) => ({
-      ...initial,
-      update: (patch) => set(patch),
-      reset: () => set(initial),
-    }),
-    { name: "angling-master-checkout" },
-  ),
-);
+export const useCheckoutStore = create<CheckoutState>()((set) => ({
+  ...initial,
+  update: (patch) => set(patch),
+  reset: () => set(initial),
+}));
