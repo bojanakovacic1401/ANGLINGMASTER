@@ -2,13 +2,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   adminErrorMessage,
   getAdminAuditLogs,
-  getAdminOrders,
-  getAdminPayments,
   getAdminShipments,
   getAdminUsers,
   type AdminAuditLog,
-  type AdminOrder,
-  type AdminPayment,
   type AdminShipment,
   type AdminUser,
 } from "@/features/admin/admin.service";
@@ -26,41 +22,6 @@ export function AdminUsersPage() {
         ["Aktivan", (item) => <AdminStatus value={item.isActive} />],
         ["Email", (item) => <AdminStatus value={item.emailVerifiedAt ? "verified" : "unverified"} />],
         ["MFA", (item) => <span className="text-white/55">{item.mfaEnabled ? "Uključen" : "Isključen"}</span>],
-      ]}
-    />
-  );
-}
-
-export function AdminOrdersPage() {
-  return (
-    <DataPage<AdminOrder>
-      title="Porudžbine"
-      description="Pregled kupaca, iznosa, plaćanja, dostave i statusa porudžbina."
-      load={async () => (await getAdminOrders({ page: 1, pageSize: 100 })).orders}
-      columns={[
-        ["Porudžbina", (item) => <><p className="font-black text-white">{item.orderNumber}</p><p className="mt-1 text-xs text-white/35">#{item.id}</p></>],
-        ["Kupac", (item) => <><p className="font-bold text-white/80">{item.customerName}</p><p className="mt-1 text-xs text-white/35">{item.customerEmail}</p></>],
-        ["Iznos", (item) => <span className="font-black text-brand-400">{item.totalAmount} {item.currency}</span>],
-        ["Status", (item) => <AdminStatus value={item.status} />],
-        ["Plaćanje", (item) => <AdminStatus value={item.paymentStatus} />],
-        ["Dostava", (item) => <span className="text-white/55">{item.shippingMethod}</span>],
-      ]}
-    />
-  );
-}
-
-export function AdminPaymentsPage() {
-  return (
-    <DataPage<AdminPayment>
-      title="Plaćanja"
-      description="Pregled payment provider zapisa i statusa naplate."
-      load={async () => (await getAdminPayments({ page: 1, pageSize: 100 })).payments}
-      columns={[
-        ["Porudžbina", (item) => <span className="font-black text-white">{item.orderNumber}</span>],
-        ["Provider", (item) => <span className="text-white/55">{item.provider}</span>],
-        ["Iznos", (item) => <span className="font-black text-brand-400">{item.amount} {item.currency}</span>],
-        ["Status", (item) => <AdminStatus value={item.status} />],
-        ["Datum", (item) => <span className="text-white/42">{formatDate(item.createdAt)}</span>],
       ]}
     />
   );

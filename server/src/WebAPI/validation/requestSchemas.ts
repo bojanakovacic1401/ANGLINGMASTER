@@ -491,7 +491,7 @@ export const validateLoginRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["email", "password", "mfaCode", "recoveryCode"],
+        ["email", "password", "mfaCode", "recoveryCode", "emailCode"],
         issues
     );
 
@@ -511,6 +511,9 @@ export const validateLoginRequest: RequestValidator = (req) => {
     });
     optionalString("body", body, "recoveryCode", issues, {
         pattern: RECOVERY_CODE_PATTERN
+    });
+    optionalString("body", body, "emailCode", issues, {
+        pattern: TOTP_PATTERN
     });
 
     return issues;
@@ -899,14 +902,18 @@ export const validateCheckoutRequest: RequestValidator = (req) => {
                 1,
                 4_294_967_295
             );
-            optionalInteger(
-                "body",
-                value,
-                "variantId",
-                issues,
-                1,
-                Number.MAX_SAFE_INTEGER
-            );
+            // Base products legitimately have no variant. Accept both an omitted
+            // variantId and an explicit null for backwards-compatible checkout clients.
+            if (value.variantId !== null) {
+                optionalInteger(
+                    "body",
+                    value,
+                    "variantId",
+                    issues,
+                    1,
+                    Number.MAX_SAFE_INTEGER
+                );
+            }
             requiredInteger(
                 "body",
                 value,
@@ -1103,7 +1110,7 @@ export const validateCreateRefundRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["items", "refundShipping", "reason", "operation", "password", "code", "recoveryCode"],
+        ["items", "refundShipping", "reason", "buyerId", "operation", "password", "code", "recoveryCode"],
         issues
     );
 
@@ -1156,6 +1163,11 @@ export const validateCreateRefundRequest: RequestValidator = (req) => {
         max: 500,
         nullable: true
     });
+    requiredString("body", body, "buyerId", issues, {
+        min: 4,
+        max: 20,
+        pattern: /^\d{2}:[^:\s\r\n]{1,17}$/
+    });
     optionalString("body", body, "operation", issues, {
         allowed: Object.values(RefundOperation)
     });
@@ -1201,9 +1213,10 @@ export const validateConfirmManualRefundRequest: RequestValidator = (req) => {
         ["providerRefundId", "password", "code", "recoveryCode"],
         issues
     );
-    requiredString("body", body, "providerRefundId", issues, {
+    optionalString("body", body, "providerRefundId", issues, {
         min: 1,
-        max: 180
+        max: 180,
+        nullable: true
     });
 
     validateAdminStepUpBody(body, issues);

@@ -64,6 +64,10 @@ export class PaymentController {
         next: NextFunction
     ): Promise<void> => {
         try {
+            if (!env.CARD_PAYMENTS_ENABLED) {
+                throw new HttpError(404, "Not found.");
+            }
+
             if (!req.user) {
                 throw new HttpError(401, "Authentication required.");
             }
@@ -91,6 +95,10 @@ export class PaymentController {
         next: NextFunction
     ): Promise<void> => {
         try {
+            if (!env.CARD_PAYMENTS_ENABLED) {
+                throw new HttpError(404, "Not found.");
+            }
+
             if (!Buffer.isBuffer(req.body)) {
                 throw new HttpError(
                     400,
@@ -139,7 +147,7 @@ export class PaymentController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            if (!this.paymentService.isMockGateway()) {
+            if (!env.CARD_PAYMENTS_ENABLED || !this.paymentService.isMockGateway()) {
                 throw new HttpError(404, "Not found.");
             }
 
@@ -170,7 +178,7 @@ export class PaymentController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            if (!this.paymentService.isMockGateway()) {
+            if (!env.CARD_PAYMENTS_ENABLED || !this.paymentService.isMockGateway()) {
                 throw new HttpError(404, "Not found.");
             }
 
@@ -225,6 +233,9 @@ export class PaymentController {
         res: Response,
         result: "success" | "failure"
     ): void {
+        if (!env.CARD_PAYMENTS_ENABLED) {
+            throw new HttpError(404, "Not found.");
+        }
         const rawReference =
             typeof req.body?.oid === "string"
                 ? req.body.oid
@@ -237,7 +248,7 @@ export class PaymentController {
             : "";
 
         const target = new URL(
-            "/payment/result",
+            "/nalog/porudzbine",
             env.CLIENT_ORIGIN
         );
 

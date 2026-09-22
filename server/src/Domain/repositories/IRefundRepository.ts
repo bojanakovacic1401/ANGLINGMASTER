@@ -18,6 +18,7 @@ export type RefundRecord = {
     amount: string;
     currency: string;
     reason: string | null;
+    buyerId: string | null;
     status: RefundStatus;
     failureReason: string | null;
     manualConfirmedBy: number | null;

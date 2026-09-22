@@ -112,6 +112,10 @@ export class PaymentService {
         this.validatePositiveId(orderId, "order id");
         this.validateIdempotencyKey(idempotencyKey);
 
+        if (!env.CARD_PAYMENTS_ENABLED) {
+            throw new HttpError(404, "Not found.");
+        }
+
         const order = await this.requireAccessibleOrder(
             requesterUserId,
             orderId,

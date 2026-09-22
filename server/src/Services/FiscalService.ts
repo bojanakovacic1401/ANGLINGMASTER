@@ -10,8 +10,10 @@ import {
     FiscalReceiptType
 } from "../Domain/enums/Fiscal";
 import {
+    OrderStatus,
     PaymentMethod,
-    PaymentStatus
+    PaymentStatus,
+    ShippingMethod
 } from "../Domain/enums/OrderStatus";
 import { RefundStatus } from "../Domain/enums/PaymentLifecycle";
 import {
@@ -24,6 +26,7 @@ import {
     FiscalIssueInput,
     FiscalLineItem,
     FiscalPaymentMethod,
+    FiscalProviderError,
     IFiscalProvider
 } from "../Integrations/fiscal/IFiscalProvider";
 import { HttpError } from "../Middleware/errorMiddleware";
@@ -64,6 +67,7 @@ type RefundFiscalRow = RowDataPacket & {
     currency: string;
     status: RefundStatus;
     fiscalization_required: number | boolean;
+    buyer_id: string | null;
     order_number: string;
     customer_email: string;
     payment_method: PaymentMethod;
@@ -79,6 +83,7 @@ type RefundFiscalItemRow = RowDataPacket & {
 
 type SaleFiscalReceiptRow = RowDataPacket & {
     fiscal_number: string;
+    provider_issued_at: string | null;
 };
 
 export class FiscalService {
@@ -121,14 +126,10 @@ export class FiscalService {
             throw new HttpError(404, "Order not found.");
         }
 
-        if (
-            order.paymentStatus !== PaymentStatus.PAID &&
-            order.paymentStatus !== PaymentStatus.PARTIALLY_REFUNDED &&
-            order.paymentStatus !== PaymentStatus.REFUNDED
-        ) {
+        if (!this.isSaleReadyForFiscalization(order)) {
             throw new HttpError(
                 409,
-                "A sale fiscal receipt can only be issued for an order whose original payment was confirmed."
+                "Sale is not ready for fiscalization. COD delivery has not reached the configured fiscal trigger, while other payment flows require confirmed payment."
             );
         }
 
@@ -152,6 +153,7 @@ export class FiscalService {
                 r.currency,
                 r.status,
                 r.fiscalization_required,
+                r.buyer_id,
                 o.order_number,
                 o.customer_email,
                 o.payment_method
@@ -251,14 +253,10 @@ export class FiscalService {
             throw new HttpError(404, "Order not found.");
         }
 
-        if (
-            order.paymentStatus !== PaymentStatus.PAID &&
-            order.paymentStatus !== PaymentStatus.PARTIALLY_REFUNDED &&
-            order.paymentStatus !== PaymentStatus.REFUNDED
-        ) {
+        if (!this.isSaleReadyForFiscalization(order)) {
             throw new HttpError(
                 409,
-                "Fiscal sale receipt cannot be issued before the original payment is confirmed."
+                "Fiscal sale receipt is not allowed yet. COD delivery has not reached the configured fiscal trigger, while other payment flows require confirmed payment."
             );
         }
 
@@ -345,7 +343,8 @@ export class FiscalService {
             currency: order.currency,
             paymentMethod,
             customerEmail: order.customerEmail,
-            items: fiscalItems
+            items: fiscalItems,
+            recoveryLookupFirst: Boolean(existing)
         };
 
         try {
@@ -355,7 +354,8 @@ export class FiscalService {
                 receipt.id,
                 issued.externalId,
                 issued.fiscalNumber,
-                issued.receiptUrl
+                issued.receiptUrl,
+                issued.providerIssuedAt
             );
 
             const updated = await this.receipts.findByIdempotencyKey(
@@ -407,6 +407,7 @@ export class FiscalService {
                 r.currency,
                 r.status,
                 r.fiscalization_required,
+                r.buyer_id,
                 o.order_number,
                 o.customer_email,
                 o.payment_method
@@ -441,6 +442,14 @@ export class FiscalService {
             );
         }
 
+        const buyerId = refund.buyer_id?.trim();
+        if (!buyerId) {
+            throw new HttpError(
+                409,
+                "Fiscal refund requires buyer identification."
+            );
+        }
+
         const existing = await this.receipts.findByIdempotencyKey(
             idempotencyKey
         );
@@ -451,7 +460,7 @@ export class FiscalService {
 
         const [saleReceiptRows] = await this.db.query<SaleFiscalReceiptRow[]>(
             `
-            SELECT fiscal_number
+            SELECT fiscal_number, provider_issued_at
             FROM fiscal_receipts
             WHERE order_id = ?
               AND receipt_type = ?
@@ -557,10 +566,18 @@ export class FiscalService {
             orderNumber: refund.order_number,
             amount: refund.amount,
             currency: refund.currency,
-            paymentMethod: this.mapPaymentMethod(refund.payment_method),
+            // COD refunds in this online-store workflow are returned by bank
+            // transfer. This also avoids the in-person cash Copy-Refund receipt
+            // flow, which requires a handwritten customer signature.
+            paymentMethod: refund.payment_method === PaymentMethod.CASH
+                ? "transfer"
+                : this.mapPaymentMethod(refund.payment_method),
             customerEmail: refund.customer_email,
             items: fiscalItems,
-            referencedFiscalNumber: saleReceiptRows[0].fiscal_number
+            buyerId,
+            referencedFiscalNumber: saleReceiptRows[0].fiscal_number,
+            referencedFiscalIssuedAt: saleReceiptRows[0].provider_issued_at,
+            recoveryLookupFirst: Boolean(existing)
         };
 
         try {
@@ -570,7 +587,8 @@ export class FiscalService {
                 receipt.id,
                 issued.externalId,
                 issued.fiscalNumber,
-                issued.receiptUrl
+                issued.receiptUrl,
+                issued.providerIssuedAt
             );
 
             const updated = await this.receipts.findByIdempotencyKey(
@@ -769,7 +787,9 @@ export class FiscalService {
         error: unknown
     ): Promise<void> {
         const nextAttempt = job.attempts + 1;
-        const terminal = nextAttempt >= job.max_attempts;
+        const terminal =
+            nextAttempt >= job.max_attempts ||
+            (error instanceof FiscalProviderError && !error.retryable);
         const delayMinutes = Math.min(60, 2 ** Math.min(nextAttempt, 6));
 
         await this.db.query<ResultSetHeader>(
@@ -806,7 +826,9 @@ export class FiscalService {
         error: unknown
     ): Promise<void> {
         const nextAttempt = job.attempts + 1;
-        const terminal = nextAttempt >= job.max_attempts;
+        const terminal =
+            nextAttempt >= job.max_attempts ||
+            (error instanceof FiscalProviderError && !error.retryable);
         const delayMinutes = Math.min(60, 2 ** Math.min(nextAttempt, 6));
 
         await this.db.query<ResultSetHeader>(
@@ -852,6 +874,35 @@ export class FiscalService {
                 "Fiscal line-item total does not match the expected total."
             );
         }
+    }
+
+    private isSaleReadyForFiscalization(order: {
+        paymentStatus: PaymentStatus;
+        paymentMethod: PaymentMethod;
+        shippingMethod: ShippingMethod;
+        status: OrderStatus;
+    }): boolean {
+        // Delivery COD follows an explicit fiscal trigger. Do not let an
+        // accidentally early payment flag bypass the configured boundary.
+        if (
+            order.paymentMethod === PaymentMethod.CASH &&
+            order.shippingMethod === ShippingMethod.DELIVERY
+        ) {
+            if (env.FISCAL_COD_SALE_TRIGGER === "dispatch") {
+                return (
+                    order.status === OrderStatus.SHIPPED ||
+                    order.status === OrderStatus.DELIVERED
+                );
+            }
+
+            return order.status === OrderStatus.DELIVERED;
+        }
+
+        return (
+            order.paymentStatus === PaymentStatus.PAID ||
+            order.paymentStatus === PaymentStatus.PARTIALLY_REFUNDED ||
+            order.paymentStatus === PaymentStatus.REFUNDED
+        );
     }
 
     private mapPaymentMethod(method: PaymentMethod): FiscalPaymentMethod {

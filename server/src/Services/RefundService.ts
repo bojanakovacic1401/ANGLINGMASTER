@@ -43,6 +43,7 @@ export type CreateRefundInput = {
     items: RefundRequestItem[];
     refundShipping?: boolean;
     reason?: string | null;
+    buyerId?: string | null;
     operation?: RefundOperation;
     /** Internal-only: false for payment reconciliation refunds that must not alter the fiscal sale. */
     fiscalizationRequired?: boolean;
@@ -130,8 +131,10 @@ export class RefundService {
         const refundShipping = input.refundShipping === true;
         const reason = this.normalizeReason(input.reason ?? null);
         const operation = input.operation ?? RefundOperation.RETURN;
-        const executionMode = this.gateway.refundExecutionMode;
         const fiscalizationRequired = input.fiscalizationRequired !== false;
+        const buyerId = fiscalizationRequired
+            ? this.normalizeBuyerId(input.buyerId ?? null)
+            : null;
 
         if (
             operation !== RefundOperation.RETURN &&
@@ -149,8 +152,10 @@ export class RefundService {
 
         const connection = await this.db.getConnection();
         let refundId: number;
-        let providerPaymentId: string;
+        let providerPaymentId: string | null = null;
         let providerName: string;
+        let orderPaymentMethod: PaymentMethod;
+        let executionMode: "automatic" | "manual";
         let amount: string;
         let currency: string;
         let providerRequestId: string;
@@ -191,31 +196,47 @@ export class RefundService {
             if (paymentRows.length === 0) {
                 throw new HttpError(
                     409,
-                    "Order does not have a refundable successful card payment."
+                    "Order does not have a refundable successful payment."
                 );
             }
 
             const payment = paymentRows[0];
+            orderPaymentMethod = payment.order_payment_method;
 
-            if (payment.order_payment_method !== PaymentMethod.CARD) {
-                throw new HttpError(
-                    409,
-                    "Only card payments are refunded through the payment gateway."
-                );
-            }
+            if (payment.order_payment_method === PaymentMethod.CARD) {
+                executionMode = this.gateway.refundExecutionMode;
 
-            if (payment.provider !== this.gateway.name) {
-                throw new HttpError(
-                    409,
-                    "The active payment gateway does not match the original payment provider."
-                );
-            }
+                if (payment.provider !== this.gateway.name) {
+                    throw new HttpError(
+                        409,
+                        "The active payment gateway does not match the original payment provider."
+                    );
+                }
 
-            if (!payment.provider_payment_id) {
-                throw new HttpError(
-                    409,
-                    "Payment provider transaction id is missing."
-                );
+                if (!payment.provider_payment_id) {
+                    throw new HttpError(
+                        409,
+                        "Payment provider transaction id is missing."
+                    );
+                }
+            } else if (payment.order_payment_method === PaymentMethod.CASH) {
+                executionMode = "manual";
+
+                if (payment.provider !== "cash") {
+                    throw new HttpError(
+                        409,
+                        "Cash payment ledger entry is missing or invalid."
+                    );
+                }
+
+                if (operation === RefundOperation.VOID) {
+                    throw new HttpError(
+                        409,
+                        "Cash-on-delivery refunds use the return operation, not payment void."
+                    );
+                }
+            } else {
+                throw new HttpError(409, "Unsupported payment method for refund.");
             }
 
             if (payment.payment_status === PaymentStatus.REFUNDED) {
@@ -380,10 +401,11 @@ export class RefundService {
                         amount,
                         currency,
                         reason,
+                        buyer_id,
                         status,
                         failure_reason
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     `,
                     [
                         payment.payment_id,
@@ -397,9 +419,12 @@ export class RefundService {
                         amount,
                         currency,
                         reason,
+                        buyerId,
                         RefundStatus.PENDING,
                         executionMode === "manual"
-                            ? "Manual provider action is required before confirmation."
+                            ? payment.order_payment_method === PaymentMethod.CASH
+                                ? "Return the money to the customer by bank transfer, then confirm the manual COD refund."
+                                : "Manual provider action is required before confirmation."
                             : null
                     ]
                 );
@@ -473,6 +498,7 @@ export class RefundService {
                 metadata: {
                     orderId,
                     provider: providerName,
+                    paymentMethod: orderPaymentMethod,
                     amount,
                     currency,
                     operation
@@ -480,6 +506,10 @@ export class RefundService {
             });
 
             return this.toView(pending);
+        }
+
+        if (!providerPaymentId) {
+            throw new HttpError(409, "Payment provider transaction id is missing.");
         }
 
         try {
@@ -589,7 +619,7 @@ export class RefundService {
         if (refund.executionMode === "manual") {
             throw new HttpError(
                 409,
-                "This refund must be completed in the OTP merchant portal and then confirmed through the manual-confirmation endpoint."
+                "This refund uses manual execution and must be completed before it is confirmed."
             );
         }
 
@@ -667,19 +697,27 @@ export class RefundService {
         this.validatePositiveId(adminUserId, "admin user id");
         this.validatePositiveId(refundId, "refund id");
 
-        const normalizedProviderRefundId = String(providerRefundId ?? "").trim();
+        const refund = await this.refunds.findById(refundId);
+
+        if (!refund) {
+            throw new HttpError(404, "Refund not found.");
+        }
+
+        const payment = await this.payments.findById(refund.paymentId);
+        if (!payment) {
+            throw new HttpError(409, "Original payment could not be resolved.");
+        }
+
+        const suppliedReference = String(providerRefundId ?? "").trim();
+        const normalizedProviderRefundId = payment.provider === "cash"
+            ? suppliedReference || `manual-cod-refund-${refundId}`
+            : suppliedReference;
 
         if (
             !normalizedProviderRefundId ||
             normalizedProviderRefundId.length > 180
         ) {
-            throw new HttpError(400, "Invalid provider refund transaction id.");
-        }
-
-        const refund = await this.refunds.findById(refundId);
-
-        if (!refund) {
-            throw new HttpError(404, "Refund not found.");
+            throw new HttpError(400, "Invalid refund confirmation reference.");
         }
 
         if (refund.executionMode !== "manual") {
@@ -718,6 +756,7 @@ export class RefundService {
             entityId: String(refundId),
             metadata: {
                 orderId: completed.orderId,
+                provider: payment.provider,
                 providerRefundId: normalizedProviderRefundId
             }
         });
@@ -1040,6 +1079,26 @@ export class RefundService {
         return Array.from(quantities.entries()).map(
             ([orderItemId, quantity]) => ({ orderItemId, quantity })
         );
+    }
+
+    private normalizeBuyerId(value: string | null): string {
+        const buyerId = String(value ?? "").trim();
+
+        if (!buyerId) {
+            throw new HttpError(
+                400,
+                "Buyer identification is required for a fiscal refund."
+            );
+        }
+
+        if (buyerId.length > 20 || !/^\d{2}:[^:\s\r\n]{1,17}$/.test(buyerId)) {
+            throw new HttpError(
+                400,
+                "Buyer identification must use the TaxCore code:value format and be at most 20 characters."
+            );
+        }
+
+        return buyerId;
     }
 
     private normalizeReason(value: string | null): string | null {

@@ -18,6 +18,7 @@ export type LoginPayload = {
   password: string;
   mfaCode?: string;
   recoveryCode?: string;
+  emailCode?: string;
 };
 
 export type RegisterPayload = {

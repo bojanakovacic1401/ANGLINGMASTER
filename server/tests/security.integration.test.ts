@@ -139,6 +139,7 @@ async function startApi(): Promise<void> {
                 JWT_SECRET,
                 DATA_ENCRYPTION_KEY,
                 PAYMENT_PROVIDER: "mock",
+                CARD_PAYMENTS_ENABLED: "true",
                 PAYMENT_WEBHOOK_SECRET,
                 TERMS_VERSION: "security-test",
                 EMAIL_PROVIDER: "console",

@@ -27,6 +27,7 @@ type FiscalReceiptRow = RowDataPacket & {
     status: FiscalReceiptStatus;
     failure_reason: string | null;
     issued_at: Date | null;
+    provider_issued_at: string | null;
     attempt_count: number;
     created_at: Date;
     updated_at: Date;
@@ -126,7 +127,8 @@ export class FiscalReceiptRepository implements IFiscalReceiptRepository {
         id: number,
         externalId: string,
         fiscalNumber: string,
-        receiptUrl: string | null
+        receiptUrl: string | null,
+        providerIssuedAt: string | null
     ): Promise<void> {
         await this.db.query<ResultSetHeader>(
             `
@@ -135,6 +137,7 @@ export class FiscalReceiptRepository implements IFiscalReceiptRepository {
                 external_id = ?,
                 fiscal_number = ?,
                 receipt_url = ?,
+                provider_issued_at = ?,
                 failure_reason = NULL,
                 issued_at = COALESCE(issued_at, CURRENT_TIMESTAMP),
                 last_attempt_at = CURRENT_TIMESTAMP
@@ -145,6 +148,7 @@ export class FiscalReceiptRepository implements IFiscalReceiptRepository {
                 externalId,
                 fiscalNumber,
                 receiptUrl,
+                providerIssuedAt,
                 id
             ]
         );
@@ -211,6 +215,7 @@ export class FiscalReceiptRepository implements IFiscalReceiptRepository {
                 status,
                 failure_reason,
                 issued_at,
+                provider_issued_at,
                 attempt_count,
                 created_at,
                 updated_at
@@ -234,6 +239,7 @@ export class FiscalReceiptRepository implements IFiscalReceiptRepository {
             status: row.status,
             failureReason: row.failure_reason,
             issuedAt: row.issued_at,
+            providerIssuedAt: row.provider_issued_at,
             attemptCount: row.attempt_count,
             createdAt: row.created_at,
             updatedAt: row.updated_at

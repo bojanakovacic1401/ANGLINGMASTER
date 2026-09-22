@@ -73,6 +73,10 @@ export class RefundController {
                         typeof req.body?.reason === "string"
                             ? req.body.reason
                             : null,
+                    buyerId:
+                        typeof req.body?.buyerId === "string"
+                            ? req.body.buyerId
+                            : null,
                     operation
                 }
             );

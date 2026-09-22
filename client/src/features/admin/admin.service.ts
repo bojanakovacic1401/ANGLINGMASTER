@@ -69,15 +69,114 @@ export type AdminOrder = {
   createdAt: string;
 };
 
-export type AdminPayment = {
-  id: number;
+
+export type AdminOrderDetail = {
+  order: {
+    id: number;
+    orderNumber: string;
+    userId: number | null;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    addressLine: string | null;
+    city: string | null;
+    postalCode: string | null;
+    countryCode: string;
+    subtotal: string;
+    shippingCost: string;
+    totalAmount: string;
+    currency: string;
+    status: string;
+    paymentStatus: string;
+    paymentMethod: string;
+    shippingMethod: string;
+    carrier: string | null;
+    trackingNumber: string | null;
+    trackingUrl: string | null;
+    createdAt: string | null;
+    updatedAt: string | null;
+  };
+  items: Array<{
+    id: number;
+    orderId: number;
+    productId: number;
+    variantId: number | null;
+    sku: string;
+    productName: string;
+    quantity: number;
+    unitPrice: string;
+    fiscalTaxLabel: string;
+  }>;
+};
+
+export type AdminStepUp = {
+  password: string;
+  code?: string;
+  recoveryCode?: string;
+};
+
+export type AdminRefund = {
+  refundId: number;
+  paymentId: number;
   orderId: number;
-  orderNumber: string;
-  provider: string;
+  providerRefundId: string | null;
+  operation: "return" | "void";
+  executionMode: "automatic" | "manual";
+  fiscalizationRequired: boolean;
+  itemsAmount: string;
+  shippingAmount: string;
   amount: string;
   currency: string;
-  status: string;
+  reason: string | null;
+  buyerId: string | null;
+  status: "pending" | "succeeded" | "failed";
+  failureReason: string | null;
+  manualConfirmedAt: string | null;
+  completedAt: string | null;
   createdAt: string;
+  updatedAt: string;
+  items: Array<{
+    refundItemId: number;
+    refundId: number;
+    orderItemId: number;
+    sku: string;
+    productName: string;
+    quantity: number;
+    unitPrice: string;
+    fiscalTaxLabel: string | null;
+  }>;
+};
+
+export type AdminShipmentDetail = {
+  shipment: {
+    id: number;
+    orderId: number;
+    provider: string;
+    providerShipmentId: string | null;
+    carrier: string;
+    trackingNumber: string;
+    trackingUrl: string | null;
+    cashOnDeliveryAmount: string;
+    currency: string;
+    status: string;
+    isCurrent: boolean;
+    lastEventAt: string | null;
+    shippedAt: string | null;
+    deliveredAt: string | null;
+    cancelledAt: string | null;
+    createdAt: string | null;
+    updatedAt: string | null;
+  };
+  events: Array<{
+    id: number;
+    shipmentId: number;
+    idempotencyKey: string;
+    status: string;
+    description: string | null;
+    location: string | null;
+    occurredAt: string | null;
+    createdAt: string | null;
+  }>;
 };
 
 export type AdminShipment = {
@@ -162,8 +261,85 @@ export async function getAdminOrders(params?: Record<string, string | number | b
   return data;
 }
 
-export async function getAdminPayments(params?: Record<string, string | number | boolean | undefined>) {
-  const { data } = await api.get<Paginated<{ payments: AdminPayment[] }>>("/admin/payments", { params });
+
+export async function getAdminOrderDetail(id: number) {
+  const { data } = await api.get<AdminOrderDetail>(`/orders/${id}`);
+  return data;
+}
+
+export async function confirmAdminCod(id: number) {
+  await api.patch(`/orders/admin/${id}/confirm-cod`);
+}
+
+export async function cancelAdminOrder(id: number, stepUp: AdminStepUp) {
+  await api.patch(`/orders/admin/${id}/cancel`, stepUp);
+}
+
+export async function markAdminCashPaid(id: number, stepUp: AdminStepUp) {
+  await api.patch(`/orders/admin/${id}/cash-paid`, stepUp);
+}
+
+export async function updateAdminOrderStatus(id: number, status: "processing" | "delivered") {
+  await api.patch(`/orders/admin/${id}/status`, { status });
+}
+
+export async function getAdminOrderRefunds(orderId: number) {
+  const { data } = await api.get<{ refunds: AdminRefund[] }>(`/refunds/orders/${orderId}`);
+  return data.refunds;
+}
+
+export async function createAdminCashRefund(
+  orderId: number,
+  payload: {
+    items: Array<{ orderItemId: number; quantity: number }>;
+    refundShipping: boolean;
+    reason?: string | null;
+    buyerId: string;
+  },
+  stepUp: AdminStepUp,
+) {
+  const { data } = await api.post<{ refund: AdminRefund }>(
+    `/refunds/admin/orders/${orderId}`,
+    { ...payload, operation: "return", ...stepUp },
+    { headers: { "Idempotency-Key": `admin-cash-refund-${crypto.randomUUID()}` } },
+  );
+  return data.refund;
+}
+
+export async function confirmAdminManualRefund(
+  refundId: number,
+  stepUp: AdminStepUp,
+  providerRefundId?: string | null,
+) {
+  const { data } = await api.post<{ refund: AdminRefund }>(
+    `/refunds/admin/${refundId}/confirm-manual`,
+    { providerRefundId: providerRefundId || null, ...stepUp },
+  );
+  return data.refund;
+}
+
+export async function getAdminOrderShipments(orderId: number) {
+  const { data } = await api.get<{ shipments: AdminShipmentDetail[] }>(`/shipping/orders/${orderId}`);
+  return data.shipments;
+}
+
+export async function createAdminShipment(
+  orderId: number,
+  payload: { carrier: string; trackingNumber: string; trackingUrl?: string | null },
+) {
+  const { data } = await api.post<AdminShipmentDetail>(`/shipping/admin/orders/${orderId}/shipments`, payload, {
+    headers: { "Idempotency-Key": `admin-shipment-${crypto.randomUUID()}` },
+  });
+  return data;
+}
+
+export async function updateAdminShipmentStatus(
+  shipmentId: number,
+  status: "in_transit" | "out_for_delivery" | "delivered" | "exception" | "returned" | "cancelled",
+) {
+  const { data } = await api.patch<AdminShipmentDetail>(`/shipping/admin/shipments/${shipmentId}/status`, { status }, {
+    headers: { "Idempotency-Key": `admin-shipment-status-${crypto.randomUUID()}` },
+  });
   return data;
 }
 

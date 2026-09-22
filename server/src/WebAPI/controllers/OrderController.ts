@@ -19,10 +19,6 @@ export class OrderController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            if (!req.user) {
-                throw new HttpError(401, "Authentication required.");
-            }
-
             const rawIdempotencyKey = req.headers["idempotency-key"];
 
             if (
@@ -36,7 +32,7 @@ export class OrderController {
             }
 
             const created = await this.orderService.createOrder(
-                req.user.id,
+                req.user?.id ?? null,
                 req.body,
                 rawIdempotencyKey.trim()
             );
@@ -145,7 +141,7 @@ export class OrderController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            const actorUserId = await this.requireFinancialAdmin(req);
+            const actorUserId = this.requireAdmin(req);
             const orderId = Number(req.params.id);
 
             await this.orderService.confirmCashOnDeliveryOrder(

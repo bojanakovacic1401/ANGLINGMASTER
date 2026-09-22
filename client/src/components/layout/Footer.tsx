@@ -1,4 +1,5 @@
 import {
+  Clock3,
   Facebook,
   Headphones,
   Instagram,
@@ -10,7 +11,7 @@ import {
   Trophy,
   Youtube,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import logo from "@/assets/logos/angling-master-logo.png";
 import { Container } from "./Container";
 
@@ -20,7 +21,6 @@ const legalLinks = [
   ["/pravila-i-obrasci/nacin-isporuke", "Način isporuke"],
   ["/pravila-i-obrasci/nacin-placanja", "Način plaćanja"],
   ["/pravila-i-obrasci/obavestenja", "Obaveštenja"],
-  ["/pravila-i-obrasci/obrazac-za-odustanak", "Obrazac za odustanak"],
 ] as const;
 
 const quickLinks = [
@@ -33,26 +33,31 @@ const quickLinks = [
 const benefits = [
   [Trophy, "Proveren kvalitet", "Od ribolovaca za ribolovce"],
   [Truck, "Brza dostava", "Širom Srbije"],
-  [ShieldCheck, "Sigurna kupovina", "Zaštićeni podaci i jasni uslovi"],
+  [ShieldCheck, "Sigurna kupovina", "100% bezbedno plaćanje"],
   [Headphones, "Podrška ribolovcima", "Tu smo za sva vaša pitanja"],
 ] as const;
 
 export function Footer() {
+  const { pathname } = useLocation();
+  const hideBenefits = pathname === "/o-nama";
+
   return (
     <footer className="mt-auto">
-      <section className="border-y border-[var(--border)] bg-[var(--surface)]">
-        <Container className="grid gap-x-8 gap-y-5 py-6 sm:grid-cols-2 xl:grid-cols-4 xl:py-7">
-          {benefits.map(([Icon, title, description]) => (
-            <div key={title} className="flex items-center gap-3.5">
-              <Icon size={30} strokeWidth={1.9} className="shrink-0 text-brand-500" />
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-[var(--text)]">{title}</h3>
-                <p className="mt-0.5 text-xs leading-5 text-[var(--text-muted)]">{description}</p>
+      {!hideBenefits ? (
+        <section className="border-y border-[var(--border)] bg-[var(--surface)]">
+          <Container className="grid gap-x-8 gap-y-5 py-6 sm:grid-cols-2 xl:grid-cols-4 xl:py-7">
+            {benefits.map(([Icon, title, description]) => (
+              <div key={title} className="flex items-center gap-3.5">
+                <Icon size={30} strokeWidth={1.9} className="shrink-0 text-brand-500" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-[var(--text)]">{title}</h3>
+                  <p className="mt-0.5 text-xs leading-5 text-[var(--text-muted)]">{description}</p>
+                </div>
               </div>
-            </div>
-          ))}
-        </Container>
-      </section>
+            ))}
+          </Container>
+        </section>
+      ) : null}
 
       <div className="brand-pattern bg-[var(--footer-bg)]">
         <Container className="relative grid gap-9 py-10 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-[1.15fr_.8fr_1fr_1.2fr_.9fr] 2xl:gap-11">
@@ -74,13 +79,9 @@ export function Footer() {
           <div>
             <h3 className="footer-title">Kontakt</h3>
             <div className="space-y-2.5 text-sm text-[var(--text-muted)]">
-              <a href="tel:+381693022235" className="footer-contact-row transition hover:text-brand-500">
+              <a href="tel:+381601234567" className="footer-contact-row transition hover:text-brand-500">
                 <Phone size={17} className="text-brand-500" />
-                Bogojevo: 069/30-222-35
-              </a>
-              <a href="tel:+381693022115" className="footer-contact-row transition hover:text-brand-500">
-                <Phone size={17} className="text-brand-500" />
-                Apatin: 069/30-22-115
+                +381 60 123 45 67
               </a>
               <a href="mailto:office@anglingmaster.rs" className="footer-contact-row transition hover:text-brand-500">
                 <Mail size={17} className="text-brand-500" />
@@ -88,7 +89,11 @@ export function Footer() {
               </a>
               <p className="footer-contact-row">
                 <MapPin size={17} className="text-brand-500" />
-                Bogojevo / Apatin
+                Beograd, Srbija
+              </p>
+              <p className="footer-contact-row">
+                <Clock3 size={17} className="text-brand-500" />
+                Pon - Pet: 08–16h
               </p>
             </div>
           </div>

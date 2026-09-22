@@ -150,7 +150,7 @@ export const legalContent: Record<string, LegalDocument> = {
       },
       {
         "type": "p",
-        "html": "Online plaćanje platnim karticama trenutno nije omogućeno."
+        "html": "Plaćanje se trenutno vrši pouzećem, prema uslovima prikazanim tokom poručivanja."
       },
       {
         "type": "p",
@@ -566,18 +566,6 @@ export const legalContent: Record<string, LegalDocument> = {
       {
         "type": "p",
         "html": "Kod ličnog preuzimanja porudžbine kupac plaćanje vrši u izabranom maloprodajnom objektu, u skladu sa načinima plaćanja dostupnim na tom prodajnom mestu."
-      },
-      {
-        "type": "h3",
-        "html": "Online kartično plaćanje"
-      },
-      {
-        "type": "p",
-        "html": "<strong>Online plaćanje platnim karticama trenutno nije omogućeno.</strong>"
-      },
-      {
-        "type": "p",
-        "html": "Angling Master neće od kupca putem internet prodavnice tražiti unos podataka platne kartice dok usluga bezbednog online kartičnog plaćanja ne bude zvanično uvedena."
       },
       {
         "type": "h3",

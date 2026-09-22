@@ -18,6 +18,7 @@ export type FiscalReceiptRecord = {
     status: FiscalReceiptStatus;
     failureReason: string | null;
     issuedAt: Date | null;
+    providerIssuedAt: string | null;
     attemptCount: number;
     createdAt: Date;
     updatedAt: Date;
@@ -44,7 +45,8 @@ export interface IFiscalReceiptRepository {
         id: number,
         externalId: string,
         fiscalNumber: string,
-        receiptUrl: string | null
+        receiptUrl: string | null,
+        providerIssuedAt: string | null
     ): Promise<void>;
 
     markFailed(id: number, reason: string): Promise<void>;

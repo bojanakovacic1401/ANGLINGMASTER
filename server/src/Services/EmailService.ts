@@ -1,5 +1,6 @@
 import { EmailTemplate } from "../Domain/enums/Email";
 import { Order } from "../Domain/models/Order";
+import { OrderItem } from "../Domain/models/OrderItem";
 import { Shipment } from "../Domain/models/Shipment";
 import { ShipmentStatus } from "../Domain/enums/Shipping";
 import { IEmailOutboxRepository } from "../Domain/repositories/IEmailOutboxRepository";
@@ -43,6 +44,35 @@ export class EmailService {
         );
     }
 
+    public async sendAdminLoginCode(
+        email: string,
+        code: string,
+        userId: number
+    ): Promise<void> {
+        await this.enqueue(
+            EmailTemplate.EMAIL_VERIFICATION,
+            email,
+            `admin-login-code/${userId}/${sha256(`${code}|${Date.now()}`)}`,
+            {
+                to: email,
+                subject: "AnglingMaster admin kod za prijavu",
+                text:
+                    `Vaš kod za admin prijavu je: ${code}\n\n` +
+                    "Kod važi 10 minuta i može da se iskoristi samo jednom. " +
+                    "Ako niste pokušali da se prijavite, promenite admin lozinku i proverite aktivne sesije.",
+                html: this.layout(
+                    "Kod za admin prijavu",
+                    `
+                    <p>Unesite sledeći kod da završite prijavu u AnglingMaster admin panel:</p>
+                    <p style="font-size:32px;font-weight:800;letter-spacing:8px;margin:24px 0;">${this.escape(code)}</p>
+                    <p class="muted">Kod važi 10 minuta i može da se iskoristi samo jednom.</p>
+                    <p class="muted">Ako niste pokušali da se prijavite, promenite admin lozinku i proverite aktivne sesije.</p>
+                    `
+                )
+            }
+        );
+    }
+
     public async sendPasswordReset(
         email: string,
         token: string
@@ -75,10 +105,17 @@ export class EmailService {
     }
 
     public async sendOrderCreated(
-        order: Order
+        order: Order,
+        items: OrderItem[] = []
     ): Promise<void> {
-        const orderUrl = this.orderUrl(order.id);
-        const total = `${order.totalAmount} ${order.currency}`;
+        const total = this.money(order.totalAmount, order.currency);
+        const subtotal = this.money(order.subtotal, order.currency);
+        const shipping = this.money(order.shippingCost, order.currency);
+        const address = this.deliveryAddress(order);
+        const itemsText = this.itemsText(items, order.currency);
+        const itemsHtml = this.itemsHtml(items, order.currency);
+        const accessText = this.orderAccessText(order);
+        const accessHtml = this.orderAccessHtml(order);
 
         await this.enqueue(
             EmailTemplate.ORDER_CREATED,
@@ -86,18 +123,117 @@ export class EmailService {
             `order-created/${order.orderNumber}`,
             {
                 to: order.customerEmail,
-                subject: `Primljena porudžbina ${order.orderNumber}`,
+                subject: `Porudžbina ${order.orderNumber} je primljena`,
                 text:
-                    `Porudžbina ${order.orderNumber} je primljena.\n` +
+                    `Poštovani ${order.customerName},\n\n` +
+                    `Primili smo vašu porudžbinu ${order.orderNumber}.\n` +
+                    "Status: porudžbina je primljena i evidentirana.\n\n" +
+                    `${itemsText ? `Artikli:\n${itemsText}\n\n` : ""}` +
+                    `Međuzbir: ${subtotal}\n` +
+                    `Dostava: ${shipping}\n` +
                     `Ukupno: ${total}\n` +
-                    `Status: ${order.status}\n` +
-                    `Pregled: ${orderUrl}`,
+                    `Plaćanje: ${this.paymentMethodText(order.paymentMethod)}\n` +
+                    `Isporuka: ${address}\n` +
+                    `${accessText}` +
+                    this.supportText(),
                 html: this.layout(
-                    "Porudžbina je primljena",
+                    `Porudžbina ${order.orderNumber} je primljena`,
                     `
-                    <p>Primili smo vašu porudžbinu <strong>${this.escape(order.orderNumber)}</strong>.</p>
-                    <p>Ukupan iznos: <strong>${this.escape(total)}</strong></p>
-                    ${this.button("Pregled porudžbine", orderUrl)}
+                    <p>Poštovani <strong>${this.escape(order.customerName)}</strong>,</p>
+                    <p>Hvala na porudžbini. Evidentirali smo je pod brojem <strong>${this.escape(order.orderNumber)}</strong>.</p>
+                    ${itemsHtml}
+                    ${this.summaryTable([
+                        ["Međuzbir", subtotal],
+                        ["Dostava", shipping],
+                        ["Ukupno", total, true]
+                    ])}
+                    <p style="margin:20px 0 0;line-height:1.6;">
+                        <strong>Plaćanje:</strong> ${this.escape(this.paymentMethodText(order.paymentMethod))}<br>
+                        <strong>Isporuka:</strong> ${this.escape(address)}
+                    </p>
+                    ${accessHtml}
+                    ${this.supportHtml()}
+                    `
+                )
+            }
+        );
+    }
+
+    public async sendOrderApproved(
+        order: Order
+    ): Promise<void> {
+        const orderUrl = this.orderUrl(order);
+
+        await this.enqueue(
+            EmailTemplate.ORDER_STATUS,
+            order.customerEmail,
+            `order-approved/${order.orderNumber}`,
+            {
+                to: order.customerEmail,
+                subject: `Porudžbina ${order.orderNumber} je odobrena`,
+                text:
+                    `Porudžbina ${order.orderNumber} je odobrena i prosleđena u obradu.` +
+                    this.optionalTextLink(orderUrl) +
+                    this.supportText(),
+                html: this.layout(
+                    "Porudžbina je odobrena",
+                    `
+                    <p>Vaša porudžbina <strong>${this.escape(order.orderNumber)}</strong> je odobrena.</p>
+                    <p>Porudžbina je prosleđena u obradu. Sledeće obaveštenje o dostavi dobićete kada pošiljka bude poslata i dobije broj za praćenje.</p>
+                    ${this.optionalButton("Pregled porudžbine", orderUrl)}
+                    ${this.guestOrderNote(order)}
+                    ${this.supportHtml()}
+                    `
+                )
+            }
+        );
+    }
+
+    public async sendAdminOrderCreated(
+        order: Order,
+        items: OrderItem[] = []
+    ): Promise<void> {
+        const recipient = env.ADMIN_ORDER_NOTIFICATION_EMAIL;
+        if (!recipient) return;
+
+        const adminUrl = new URL("/admin/porudzbine", env.CLIENT_ORIGIN);
+        adminUrl.searchParams.set("order", String(order.id));
+        const total = this.money(order.totalAmount, order.currency);
+        const address = this.deliveryAddress(order);
+        const itemsText = this.itemsText(items, order.currency);
+        const itemsHtml = this.itemsHtml(items, order.currency);
+
+        await this.enqueue(
+            EmailTemplate.ORDER_CREATED,
+            recipient,
+            `admin-order-created/${order.orderNumber}`,
+            {
+                to: recipient,
+                subject: `Nova porudžbina ${order.orderNumber} — ${total}`,
+                text:
+                    `Nova porudžbina ${order.orderNumber}.\n` +
+                    `Kupac: ${order.customerName}\n` +
+                    `Email: ${order.customerEmail}\n` +
+                    `Telefon: ${order.customerPhone}\n` +
+                    `Isporuka: ${address}\n` +
+                    `Plaćanje: ${this.paymentMethodText(order.paymentMethod)}\n` +
+                    `${itemsText ? `Artikli:\n${itemsText}\n` : ""}` +
+                    `Ukupno: ${total}\n` +
+                    `Admin: ${adminUrl.toString()}`,
+                html: this.layout(
+                    `Nova porudžbina ${order.orderNumber}`,
+                    `
+                    <p>Primljena je nova porudžbina.</p>
+                    <p style="line-height:1.7;">
+                        <strong>Kupac:</strong> ${this.escape(order.customerName)}<br>
+                        <strong>Email:</strong> ${this.escape(order.customerEmail)}<br>
+                        <strong>Telefon:</strong> ${this.escape(order.customerPhone)}<br>
+                        <strong>Isporuka:</strong> ${this.escape(address)}<br>
+                        <strong>Plaćanje:</strong> ${this.escape(this.paymentMethodText(order.paymentMethod))}
+                    </p>
+                    ${itemsHtml}
+                    <p style="font-size:18px;margin:20px 0;"><strong>Ukupno: ${this.escape(total)}</strong></p>
+                    ${this.button("Otvori porudžbinu u adminu", adminUrl.toString())}
                     `
                 )
             }
@@ -107,7 +243,7 @@ export class EmailService {
     public async sendPaymentPaid(
         order: Order
     ): Promise<void> {
-        const orderUrl = this.orderUrl(order.id);
+        const orderUrl = this.orderUrl(order);
 
         await this.enqueue(
             EmailTemplate.PAYMENT_PAID,
@@ -118,14 +254,15 @@ export class EmailService {
                 subject: `Plaćanje potvrđeno: ${order.orderNumber}`,
                 text:
                     `Plaćanje za porudžbinu ${order.orderNumber} je potvrđeno.\n` +
-                    `Iznos: ${order.totalAmount} ${order.currency}\n` +
-                    `Pregled: ${orderUrl}`,
+                    `Iznos: ${this.money(order.totalAmount, order.currency)}\n` +
+                    this.optionalTextLink(orderUrl),
                 html: this.layout(
                     "Plaćanje je potvrđeno",
                     `
                     <p>Uspešno je potvrđeno plaćanje porudžbine <strong>${this.escape(order.orderNumber)}</strong>.</p>
-                    <p>Iznos: <strong>${this.escape(`${order.totalAmount} ${order.currency}`)}</strong></p>
-                    ${this.button("Pregled porudžbine", orderUrl)}
+                    <p>Iznos: <strong>${this.escape(this.money(order.totalAmount, order.currency))}</strong></p>
+                    ${this.optionalButton("Pregled porudžbine", orderUrl)}
+                    ${this.guestOrderNote(order)}
                     `
                 )
             }
@@ -135,7 +272,7 @@ export class EmailService {
     public async sendPaymentFailed(
         order: Order
     ): Promise<void> {
-        const orderUrl = this.orderUrl(order.id);
+        const orderUrl = this.orderUrl(order);
 
         await this.enqueue(
             EmailTemplate.PAYMENT_FAILED,
@@ -145,14 +282,15 @@ export class EmailService {
                 to: order.customerEmail,
                 subject: `Plaćanje nije uspelo: ${order.orderNumber}`,
                 text:
-                    `Plaćanje za porudžbinu ${order.orderNumber} nije uspešno završeno.\n` +
-                    `Pregled: ${orderUrl}`,
+                    `Plaćanje za porudžbinu ${order.orderNumber} nije uspešno završeno.` +
+                    this.optionalTextLink(orderUrl),
                 html: this.layout(
                     "Plaćanje nije završeno",
                     `
                     <p>Plaćanje za porudžbinu <strong>${this.escape(order.orderNumber)}</strong> nije uspešno završeno.</p>
                     <p>Ako i dalje želite proizvode, proverite status porudžbine i pokušajte ponovo ako je plaćanje još dostupno.</p>
-                    ${this.button("Pregled porudžbine", orderUrl)}
+                    ${this.optionalButton("Pregled porudžbine", orderUrl)}
+                    ${this.guestOrderNote(order)}
                     `
                 )
             }
@@ -164,7 +302,7 @@ export class EmailService {
         amount: string,
         refundId: number
     ): Promise<void> {
-        const orderUrl = this.orderUrl(order.id);
+        const orderUrl = this.orderUrl(order);
 
         await this.enqueue(
             EmailTemplate.ORDER_STATUS,
@@ -175,15 +313,16 @@ export class EmailService {
                 subject: `Povraćaj sredstava: ${order.orderNumber}`,
                 text:
                     `Povraćaj sredstava za porudžbinu ${order.orderNumber} je odobren.\n` +
-                    `Iznos: ${amount} ${order.currency}\n` +
-                    `Pregled: ${orderUrl}`,
+                    `Iznos: ${this.money(amount, order.currency)}` +
+                    this.optionalTextLink(orderUrl),
                 html: this.layout(
                     "Povraćaj sredstava je odobren",
                     `
                     <p>Odobren je povraćaj sredstava za porudžbinu <strong>${this.escape(order.orderNumber)}</strong>.</p>
-                    <p>Iznos povraćaja: <strong>${this.escape(`${amount} ${order.currency}`)}</strong></p>
+                    <p>Iznos povraćaja: <strong>${this.escape(this.money(amount, order.currency))}</strong></p>
                     <p class="muted">Vreme kada će sredstva biti vidljiva na kartici zavisi od banke izdavaoca kartice.</p>
-                    ${this.button("Pregled porudžbine", orderUrl)}
+                    ${this.optionalButton("Pregled porudžbine", orderUrl)}
+                    ${this.guestOrderNote(order)}
                     `
                 )
             }
@@ -193,7 +332,13 @@ export class EmailService {
     public async sendOrderStatus(
         order: Order
     ): Promise<void> {
-        const orderUrl = this.orderUrl(order.id);
+        // "processing" is an internal workflow state. Customers already receive
+        // the explicit approval email, so do not send a redundant status email.
+        if (order.status === "processing") {
+            return;
+        }
+
+        const orderUrl = this.orderUrl(order);
         const statusText = this.orderStatusText(order.status);
 
         await this.enqueue(
@@ -204,14 +349,15 @@ export class EmailService {
                 to: order.customerEmail,
                 subject: `Porudžbina ${order.orderNumber}: ${statusText}`,
                 text:
-                    `Status porudžbine ${order.orderNumber}: ${statusText}.\n` +
-                    `Pregled: ${orderUrl}`,
+                    `Status porudžbine ${order.orderNumber}: ${statusText}.` +
+                    this.optionalTextLink(orderUrl),
                 html: this.layout(
                     "Promena statusa porudžbine",
                     `
                     <p>Porudžbina <strong>${this.escape(order.orderNumber)}</strong> sada ima status:</p>
                     <p><strong>${this.escape(statusText)}</strong></p>
-                    ${this.button("Pregled porudžbine", orderUrl)}
+                    ${this.optionalButton("Pregled porudžbine", orderUrl)}
+                    ${this.guestOrderNote(order)}
                     `
                 )
             }
@@ -227,7 +373,7 @@ export class EmailService {
             return;
         }
 
-        const orderUrl = this.orderUrl(order.id);
+        const orderUrl = this.orderUrl(order);
         const trackingLine = shipment.trackingUrl
             ? `\nPraćenje: ${shipment.trackingUrl}`
             : "";
@@ -243,8 +389,8 @@ export class EmailService {
                 text:
                     `Status dostave za porudžbinu ${order.orderNumber}: ${statusText}.\n` +
                     `Kurirska služba: ${shipment.carrier}\n` +
-                    `Broj za praćenje: ${shipment.trackingNumber}${trackingLine}\n` +
-                    `Porudžbina: ${orderUrl}`,
+                    `Broj za praćenje: ${shipment.trackingNumber}${trackingLine}` +
+                    this.optionalTextLink(orderUrl),
                 html: this.layout(
                     "Promena statusa dostave",
                     `
@@ -253,7 +399,8 @@ export class EmailService {
                     <p>Kurirska služba: <strong>${this.escape(shipment.carrier)}</strong><br>
                     Broj za praćenje: <strong>${this.escape(shipment.trackingNumber)}</strong></p>
                     ${shipment.trackingUrl ? this.button("Prati pošiljku", shipment.trackingUrl) : ""}
-                    ${this.button("Pregled porudžbine", orderUrl)}
+                    ${this.optionalButton("Pregled porudžbine", orderUrl)}
+                    ${this.guestOrderNote(order)}
                     `
                 )
             }
@@ -523,7 +670,11 @@ export class EmailService {
     ): Promise<void> {
         const normalizedRecipient = recipient.trim().toLowerCase();
 
-        if (!normalizedRecipient || normalizedRecipient.length > 320) {
+        if (
+            !normalizedRecipient ||
+            normalizedRecipient.length > 320 ||
+            !this.isEmailAddress(normalizedRecipient)
+        ) {
             throw new Error("Invalid email recipient.");
         }
 
@@ -531,17 +682,173 @@ export class EmailService {
             throw new Error("Invalid email dedupe key.");
         }
 
+        const subject = message.subject.trim();
+        const text = message.text.trim();
+
+        if (
+            !subject ||
+            subject.length > 250 ||
+            /[\r\n]/.test(subject) ||
+            !text ||
+            text.length > 100_000 ||
+            (message.html !== undefined && message.html.length > 250_000)
+        ) {
+            throw new Error("Invalid email message.");
+        }
+
+        const normalizedMessage: EmailMessage = {
+            ...message,
+            to: normalizedRecipient,
+            subject,
+            text
+        };
+
         await this.outbox.enqueue({
             recipient: normalizedRecipient,
             template,
-            encryptedPayload: encryptSecret(JSON.stringify(message)),
+            encryptedPayload: encryptSecret(JSON.stringify(normalizedMessage)),
             dedupeKey,
             maxAttempts: 8
         });
     }
 
-    private orderUrl(orderId: number): string {
-        return new URL(`/account/orders/${orderId}`, env.CLIENT_ORIGIN).toString();
+    private isEmailAddress(value: string): boolean {
+        return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value) &&
+            !/[\r\n]/.test(value);
+    }
+
+    private orderUrl(order: Order): string | null {
+        if (order.userId === null) {
+            return null;
+        }
+
+        const url = new URL("/nalog/porudzbine", env.CLIENT_ORIGIN);
+        url.searchParams.set("order", order.orderNumber);
+        return url.toString();
+    }
+
+    private optionalTextLink(url: string | null): string {
+        return url ? `\nPregled porudžbine: ${url}` : "";
+    }
+
+    private optionalButton(label: string, url: string | null): string {
+        return url ? this.button(label, url) : "";
+    }
+
+    private guestOrderNote(order: Order): string {
+        if (order.userId !== null) {
+            return "";
+        }
+
+        return `<p style="font-size:13px;color:#666;line-height:1.6;margin-top:20px;">Sačuvajte broj porudžbine <strong>${this.escape(order.orderNumber)}</strong>. O svim važnim promenama statusa obavestićemo vas emailom.</p>`;
+    }
+
+    private orderAccessText(order: Order): string {
+        const url = this.orderUrl(order);
+
+        if (url) {
+            return `\nPregled porudžbine: ${url}\n`;
+        }
+
+        return `\nSačuvajte broj porudžbine ${order.orderNumber}. O važnim promenama statusa obavestićemo vas emailom.\n`;
+    }
+
+    private orderAccessHtml(order: Order): string {
+        const url = this.orderUrl(order);
+
+        if (url) {
+            return this.button("Pregled porudžbine", url);
+        }
+
+        return this.guestOrderNote(order);
+    }
+
+    private paymentMethodText(method: string): string {
+        return method === "cash" ? "Pouzećem" : "Kartično plaćanje";
+    }
+
+    private deliveryAddress(order: Order): string {
+        if (order.shippingMethod === "store") {
+            return "Preuzimanje u prodavnici";
+        }
+
+        return [order.addressLine, order.postalCode, order.city, order.countryCode]
+            .filter((value): value is string => Boolean(value?.trim()))
+            .join(", ") || "Adresa nije dostupna";
+    }
+
+    private money(value: string, currency: string): string {
+        const numeric = Number(value);
+
+        if (!Number.isFinite(numeric)) {
+            return `${value} ${currency}`;
+        }
+
+        return `${new Intl.NumberFormat("sr-RS", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        }).format(numeric)} ${currency}`;
+    }
+
+    private itemsText(items: OrderItem[], currency: string): string {
+        return items
+            .map((item) => {
+                const lineTotal = Number(item.unitPrice) * item.quantity;
+                const total = Number.isFinite(lineTotal)
+                    ? this.money(lineTotal.toFixed(2), currency)
+                    : this.money(item.unitPrice, currency);
+                return `${item.quantity} × ${item.productName} (${item.sku}) — ${total}`;
+            })
+            .join("\n");
+    }
+
+    private itemsHtml(items: OrderItem[], currency: string): string {
+        if (items.length === 0) {
+            return "";
+        }
+
+        const rows = items.map((item) => {
+            const lineTotal = Number(item.unitPrice) * item.quantity;
+            const total = Number.isFinite(lineTotal)
+                ? this.money(lineTotal.toFixed(2), currency)
+                : this.money(item.unitPrice, currency);
+
+            return `
+                <tr>
+                    <td style="padding:10px 0;border-bottom:1px solid #eee;vertical-align:top;">
+                        <strong>${this.escape(item.productName)}</strong><br>
+                        <span style="font-size:12px;color:#777;">${this.escape(item.sku)}</span>
+                    </td>
+                    <td style="padding:10px 12px;border-bottom:1px solid #eee;text-align:center;vertical-align:top;white-space:nowrap;">${item.quantity} ×</td>
+                    <td style="padding:10px 0;border-bottom:1px solid #eee;text-align:right;vertical-align:top;white-space:nowrap;">${this.escape(total)}</td>
+                </tr>`;
+        }).join("");
+
+        return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:22px 0;">${rows}</table>`;
+    }
+
+    private summaryTable(rows: Array<[string, string, boolean?]>): string {
+        const html = rows.map(([label, value, strong]) => `
+            <tr>
+                <td style="padding:6px 0;${strong ? "font-weight:700;font-size:17px;" : ""}">${this.escape(label)}</td>
+                <td style="padding:6px 0;text-align:right;${strong ? "font-weight:700;font-size:17px;" : ""}">${this.escape(value)}</td>
+            </tr>`).join("");
+
+        return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:18px 0;">${html}</table>`;
+    }
+
+    private supportText(): string {
+        return env.EMAIL_REPLY_TO
+            ? `\nZa pitanja odgovorite na ovaj email ili pišite na ${env.EMAIL_REPLY_TO}.`
+            : "";
+    }
+
+    private supportHtml(): string {
+        if (!env.EMAIL_REPLY_TO) {
+            return "";
+        }
+
+        return `<p style="font-size:13px;color:#666;line-height:1.6;margin-top:24px;">Za pitanja odgovorite na ovaj email ili pišite na <strong>${this.escape(env.EMAIL_REPLY_TO)}</strong>.</p>`;
     }
 
     private shipmentStatusText(status: ShipmentStatus): string {

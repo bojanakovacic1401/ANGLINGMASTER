@@ -21,6 +21,7 @@ import { IShippingProvider } from "../Integrations/shipping/IShippingProvider";
 import { HttpError } from "../Middleware/errorMiddleware";
 import { env } from "../config/env";
 import { EmailService } from "./EmailService";
+import { enqueueFiscalSaleJob } from "./FiscalJobQueue";
 
 export type CreateShipmentInput = {
     carrier: string;
@@ -155,8 +156,18 @@ export class ShippingService {
             currency: "RSD"
         });
 
+        // In manual mode the merchant enters the tracking number only after
+        // creating/handing over the parcel in the courier system. Therefore
+        // saving that tracking number also means "sent" and avoids another
+        // redundant admin click. API-based providers can still start at
+        // label_created and advance from provider events.
+        const initialStatus = this.shippingProvider.name === "manual"
+            ? ShipmentStatus.IN_TRANSIT
+            : ShipmentStatus.LABEL_CREATED;
+
         const connection = await this.db.getConnection();
         let shipmentId = 0;
+        let createdEventId = 0;
         let createdNew = false;
 
         try {
@@ -260,9 +271,10 @@ export class ShippingService {
                     currency,
                     status,
                     is_current,
-                    last_event_at
+                    last_event_at,
+                    shipped_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, TRUE, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, TRUE, ?, ?)
                 `,
                 [
                     orderId,
@@ -273,15 +285,16 @@ export class ShippingService {
                     providerShipment.trackingNumber,
                     providerShipment.trackingUrl,
                     cashOnDeliveryAmount,
-                    ShipmentStatus.LABEL_CREATED,
-                    occurredAt
+                    initialStatus,
+                    occurredAt,
+                    initialStatus === ShipmentStatus.IN_TRANSIT ? occurredAt : null
                 ]
             );
 
             shipmentId = result.insertId;
             createdNew = true;
 
-            await connection.query<ResultSetHeader>(
+            const [eventResult] = await connection.query<ResultSetHeader>(
                 `
                 INSERT INTO shipment_events
                 (
@@ -297,19 +310,27 @@ export class ShippingService {
                 [
                     shipmentId,
                     `shipment-created:${shipmentId}`,
-                    ShipmentStatus.LABEL_CREATED,
-                    "Shipment record created.",
+                    initialStatus,
+                    initialStatus === ShipmentStatus.IN_TRANSIT
+                        ? "Tracking number saved; parcel marked as sent."
+                        : "Shipment record created.",
                     occurredAt
                 ]
             );
+            createdEventId = eventResult.insertId;
 
             await connection.query<ResultSetHeader>(
                 `
                 UPDATE orders
                 SET
                     status = CASE
+                        WHEN ? = ? THEN ?
                         WHEN status = ? THEN ?
                         ELSE status
+                    END,
+                    shipped_at = CASE
+                        WHEN ? = ? THEN COALESCE(shipped_at, ?)
+                        ELSE shipped_at
                     END,
                     carrier = ?,
                     tracking_number = ?,
@@ -317,14 +338,29 @@ export class ShippingService {
                 WHERE order_id = ?
                 `,
                 [
+                    initialStatus,
+                    ShipmentStatus.IN_TRANSIT,
+                    OrderStatus.SHIPPED,
                     OrderStatus.CONFIRMED,
                     OrderStatus.PROCESSING,
+                    initialStatus,
+                    ShipmentStatus.IN_TRANSIT,
+                    occurredAt,
                     providerShipment.carrier,
                     providerShipment.trackingNumber,
                     providerShipment.trackingUrl,
                     orderId
                 ]
             );
+
+            if (
+                initialStatus === ShipmentStatus.IN_TRANSIT &&
+                env.FISCAL_COD_SALE_TRIGGER === "dispatch" &&
+                lockedOrder.payment_method === PaymentMethod.CASH &&
+                lockedOrder.shipping_method === ShippingMethod.DELIVERY
+            ) {
+                await enqueueFiscalSaleJob(connection, orderId);
+            }
 
             await connection.commit();
         } catch (error) {
@@ -352,7 +388,28 @@ export class ShippingService {
             connection.release();
         }
 
+        const createdShipment = await this.getShipmentWithEvents(shipmentId);
+
         if (createdNew) {
+            if (initialStatus === ShipmentStatus.IN_TRANSIT && createdEventId > 0) {
+                const refreshedOrder = await this.orderRepository.findById(orderId);
+                if (refreshedOrder) {
+                    try {
+                        await this.emailService.sendShipmentUpdate(
+                            refreshedOrder,
+                            createdShipment.shipment,
+                            createdEventId
+                        );
+                    } catch (emailError) {
+                        console.error(
+                            "Failed to queue initial shipping email",
+                            shipmentId,
+                            emailError
+                        );
+                    }
+                }
+            }
+
             await this.safeAudit({
                 actorUserId,
                 action: "shipment.created",
@@ -362,12 +419,13 @@ export class ShippingService {
                     orderId,
                     provider: this.shippingProvider.name,
                     carrier: providerShipment.carrier,
-                    trackingNumber: providerShipment.trackingNumber
+                    trackingNumber: providerShipment.trackingNumber,
+                    initialStatus
                 }
             });
         }
 
-        return this.getShipmentWithEvents(shipmentId);
+        return createdShipment;
     }
 
     public async updateShipmentStatus(
@@ -631,6 +689,26 @@ export class ShippingService {
                     `,
                     [OrderStatus.PROCESSING, orderId]
                 );
+            }
+
+            // COD fiscal timing is an explicit compliance/business setting.
+            // Different approved ESIR/accounting setups can require the sale to
+            // be queued at dispatch or only when delivery is confirmed. Never
+            // couple fiscalization to later carrier remittance. Queueing itself
+            // is idempotent per order.
+            const reachedCodFiscalTrigger =
+                env.FISCAL_COD_SALE_TRIGGER === "dispatch"
+                    ? status === ShipmentStatus.IN_TRANSIT ||
+                      status === ShipmentStatus.OUT_FOR_DELIVERY ||
+                      status === ShipmentStatus.DELIVERED
+                    : status === ShipmentStatus.DELIVERED;
+
+            if (
+                reachedCodFiscalTrigger &&
+                orderRows[0].payment_method === PaymentMethod.CASH &&
+                orderRows[0].shipping_method === ShippingMethod.DELIVERY
+            ) {
+                await enqueueFiscalSaleJob(connection, orderId);
             }
 
             await connection.commit();

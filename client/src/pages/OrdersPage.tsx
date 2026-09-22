@@ -32,7 +32,8 @@ export function OrdersPage() {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const createdId = Number(searchParams.get("created"));
+  const createdReference = searchParams.get("created")?.trim() ?? "";
+  const focusedOrderReference = searchParams.get("order")?.trim() || createdReference;
 
   useEffect(() => {
     if (!user) {
@@ -51,14 +52,14 @@ export function OrdersPage() {
     <>
       <PageHero title="Moje porudžbine" description="Porudžbine i statusi se učitavaju direktno iz baze." />
       <Container className="py-10 sm:py-12 lg:py-14">
-        {createdId > 0 ? <div className="mb-6 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">Porudžbina #{createdId} je kreirana.</div> : null}
+        {createdReference ? <div className="mb-6 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">Porudžbina je uspešno kreirana.</div> : null}
         {loading ? <div className="grid min-h-[320px] place-items-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div> : error ? <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-5 text-sm font-semibold text-rose-500">{error}</div> : orders.length ? (
           <div className="space-y-4">
             {orders.map((order) => (
-              <article key={order.id} className="rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-soft dark:shadow-soft-dark sm:p-6">
+              <article key={order.id} className={`rounded-[22px] border bg-[var(--surface)] p-5 shadow-soft transition dark:shadow-soft-dark sm:p-6 ${focusedOrderReference === order.orderNumber ? "border-brand-500 ring-2 ring-brand-500/15" : "border-[var(--border)]"}`}>
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-500">Porudžbina #{order.id}</p><h2 className="mt-1 text-lg font-black text-[var(--text)]">{order.orderNumber}</h2><p className="mt-1 text-xs text-[var(--text-muted)]">{order.createdAt ? new Date(order.createdAt).toLocaleString("sr-RS") : ""}</p></div>
-                  <div className="sm:text-right"><p className="text-2xl font-black text-brand-500">{formatPrice(Number(order.totalAmount))}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{order.paymentMethod === "card" ? "Kartica" : "Pouzećem"} · {order.shippingMethod === "delivery" ? "Dostava" : "Preuzimanje"}</p></div>
+                  <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-500">Porudžbina</p><h2 className="mt-1 break-all text-lg font-black text-[var(--text)]">{order.orderNumber}</h2><p className="mt-1 text-xs text-[var(--text-muted)]">{order.createdAt ? new Date(order.createdAt).toLocaleString("sr-RS") : ""}</p></div>
+                  <div className="sm:text-right"><p className="text-2xl font-black text-brand-500">{formatPrice(Number(order.totalAmount))}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{order.paymentMethod === "cash" ? "Pouzećem" : "Plaćanje"} · {order.shippingMethod === "delivery" ? "Dostava" : "Preuzimanje"}</p></div>
                 </div>
                 <div className="mt-5 grid gap-3 sm:grid-cols-3"><Info label="Status" value={statusLabels[order.status] ?? order.status} /><Info label="Plaćanje" value={paymentLabels[order.paymentStatus] ?? order.paymentStatus} /><Info label="Dostava" value={Number(order.shippingCost) === 0 ? "Besplatno" : formatPrice(Number(order.shippingCost))} /></div>
               </article>

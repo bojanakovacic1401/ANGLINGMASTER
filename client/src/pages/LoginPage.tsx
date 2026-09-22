@@ -19,7 +19,7 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [needsMfa, setNeedsMfa] = useState(false);
-  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+  const [secondFactorMode, setSecondFactorMode] = useState<"email" | "authenticator" | "recovery">("authenticator");
   const [secondFactor, setSecondFactor] = useState("");
   const [needsVerification, setNeedsVerification] = useState(false);
   const [verificationStatus, setVerificationStatus] = useState("");
@@ -35,9 +35,11 @@ export function LoginPage() {
         email: email.trim(),
         password,
         ...(needsMfa && secondFactor.trim()
-          ? useRecoveryCode
+          ? secondFactorMode === "recovery"
             ? { recoveryCode: secondFactor.trim() }
-            : { mfaCode: secondFactor.trim() }
+            : secondFactorMode === "email"
+              ? { emailCode: secondFactor.trim() }
+              : { mfaCode: secondFactor.trim() }
           : {}),
       });
 
@@ -53,9 +55,20 @@ export function LoginPage() {
       }
     } catch (requestError) {
       const message = authErrorMessage(requestError);
-      if (/mfa|second factor|recovery code/i.test(message)) {
+      if (message === "ADMIN_EMAIL_CODE_REQUIRED") {
         setNeedsMfa(true);
         setNeedsVerification(false);
+        setSecondFactorMode("email");
+        setSecondFactor("");
+        setError("");
+      } else if (/invalid admin email code/i.test(message)) {
+        setNeedsMfa(true);
+        setSecondFactorMode("email");
+        setError("Email kod nije ispravan ili je istekao. Pokušaj ponovo.");
+      } else if (/mfa|second factor|recovery code/i.test(message)) {
+        setNeedsMfa(true);
+        setNeedsVerification(false);
+        setSecondFactorMode("authenticator");
         setError("Unesi kod iz authenticator aplikacije ili recovery kod.");
       } else if (/email verification/i.test(message)) {
         setNeedsVerification(true);
@@ -118,24 +131,57 @@ export function LoginPage() {
               <ShieldCheck size={18} className="text-brand-500" />
               Dvofaktorska prijava
             </div>
+            {secondFactorMode === "email" ? (
+              <p className="mb-3 text-xs leading-5 text-[var(--text-muted)]">
+                Poslali smo 6-cifreni kod na sigurnosni email administratora podešen u server konfiguraciji. Kod važi 10 minuta.
+              </p>
+            ) : null}
             <Input
-              label={useRecoveryCode ? "Recovery kod" : "Kod iz authenticator aplikacije"}
+              label={
+                secondFactorMode === "recovery"
+                  ? "Recovery kod"
+                  : secondFactorMode === "email"
+                    ? "Kod poslat na email administratora"
+                    : "Kod iz authenticator aplikacije"
+              }
               value={secondFactor}
               onChange={(event) => setSecondFactor(event.target.value)}
-              placeholder={useRecoveryCode ? "XXXX-XXXX-XXXX" : "123456"}
-              inputMode={useRecoveryCode ? undefined : "numeric"}
+              placeholder={secondFactorMode === "recovery" ? "XXXX-XXXX-XXXX" : "123456"}
+              inputMode={secondFactorMode === "recovery" ? undefined : "numeric"}
               autoComplete="one-time-code"
               icon={<KeyRound size={18} />}
               required
               className="h-[52px] rounded-xl px-4"
             />
-            <button
-              type="button"
-              onClick={() => { setUseRecoveryCode((current) => !current); setSecondFactor(""); }}
-              className="mt-3 text-xs font-bold text-brand-500 hover:text-brand-600"
-            >
-              {useRecoveryCode ? "Koristi authenticator kod" : "Koristi recovery kod"}
-            </button>
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+              {secondFactorMode !== "email" ? (
+                <button
+                  type="button"
+                  onClick={() => { setSecondFactorMode("email"); setSecondFactor(""); setError(""); }}
+                  className="text-xs font-bold text-brand-500 hover:text-brand-600"
+                >
+                  Koristi email kod
+                </button>
+              ) : null}
+              {secondFactorMode !== "authenticator" ? (
+                <button
+                  type="button"
+                  onClick={() => { setSecondFactorMode("authenticator"); setSecondFactor(""); setError(""); }}
+                  className="text-xs font-bold text-brand-500 hover:text-brand-600"
+                >
+                  Koristi authenticator kod
+                </button>
+              ) : null}
+              {secondFactorMode !== "recovery" ? (
+                <button
+                  type="button"
+                  onClick={() => { setSecondFactorMode("recovery"); setSecondFactor(""); setError(""); }}
+                  className="text-xs font-bold text-brand-500 hover:text-brand-600"
+                >
+                  Koristi recovery kod
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

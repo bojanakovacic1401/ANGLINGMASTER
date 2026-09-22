@@ -1,4 +1,5 @@
 import {
+    EmailDeliveryError,
     EmailMessage,
     EmailSendResult,
     IEmailProvider
@@ -42,15 +43,21 @@ export class ResendEmailProvider implements IEmailProvider {
 
         if (!response.ok) {
             const details = this.errorDetails(body);
-            throw new Error(
-                `Resend email request failed (${response.status})${details ? `: ${details}` : "."}`
+            const retryable = this.isRetryable(response.status, body);
+
+            throw new EmailDeliveryError(
+                `Resend email request failed (${response.status})${details ? `: ${details}` : "."}`,
+                retryable
             );
         }
 
         const id = this.stringValue(body, "id");
 
         if (!id) {
-            throw new Error("Resend did not return an email id.");
+            throw new EmailDeliveryError(
+                "Resend did not return an email id.",
+                false
+            );
         }
 
         return {
@@ -69,6 +76,18 @@ export class ResendEmailProvider implements IEmailProvider {
         } catch {
             return {};
         }
+    }
+
+    private isRetryable(
+        status: number,
+        body: Record<string, unknown>
+    ): boolean {
+        if (status === 409) {
+            return this.stringValue(body, "name") ===
+                "concurrent_idempotent_requests";
+        }
+
+        return status === 408 || status === 429 || status >= 500;
     }
 
     private errorDetails(

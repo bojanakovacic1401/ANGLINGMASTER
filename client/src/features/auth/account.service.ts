@@ -15,7 +15,15 @@ export async function updateProfile(payload: { name?: string; lastname?: string;
 export function accountErrorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
     const message = error.response?.data?.message;
-    if (typeof message === "string" && message.trim()) return message;
+    if (typeof message === "string" && message.trim()) {
+      const translated: Record<string, string> = {
+        "Password is incorrect.": "Lozinka nije ispravna.",
+        "Invalid MFA code.": "MFA kod nije ispravan ili je istekao. Sačekaj novi kod i pokušaj ponovo.",
+        "MFA is not enabled.": "MFA nije uključen na ovom nalogu.",
+        "MFA code or recovery code is required.": "Potreban je MFA kod iz authenticator aplikacije.",
+      };
+      return translated[message] ?? message;
+    }
     if (error.response?.status === 401) return "Potrebna je prijava.";
     if (!error.response) return "Nije moguće povezati se sa serverom.";
   }
@@ -35,6 +43,11 @@ export async function beginMfa(password: string) {
 export async function confirmMfa(code: string) {
   const { data } = await api.post<{ recoveryCodes: string[]; loginRequired: boolean }>("/account/mfa/confirm", { code });
   return data;
+}
+
+export async function regenerateMfaRecoveryCodes(payload: { password: string; code: string }) {
+  const { data } = await api.post<{ recoveryCodes: string[] }>("/account/mfa/recovery-codes", payload);
+  return data.recoveryCodes;
 }
 
 export async function resendVerification(email: string) {

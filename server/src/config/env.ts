@@ -76,6 +76,29 @@ function assertHttpUrl(
     }
 }
 
+
+function assertEmailAddress(name: string, raw: string): void {
+    if (
+        raw.length > 320 ||
+        /[\r\n]/.test(raw) ||
+        !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(raw)
+    ) {
+        throw new Error(`${name} must be a valid email address.`);
+    }
+}
+
+function assertEmailIdentity(name: string, raw: string): void {
+    if (raw.length > 320 || /[\r\n]/.test(raw)) {
+        throw new Error(`${name} must be a valid sender identity.`);
+    }
+
+    const trimmed = raw.trim();
+    const angleMatch = trimmed.match(/^([^<>]*)<([^<>]+)>$/);
+    const address = angleMatch ? angleMatch[2].trim() : trimmed;
+
+    assertEmailAddress(name, address);
+}
+
 function looksLikePlaceholder(value: string): boolean {
     const normalized = value.trim().toLowerCase();
     const compact = normalized.replace(/[^a-z0-9]/g, "");
@@ -170,8 +193,10 @@ if (nodeEnv === "production") {
 }
 
 const paymentProvider = optional("PAYMENT_PROVIDER", "mock").toLowerCase();
+const cardPaymentsEnabled = optionalBoolean("CARD_PAYMENTS_ENABLED", false);
 const emailProvider = optional("EMAIL_PROVIDER", "console").toLowerCase();
 const fiscalProvider = optional("FISCAL_PROVIDER", "mock").toLowerCase();
+const fiscalCodSaleTrigger = optional("FISCAL_COD_SALE_TRIGGER", "delivered").toLowerCase();
 const storageProvider = optional("STORAGE_PROVIDER", nodeEnv === "development" ? "local" : "disabled").toLowerCase();
 const shippingProvider = optional("SHIPPING_PROVIDER", "manual").toLowerCase();
 
@@ -190,8 +215,21 @@ const otpRefundMode = optional("OTP_REFUND_MODE", "portal").toLowerCase();
 const resendApiKey = optionalNullable("RESEND_API_KEY");
 const emailFrom = optionalNullable("EMAIL_FROM");
 const emailReplyTo = optionalNullable("EMAIL_REPLY_TO");
+const adminOrderNotificationEmail = optionalNullable("ADMIN_ORDER_NOTIFICATION_EMAIL");
 
 const fiscalShippingTaxLabel = optionalNullable("FISCAL_SHIPPING_TAX_LABEL");
+const fiscalVsdcBaseUrl = optionalNullable("FISCAL_VSDC_BASE_URL");
+const fiscalVsdcPfxPath = optionalNullable("FISCAL_VSDC_PFX_PATH");
+const fiscalVsdcPfxPassword = optionalNullable("FISCAL_VSDC_PFX_PASSWORD");
+const fiscalVsdcPac = optionalNullable("FISCAL_VSDC_PAC");
+const fiscalCashierId = optionalNullable("FISCAL_CASHIER_ID");
+const fiscalPosNumber = optionalNullable("FISCAL_POS_NUMBER");
+const fiscalVsdcTimeoutMs = integerEnv(
+    "FISCAL_VSDC_TIMEOUT_MS",
+    15_000,
+    3_000,
+    60_000
+);
 
 const localStorageDir = optional("LOCAL_STORAGE_DIR", "./storage");
 
@@ -234,8 +272,19 @@ if (emailProvider !== "console" && emailProvider !== "resend") {
     throw new Error("EMAIL_PROVIDER must currently be either 'console' or 'resend'.");
 }
 
-if (fiscalProvider !== "mock" && fiscalProvider !== "external") {
-    throw new Error("FISCAL_PROVIDER must currently be either 'mock' or 'external'.");
+if (fiscalProvider !== "mock" && fiscalProvider !== "taxcore-vsdc") {
+    throw new Error(
+        "FISCAL_PROVIDER must be either 'mock' or 'taxcore-vsdc'."
+    );
+}
+
+if (
+    fiscalCodSaleTrigger !== "dispatch" &&
+    fiscalCodSaleTrigger !== "delivered"
+) {
+    throw new Error(
+        "FISCAL_COD_SALE_TRIGGER must be either 'dispatch' or 'delivered'."
+    );
 }
 
 if (!["disabled", "local", "s3"].includes(storageProvider)) {
@@ -248,7 +297,7 @@ if (shippingProvider !== "manual") {
     );
 }
 
-if (paymentProvider === "mock") {
+if (cardPaymentsEnabled && paymentProvider === "mock") {
     if (!paymentWebhookSecret || paymentWebhookSecret.length < 32 || looksLikePlaceholder(paymentWebhookSecret)) {
         throw new Error(
             "PAYMENT_WEBHOOK_SECRET must be a generated random secret of at least 32 characters when PAYMENT_PROVIDER=mock."
@@ -256,7 +305,7 @@ if (paymentProvider === "mock") {
     }
 }
 
-if (paymentProvider === "otp") {
+if (cardPaymentsEnabled && paymentProvider === "otp") {
     if (!otpStoreName || !otpSharedSecret || !otpFormUrl) {
         throw new Error(
             "OTP_STORE_NAME, OTP_SHARED_SECRET and OTP_FORM_URL are required when PAYMENT_PROVIDER=otp."
@@ -293,12 +342,28 @@ if (anyOtpApiCredential) {
 }
 
 if (
+    cardPaymentsEnabled &&
     paymentProvider === "otp" &&
     otpRefundMode === "api" &&
     (!otpApiBaseUrl || !otpApiKey || !otpApiSecret)
 ) {
     throw new Error(
         "OTP REST API credentials are required when OTP_REFUND_MODE=api."
+    );
+}
+
+if (emailFrom) {
+    assertEmailIdentity("EMAIL_FROM", emailFrom);
+}
+
+if (emailReplyTo) {
+    assertEmailAddress("EMAIL_REPLY_TO", emailReplyTo);
+}
+
+if (adminOrderNotificationEmail) {
+    assertEmailAddress(
+        "ADMIN_ORDER_NOTIFICATION_EMAIL",
+        adminOrderNotificationEmail
     );
 }
 
@@ -312,14 +377,62 @@ if (emailProvider === "resend") {
     if (resendApiKey.length < 20 || looksLikePlaceholder(resendApiKey)) {
         throw new Error("RESEND_API_KEY does not look valid.");
     }
-
-    if (emailFrom.length > 320 || (emailReplyTo && emailReplyTo.length > 320)) {
-        throw new Error("Configured email address is too long.");
-    }
 }
 
-if (fiscalShippingTaxLabel && fiscalShippingTaxLabel.length > 10) {
-    throw new Error("FISCAL_SHIPPING_TAX_LABEL must be at most 10 characters.");
+if (
+    fiscalShippingTaxLabel &&
+    !/^\S{1,10}$/u.test(fiscalShippingTaxLabel)
+) {
+    throw new Error(
+        "FISCAL_SHIPPING_TAX_LABEL must be a non-whitespace tax label of at most 10 characters."
+    );
+}
+
+if (fiscalProvider === "taxcore-vsdc") {
+    if (
+        !fiscalVsdcBaseUrl ||
+        !fiscalVsdcPfxPath ||
+        !fiscalVsdcPfxPassword ||
+        !fiscalVsdcPac ||
+        !fiscalCashierId ||
+        !fiscalPosNumber ||
+        !fiscalShippingTaxLabel
+    ) {
+        throw new Error(
+            "FISCAL_VSDC_BASE_URL, FISCAL_VSDC_PFX_PATH, " +
+            "FISCAL_VSDC_PFX_PASSWORD, FISCAL_VSDC_PAC, FISCAL_CASHIER_ID, " +
+            "FISCAL_POS_NUMBER and FISCAL_SHIPPING_TAX_LABEL are required when " +
+            "FISCAL_PROVIDER=taxcore-vsdc."
+        );
+    }
+
+    assertHttpUrl("FISCAL_VSDC_BASE_URL", fiscalVsdcBaseUrl, true);
+
+    if (!/^[A-Z0-9]{8}$/.test(fiscalVsdcPfxPassword)) {
+        throw new Error(
+            "FISCAL_VSDC_PFX_PASSWORD must be the 8-character uppercase alphanumeric PFX password issued/configured for the TaxCore certificate."
+        );
+    }
+
+    if (!/^[A-Z0-9]{6}$/.test(fiscalVsdcPac)) {
+        throw new Error(
+            "FISCAL_VSDC_PAC must be the 6-character uppercase alphanumeric PAC for the TaxCore certificate."
+        );
+    }
+
+    if (fiscalCashierId.length > 50 || /[\r\n]/.test(fiscalCashierId)) {
+        throw new Error("FISCAL_CASHIER_ID must be at most 50 characters.");
+    }
+
+    if (fiscalPosNumber.length > 60 || /[\r\n]/.test(fiscalPosNumber)) {
+        throw new Error("FISCAL_POS_NUMBER must be at most 60 characters.");
+    }
+
+    if (nodeEnv === "production" && /sandbox/i.test(fiscalVsdcBaseUrl)) {
+        throw new Error(
+            "Production must not use the TaxCore sandbox V-SDC URL."
+        );
+    }
 }
 
 if (storageProvider === "s3") {
@@ -341,12 +454,16 @@ if (storageProvider === "s3") {
 }
 
 if (nodeEnv === "production") {
-    if (paymentProvider === "mock") {
-        throw new Error("Mock payment provider is forbidden in production.");
+    if (cardPaymentsEnabled && paymentProvider === "mock") {
+        throw new Error("Mock payment provider is forbidden when card payments are enabled in production.");
     }
 
     if (emailProvider === "console") {
         throw new Error("Console email provider is forbidden in production.");
+    }
+
+    if (!adminOrderNotificationEmail) {
+        throw new Error("ADMIN_ORDER_NOTIFICATION_EMAIL is required in production.");
     }
 
     if (fiscalProvider === "mock") {
@@ -429,6 +546,7 @@ export const env = {
     DATA_ENCRYPTION_KEY: dataEncryptionKey,
 
     PAYMENT_PROVIDER: paymentProvider,
+    CARD_PAYMENTS_ENABLED: cardPaymentsEnabled,
     PAYMENT_WEBHOOK_SECRET: paymentWebhookSecret,
 
     OTP_STORE_NAME: otpStoreName,
@@ -447,9 +565,18 @@ export const env = {
     RESEND_API_KEY: resendApiKey,
     EMAIL_FROM: emailFrom,
     EMAIL_REPLY_TO: emailReplyTo,
+    ADMIN_ORDER_NOTIFICATION_EMAIL: adminOrderNotificationEmail,
 
     FISCAL_PROVIDER: fiscalProvider,
+    FISCAL_COD_SALE_TRIGGER: fiscalCodSaleTrigger as "dispatch" | "delivered",
     FISCAL_SHIPPING_TAX_LABEL: fiscalShippingTaxLabel,
+    FISCAL_VSDC_BASE_URL: fiscalVsdcBaseUrl,
+    FISCAL_VSDC_PFX_PATH: fiscalVsdcPfxPath,
+    FISCAL_VSDC_PFX_PASSWORD: fiscalVsdcPfxPassword,
+    FISCAL_VSDC_PAC: fiscalVsdcPac,
+    FISCAL_CASHIER_ID: fiscalCashierId,
+    FISCAL_POS_NUMBER: fiscalPosNumber,
+    FISCAL_VSDC_TIMEOUT_MS: fiscalVsdcTimeoutMs,
 
     SHIPPING_PROVIDER: shippingProvider,
 

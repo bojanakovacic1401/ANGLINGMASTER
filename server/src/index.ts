@@ -23,6 +23,7 @@ import { AuditRepository } from "./Database/repositories/AuditRepository";
 import { ShipmentRepository } from "./Database/repositories/ShipmentRepository";
 import { EmailChangeRepository } from "./Database/repositories/EmailChangeRepository";
 import { AdminRepository } from "./Database/repositories/AdminRepository";
+import { AdminEmailLoginCodeRepository } from "./Database/repositories/AdminEmailLoginCodeRepository";
 
 import { UserService } from "./Services/UserService";
 import { AccountService } from "./Services/AccountService";
@@ -141,6 +142,9 @@ const emailChangeRepository =
 const adminRepository =
     new AdminRepository(db);
 
+const adminEmailLoginCodeRepository =
+    new AdminEmailLoginCodeRepository(db);
+
 // ==========================
 // INTEGRATIONS
 // ==========================
@@ -174,7 +178,11 @@ const emailWorker =
     );
 
 const mfaService =
-    new MfaService(userRepository);
+    new MfaService(
+        userRepository,
+        adminEmailLoginCodeRepository,
+        emailService
+    );
 
 const accountService =
     new AccountService(
@@ -780,17 +788,31 @@ reservationCleanupTimer.unref();
 // FISCAL JOB WORKER
 // ==========================
 
+let fiscalWorkerRunning = false;
+
+const runFiscalWorker = async (): Promise<void> => {
+    if (fiscalWorkerRunning) {
+        return;
+    }
+
+    fiscalWorkerRunning = true;
+
+    try {
+        await fiscalService.processPendingJobs(10);
+    } catch (error) {
+        console.error(
+            "Fiscal worker failed",
+            error
+        );
+    } finally {
+        fiscalWorkerRunning = false;
+    }
+};
+
+void runFiscalWorker();
+
 const fiscalWorkerTimer =
-    setInterval(() => {
-        void fiscalService
-            .processPendingJobs(10)
-            .catch((error) => {
-                console.error(
-                    "Fiscal worker failed",
-                    error
-                );
-            });
-    }, 15_000);
+    setInterval(() => void runFiscalWorker(), 15_000);
 
 fiscalWorkerTimer.unref();
 
@@ -798,17 +820,22 @@ fiscalWorkerTimer.unref();
 // EMAIL OUTBOX WORKER
 // ==========================
 
+const runEmailWorker = (): void => {
+    void emailWorker
+        .processPending(20)
+        .catch((error) => {
+            console.error(
+                "Email worker failed",
+                error
+            );
+        });
+};
+
+// Flush queued transactional email immediately after startup, then poll.
+runEmailWorker();
+
 const emailWorkerTimer =
-    setInterval(() => {
-        void emailWorker
-            .processPending(20)
-            .catch((error) => {
-                console.error(
-                    "Email worker failed",
-                    error
-                );
-            });
-    }, 5_000);
+    setInterval(runEmailWorker, 5_000);
 
 emailWorkerTimer.unref();
 

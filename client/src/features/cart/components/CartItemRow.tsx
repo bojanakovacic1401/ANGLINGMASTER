@@ -30,7 +30,7 @@ export function CartItemRow({ product, variant, quantity, unitPrice, availableSt
       <div className="min-w-0 flex-1">
         <p className="text-sm font-bold leading-5 text-[var(--text)] sm:text-[15px]">{productNameForVariant(product.name, variant)}</p>
         {variant ? <p className="mt-1 text-xs font-semibold text-brand-500">{variantLabel(variant)}</p> : null}
-        <p className="mt-1 text-xs text-[var(--text-muted)]">SKU: {variant?.sku ?? product.sku} · {availableStock} kom na stanju</p>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">SKU: {variant?.sku ?? product.sku}</p>
       </div>
 
       <div className="cart-quantity-control">

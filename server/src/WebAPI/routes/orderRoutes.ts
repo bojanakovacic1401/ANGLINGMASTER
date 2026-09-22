@@ -1,6 +1,7 @@
 import { Router, RequestHandler } from "express";
 import { OrderController } from "../controllers/OrderController";
 import {
+    optionalAuth,
     requireAdmin,
     requireAuth
 } from "../../Middleware/authMiddleware";
@@ -21,14 +22,15 @@ export function createOrderRoutes(
 ): Router {
     const router = Router();
 
-    router.use(requireAuth);
-
     router.post(
         "/",
+        optionalAuth,
         ...(checkoutLimiter ? [checkoutLimiter] : []),
         validateRequest(validateCheckoutRequest),
         controller.create
     );
+
+    router.use(requireAuth);
 
     router.get(
         "/my",
@@ -55,7 +57,7 @@ export function createOrderRoutes(
     router.patch(
         "/admin/:id/confirm-cod",
         requireAdmin,
-        validateRequest(validateAdminFinancialOrderRequest),
+        validateRequest(validateOrderIdRequest),
         controller.confirmCodForAdmin
     );
 

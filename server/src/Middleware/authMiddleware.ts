@@ -33,6 +33,64 @@ type AdminStateRow = RowDataPacket & {
 const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+
+export function optionalAuth(
+    req: Request,
+    _res: Response,
+    next: NextFunction
+): void {
+    const cookieToken = readCookie(
+        req.headers.cookie,
+        ACCESS_COOKIE_NAME
+    );
+
+    const authHeader = req.headers.authorization;
+    const bearerToken = authHeader?.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : null;
+
+    const token = cookieToken ?? bearerToken;
+
+    if (!token) {
+        next();
+        return;
+    }
+
+    try {
+        const payload = jwt.verify(
+            token,
+            env.JWT_SECRET,
+            {
+                issuer: "anglingmaster-api",
+                audience: "anglingmaster-web"
+            }
+        ) as AuthPayload;
+
+        if (
+            !Number.isInteger(payload.userId) ||
+            !Object.values(UserRole).includes(payload.role) ||
+            typeof payload.mfaEnabled !== "boolean" ||
+            typeof payload.sessionId !== "string" ||
+            !UUID_PATTERN.test(payload.sessionId)
+        ) {
+            next();
+            return;
+        }
+
+        req.user = {
+            id: payload.userId,
+            role: payload.role,
+            mfaEnabled: payload.mfaEnabled,
+            sessionId: payload.sessionId
+        };
+    } catch {
+        // Checkout is intentionally available to guests. An expired or invalid
+        // shopper token is ignored here instead of blocking a legitimate order.
+    }
+
+    next();
+}
+
 export function requireAuth(
     req: Request,
     _res: Response,

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, Boxes, ClipboardList, CreditCard, Users } from "lucide-react";
+import { AlertTriangle, Boxes, ClipboardList, Clock3 } from "lucide-react";
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, MetricCard } from "@/features/admin/components/AdminUi";
 import { adminErrorMessage, getAdminDashboard, type AdminDashboardMetrics } from "@/features/admin/admin.service";
 
@@ -22,7 +22,7 @@ export function AdminDashboardPage() {
             <MetricCard label="Korisnici" value={data.users.total} note={`${data.users.active} aktivnih · ${data.users.admins} admin`} />
             <MetricCard label="Proizvodi" value={data.products.total} note={`${data.products.active} aktivnih · ${data.products.outOfStock} bez zalihe`} />
             <MetricCard label="Porudžbine" value={data.orders.total} note={`${data.orders.createdToday} danas · ${data.orders.createdLast7Days} u 7 dana`} />
-            <MetricCard label="Neto naplaćeno" value={`${data.money.providerNetCaptured} RSD`} note={`Refundirano: ${data.money.successfulRefunds} RSD`} />
+            <MetricCard label="Na čekanju" value={data.orders.pending} note={`${data.orders.processing} u obradi`} />
           </div>
 
           <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
@@ -38,7 +38,7 @@ export function AdminDashboardPage() {
                 <MiniStat icon={<Boxes size={17} />} label="Aktivni proizvodi" value={data.products.active} />
                 <MiniStat icon={<AlertTriangle size={17} />} label="Niske zalihe" value={data.products.lowStock} />
                 <MiniStat icon={<ClipboardList size={17} />} label="Porudžbine na čekanju" value={data.orders.pending} />
-                <MiniStat icon={<CreditCard size={17} />} label="Obrada porudžbina" value={data.orders.processing} />
+                <MiniStat icon={<Clock3 size={17} />} label="Obrada porudžbina" value={data.orders.processing} />
               </div>
             </AdminPanel>
 
@@ -51,11 +51,9 @@ export function AdminDashboardPage() {
                 </div>
               </div>
               <div className="space-y-3">
-                <OpsRow label="Refundacije na čekanju" value={data.operations.pendingRefunds} />
                 <OpsRow label="Neuspešni emailovi" value={data.operations.failedEmails} />
                 <OpsRow label="Fiscal poslovi sa greškom" value={data.operations.failedFiscalJobs} />
                 <OpsRow label="Problemi sa isporukom" value={data.operations.shipmentExceptions} />
-                <OpsRow label="Payment reconciliation" value={data.operations.unresolvedPaymentReconciliations} />
               </div>
             </AdminPanel>
           </div>

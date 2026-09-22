@@ -72,8 +72,12 @@ type ReservationRow = RowDataPacket & {
 
 type OrderStateRow = RowDataPacket & {
     order_id: number;
+    order_number?: string;
+    total_amount?: string;
+    currency?: string;
     payment_method: PaymentMethod;
     payment_status: PaymentStatus;
+    shipping_method?: ShippingMethod;
     status: OrderStatus;
 };
 
@@ -110,33 +114,38 @@ export class OrderService {
     ) {}
 
     /**
-     * userId must come from verified authentication middleware, never from req.body.
+     * userId is attached only by verified authentication middleware. Guest
+     * checkout intentionally stores NULL and never accepts a user id from body.
      */
     public async createOrder(
-        userId: number,
+        userId: number | null,
         input: CheckoutInput,
         checkoutKey: string
     ): Promise<CreatedOrder> {
-        this.validateUserId(userId);
+        if (userId !== null) this.validateUserId(userId);
         this.validateCheckout(input);
         this.validateCheckoutKey(checkoutKey);
+
+        if (input.paymentMethod === PaymentMethod.CARD && !env.CARD_PAYMENTS_ENABLED) {
+            throw new HttpError(409, "Card payments are currently unavailable.");
+        }
+
+        if (input.paymentMethod === PaymentMethod.CARD && userId === null) {
+            throw new HttpError(401, "An account is required for card payments.");
+        }
 
         const [existingRows] = await this.db.query<(RowDataPacket & { order_id: number })[]>(
             `
             SELECT order_id
             FROM orders
             WHERE checkout_key = ?
-              AND user_id = ?
             LIMIT 1
             `,
-            [checkoutKey, userId]
+            [checkoutKey]
         );
 
         if (existingRows.length > 0) {
-            return this.getOrderForUser(
-                existingRows[0].order_id,
-                userId
-            );
+            return this.getCreatedOrder(existingRows[0].order_id);
         }
 
         const normalizedItems = this.normalizeItems(input.items);
@@ -163,38 +172,48 @@ export class OrderService {
         try {
             await connection.beginTransaction();
 
-            const [userRows] = await connection.query<RowDataPacket[]>(
-                `
-                SELECT user_id
-                FROM users
-                WHERE user_id = ? AND is_active = TRUE
-                LIMIT 1
-                FOR UPDATE
-                `,
-                [userId]
-            );
+            if (userId !== null) {
+                const [userRows] = await connection.query<RowDataPacket[]>(
+                    `
+                    SELECT user_id
+                    FROM users
+                    WHERE user_id = ? AND is_active = TRUE
+                    LIMIT 1
+                    FOR UPDATE
+                    `,
+                    [userId]
+                );
 
-            if (userRows.length === 0) {
-                throw new HttpError(401, "User account is not available.");
+                if (userRows.length === 0) {
+                    throw new HttpError(401, "User account is not available.");
+                }
             }
 
             if (input.paymentMethod === PaymentMethod.CASH) {
                 const [countRows] = await connection.query<
                     (RowDataPacket & { total: number })[]
                 >(
-                    `SELECT COUNT(*) AS total
-                     FROM orders
-                     WHERE user_id = ?
-                       AND payment_method = 'cash'
-                       AND payment_status = 'unpaid'
-                       AND status IN ('pending','confirmed','processing','shipped')`,
-                    [userId]
+                    userId !== null
+                        ? `SELECT COUNT(*) AS total
+                           FROM orders
+                           WHERE user_id = ?
+                             AND payment_method = 'cash'
+                             AND payment_status = 'unpaid'
+                             AND status IN ('pending','confirmed','processing','shipped')`
+                        : `SELECT COUNT(*) AS total
+                           FROM orders
+                           WHERE user_id IS NULL
+                             AND (customer_email = ? OR customer_phone = ?)
+                             AND payment_method = 'cash'
+                             AND payment_status = 'unpaid'
+                             AND status IN ('pending','confirmed','processing','shipped')`,
+                    userId !== null ? [userId] : [customerEmail, customerPhone]
                 );
 
                 if (Number(countRows[0]?.total ?? 0) >= env.MAX_ACTIVE_COD_ORDERS) {
                     throw new HttpError(
                         429,
-                        "Too many active cash-on-delivery orders. Confirm or complete an existing order first."
+                        "Too many active cash-on-delivery orders. Complete or cancel an existing order first."
                     );
                 }
             } else {
@@ -339,11 +358,15 @@ export class OrderService {
                     ? PaymentStatus.PENDING
                     : PaymentStatus.UNPAID;
 
-            const orderStatus = OrderStatus.PENDING;
-            const codConfirmationExpiresAt =
-                input.paymentMethod === PaymentMethod.CASH
-                    ? new Date(Date.now() + env.COD_CONFIRMATION_MINUTES * 60_000)
-                    : null;
+            // Cash-on-delivery orders enter processing immediately at checkout.
+            // There is no separate admin confirmation/"move to processing" step.
+            // Card orders keep the existing pending/payment-provider workflow.
+            const isCashOnDelivery = input.paymentMethod === PaymentMethod.CASH;
+            const orderStatus = isCashOnDelivery
+                ? OrderStatus.PROCESSING
+                : OrderStatus.PENDING;
+            const codConfirmationExpiresAt = null;
+            const codConfirmedAt = isCashOnDelivery ? new Date() : null;
 
             const [orderResult] = await connection.query<ResultSetHeader>(
                 `
@@ -368,9 +391,10 @@ export class OrderService {
                     payment_method,
                     shipping_method,
                     cod_confirmation_expires_at,
+                    cod_confirmed_at,
                     terms_version
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, ?, ?, ?, ?, ?, ?)
                 `,
                 [
                     orderNumber,
@@ -391,6 +415,7 @@ export class OrderService {
                     input.paymentMethod,
                     input.shippingMethod,
                     codConfirmationExpiresAt,
+                    codConfirmedAt,
                     termsVersion
                 ]
             );
@@ -445,6 +470,10 @@ export class OrderService {
                         ? env.RESERVATION_MINUTES
                         : env.COD_CONFIRMATION_MINUTES;
 
+                const reservationStatus = isCashOnDelivery
+                    ? InventoryReservationStatus.CONSUMED
+                    : InventoryReservationStatus.ACTIVE;
+
                 await connection.query<ResultSetHeader>(
                     `
                     INSERT INTO inventory_reservations
@@ -455,11 +484,13 @@ export class OrderService {
                         quantity,
                         reservation_type,
                         status,
-                        expires_at
+                        expires_at,
+                        consumed_at
                     )
                     VALUES (
                         ?, ?, ?, ?, ?, ?,
-                        DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? MINUTE)
+                        DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? MINUTE),
+                        ?
                     )
                     `,
                     [
@@ -468,8 +499,9 @@ export class OrderService {
                         product.variantId,
                         product.quantity,
                         reservationType,
-                        InventoryReservationStatus.ACTIVE,
-                        reservationMinutes
+                        reservationStatus,
+                        reservationMinutes,
+                        isCashOnDelivery ? new Date() : null
                     ]
                 );
 
@@ -523,10 +555,32 @@ export class OrderService {
             );
 
             try {
-                await this.emailService.sendOrderCreated(order);
+                await this.emailService.sendOrderCreated(order, createdItems);
             } catch (emailError) {
                 console.error(
                     "Failed to queue order-created email",
+                    order.id,
+                    emailError
+                );
+            }
+
+            if (isCashOnDelivery) {
+                try {
+                    await this.emailService.sendOrderApproved(order);
+                } catch (emailError) {
+                    console.error(
+                        "Failed to queue automatic COD approval email",
+                        order.id,
+                        emailError
+                    );
+                }
+            }
+
+            try {
+                await this.emailService.sendAdminOrderCreated(order, createdItems);
+            } catch (emailError) {
+                console.error(
+                    "Failed to queue admin new-order email",
                     order.id,
                     emailError
                 );
@@ -542,17 +596,13 @@ export class OrderService {
                     SELECT order_id
                     FROM orders
                     WHERE checkout_key = ?
-                      AND user_id = ?
                     LIMIT 1
                     `,
-                    [checkoutKey, userId]
+                    [checkoutKey]
                 );
 
                 if (rows.length > 0) {
-                    return this.getOrderForUser(
-                        rows[0].order_id,
-                        userId
-                    );
+                    return this.getCreatedOrder(rows[0].order_id);
                 }
             }
 
@@ -560,6 +610,17 @@ export class OrderService {
         } finally {
             connection.release();
         }
+    }
+
+    private async getCreatedOrder(orderId: number): Promise<CreatedOrder> {
+        const order = await this.orderRepository.findById(orderId);
+
+        if (!order) {
+            throw new HttpError(404, "Order not found.");
+        }
+
+        const items = await this.orderItemRepository.findByOrderId(orderId);
+        return { order, items };
     }
 
     public async getOrderForUser(
@@ -1100,7 +1161,7 @@ export class OrderService {
                      cod_confirmed_at = COALESCE(cod_confirmed_at, CURRENT_TIMESTAMP),
                      cod_confirmed_by = COALESCE(cod_confirmed_by, ?)
                  WHERE order_id = ?`,
-                [OrderStatus.CONFIRMED, adminUserId, orderId]
+                [OrderStatus.PROCESSING, adminUserId, orderId]
             );
 
             await connection.commit();
@@ -1131,7 +1192,7 @@ export class OrderService {
 
             const [rows] = await connection.query<OrderStateRow[]>(
                 `
-                SELECT order_id, payment_method, payment_status, status
+                SELECT order_id, order_number, total_amount, currency, payment_method, payment_status, shipping_method, status
                 FROM orders
                 WHERE order_id = ?
                 FOR UPDATE
@@ -1163,6 +1224,33 @@ export class OrderService {
                 );
             }
 
+            if (
+                order.shipping_method === ShippingMethod.DELIVERY &&
+                order.status !== OrderStatus.DELIVERED
+            ) {
+                throw new HttpError(
+                    409,
+                    "Delivery COD can be marked as paid only after the parcel is confirmed delivered."
+                );
+            }
+
+            if (
+                order.payment_status === PaymentStatus.PARTIALLY_REFUNDED ||
+                order.payment_status === PaymentStatus.REFUNDED
+            ) {
+                throw new HttpError(
+                    409,
+                    "A refunded COD payment cannot be marked as paid again."
+                );
+            }
+
+            if (order.payment_status === PaymentStatus.FAILED) {
+                throw new HttpError(
+                    409,
+                    "A failed payment state cannot be marked as paid through the COD collection action."
+                );
+            }
+
             if (order.payment_status !== PaymentStatus.PAID) {
                 await connection.query<ResultSetHeader>(
                     `
@@ -1174,6 +1262,40 @@ export class OrderService {
                 );
             }
 
+            // Persist COD collection as a real payment ledger entry. This keeps
+            // refunds/reconciliation consistent with card payments while the card
+            // checkout remains disabled on the frontend. The idempotency key makes
+            // repeated admin confirmations safe.
+            const cashPaymentKey = `cash-order-${orderId}`;
+            await connection.query<ResultSetHeader>(
+                `
+                INSERT INTO payments
+                (
+                    order_id, provider, provider_order_reference, idempotency_key,
+                    amount, currency, status, paid_at
+                )
+                VALUES (?, 'cash', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON DUPLICATE KEY UPDATE
+                    status = CASE
+                        WHEN status IN ('partially_refunded', 'refunded') THEN status
+                        ELSE VALUES(status)
+                    END,
+                    paid_at = COALESCE(paid_at, VALUES(paid_at)),
+                    failure_reason = NULL
+                `,
+                [
+                    orderId,
+                    order.order_number ?? String(orderId),
+                    cashPaymentKey,
+                    order.total_amount ?? "0.00",
+                    order.currency ?? "RSD",
+                    PaymentStatus.PAID
+                ]
+            );
+
+            // Delivery COD is normally queued when its configured shipping
+            // fiscal trigger is reached. Keeping this call makes store pickup and
+            // older records safe; the fiscal queue is idempotent per order.
             await enqueueFiscalSaleJob(connection, orderId);
 
             await connection.commit();

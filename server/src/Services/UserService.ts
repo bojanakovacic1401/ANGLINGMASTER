@@ -27,6 +27,7 @@ export type LoginInput = {
     password: string;
     mfaCode?: string;
     recoveryCode?: string;
+    emailCode?: string;
 };
 
 export type AuthResponse = {
@@ -151,10 +152,35 @@ export class UserService {
             );
         }
 
+        const hasSecondFactor = Boolean(
+            input.mfaCode?.trim() ||
+            input.recoveryCode?.trim() ||
+            input.emailCode?.trim()
+        );
+
+        if (
+            user.role === UserRole.ADMIN &&
+            user.mfaEnabled &&
+            !hasSecondFactor
+        ) {
+            const emailCodeSent =
+                await this.mfa.issueAdminEmailLoginCode(
+                    user
+                );
+
+            if (emailCodeSent) {
+                throw new HttpError(
+                    401,
+                    "ADMIN_EMAIL_CODE_REQUIRED"
+                );
+            }
+        }
+
         await this.mfa.verifyLogin(
             user,
             input.mfaCode,
-            input.recoveryCode
+            input.recoveryCode,
+            input.emailCode
         );
 
         return this.createAuthResponse(

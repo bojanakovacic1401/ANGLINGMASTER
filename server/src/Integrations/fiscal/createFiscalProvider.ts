@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "crypto";
+import { readFileSync } from "fs";
 import { env } from "../../config/env";
 import {
     FiscalIssueInput,
     FiscalIssueResult,
     IFiscalProvider
 } from "./IFiscalProvider";
+import { TaxCoreFiscalProvider } from "./TaxCoreFiscalProvider";
 
 class MockFiscalProvider implements IFiscalProvider {
     public readonly name = "mock";
@@ -30,25 +32,9 @@ class MockFiscalProvider implements IFiscalProvider {
         return {
             externalId: `mock-${randomUUID()}`,
             fiscalNumber: `DEV-${prefix}-${stable}`,
-            receiptUrl: null
+            receiptUrl: null,
+            providerIssuedAt: new Date().toISOString()
         };
-    }
-}
-
-class ExternalFiscalProvider implements IFiscalProvider {
-    public readonly name = "external";
-
-    public async issueSale(_input: FiscalIssueInput): Promise<never> {
-        throw new Error(
-            "Real Serbian eFiscalization adapter is not configured yet. " +
-            "Connect the merchant's approved ESIR/PFR provider before production."
-        );
-    }
-
-    public async issueRefund(_input: FiscalIssueInput): Promise<never> {
-        throw new Error(
-            "Real Serbian eFiscalization refund adapter is not configured yet."
-        );
     }
 }
 
@@ -57,5 +43,42 @@ export function createFiscalProvider(): IFiscalProvider {
         return new MockFiscalProvider();
     }
 
-    return new ExternalFiscalProvider();
+    if (
+        !env.FISCAL_VSDC_BASE_URL ||
+        !env.FISCAL_VSDC_PFX_PATH ||
+        !env.FISCAL_VSDC_PFX_PASSWORD ||
+        !env.FISCAL_VSDC_PAC ||
+        !env.FISCAL_CASHIER_ID ||
+        !env.FISCAL_POS_NUMBER
+    ) {
+        throw new Error(
+            "TaxCore V-SDC fiscal provider is missing required configuration."
+        );
+    }
+
+    let pfx: Buffer;
+
+    try {
+        pfx = readFileSync(env.FISCAL_VSDC_PFX_PATH);
+    } catch (error) {
+        throw new Error(
+            `Unable to read FISCAL_VSDC_PFX_PATH: ${
+                error instanceof Error ? error.message : "unknown file error"
+            }`
+        );
+    }
+
+    if (pfx.length === 0) {
+        throw new Error("FISCAL_VSDC_PFX_PATH points to an empty file.");
+    }
+
+    return new TaxCoreFiscalProvider({
+        vsdcBaseUrl: env.FISCAL_VSDC_BASE_URL,
+        pfx,
+        pfxPassword: env.FISCAL_VSDC_PFX_PASSWORD,
+        pac: env.FISCAL_VSDC_PAC,
+        cashier: env.FISCAL_CASHIER_ID,
+        posNumber: env.FISCAL_POS_NUMBER,
+        requestTimeoutMs: env.FISCAL_VSDC_TIMEOUT_MS
+    });
 }

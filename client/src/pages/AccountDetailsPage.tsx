@@ -11,6 +11,7 @@ import {
   confirmMfa,
   getProfile,
   type MfaSetupResponse,
+  regenerateMfaRecoveryCodes,
   updateProfile,
 } from "@/features/auth/account.service";
 import { useAuthStore } from "@/features/auth/auth.store";
@@ -36,6 +37,13 @@ export function AccountDetailsPage() {
   const [mfaError, setMfaError] = useState<string | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [copiedSecret, setCopiedSecret] = useState(false);
+  const [showRecoveryRegeneration, setShowRecoveryRegeneration] = useState(false);
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryMfaCode, setRecoveryMfaCode] = useState("");
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [regeneratedCodes, setRegeneratedCodes] = useState<string[]>([]);
+  const [copiedRecoveryCodes, setCopiedRecoveryCodes] = useState(false);
 
 
   useEffect(() => {
@@ -120,6 +128,43 @@ export function AccountDetailsPage() {
     }
   }
 
+  async function regenerateRecoveryCodes() {
+    setRecoveryError(null);
+    setCopiedRecoveryCodes(false);
+
+    const code = recoveryMfaCode.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setRecoveryError("Unesi važeći 6-cifreni kod iz authenticator aplikacije.");
+      return;
+    }
+
+    setRecoveryLoading(true);
+    try {
+      const codes = await regenerateMfaRecoveryCodes({
+        password: recoveryPassword,
+        code,
+      });
+      setRegeneratedCodes(codes);
+      setRecoveryPassword("");
+      setRecoveryMfaCode("");
+    } catch (reason) {
+      setRecoveryError(accountErrorMessage(reason));
+    } finally {
+      setRecoveryLoading(false);
+    }
+  }
+
+  async function copyRecoveryCodes() {
+    if (!regeneratedCodes.length) return;
+    try {
+      await navigator.clipboard.writeText(regeneratedCodes.join("\n"));
+      setCopiedRecoveryCodes(true);
+      window.setTimeout(() => setCopiedRecoveryCodes(false), 1800);
+    } catch {
+      setRecoveryError("Kopiranje nije uspelo. Kopiraj recovery kodove ručno i sačuvaj ih na sigurnom mestu.");
+    }
+  }
+
   return (
     <>
       <PageHero title="Detalji naloga" description="Podaci se čuvaju direktno na tvom korisničkom nalogu." />
@@ -169,8 +214,103 @@ export function AccountDetailsPage() {
           </div>
 
           {storedUser?.mfaEnabled ? (
-            <div className="mt-6 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-              MFA je uključen na ovom nalogu.
+            <div className="mt-6 space-y-4">
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                MFA je uključen na ovom nalogu.
+              </div>
+
+              {regeneratedCodes.length ? (
+                <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-[var(--text)]">Novi recovery kodovi</p>
+                      <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
+                        Stari recovery kodovi su poništeni. Ovi kodovi se prikazuju samo sada — svaki može da se iskoristi jednom. Sačuvaj ih na sigurnom mestu.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={copyRecoveryCodes}
+                      className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--text)] transition hover:border-brand-500 hover:text-brand-500"
+                    >
+                      {copiedRecoveryCodes ? <Check size={15} /> : <Copy size={15} />}
+                      {copiedRecoveryCodes ? "Kopirano" : "Kopiraj sve"}
+                    </button>
+                  </div>
+                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                    {regeneratedCodes.map((code) => (
+                      <code key={code} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm font-bold tracking-wide text-[var(--text)]">
+                        {code}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="max-w-xl">
+                      <p className="font-bold text-[var(--text)]">Recovery kodovi</p>
+                      <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
+                        Ako su ti rezervni kodovi pri kraju ili više nisu bezbedni, generiši novi set. Kada novi set uspešno nastane, svi prethodni recovery kodovi prestaju da važe.
+                      </p>
+                    </div>
+                    {!showRecoveryRegeneration ? (
+                      <Button type="button" onClick={() => { setShowRecoveryRegeneration(true); setRecoveryError(null); }}>
+                        Generiši nove recovery kodove
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  {showRecoveryRegeneration ? (
+                    <div className="mt-5 border-t border-[var(--border)] pt-5">
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Input
+                          label="Trenutna lozinka"
+                          type="password"
+                          value={recoveryPassword}
+                          onChange={(e) => setRecoveryPassword(e.target.value)}
+                          autoComplete="current-password"
+                          placeholder="Unesi lozinku"
+                        />
+                        <Input
+                          label="6-cifreni MFA kod"
+                          value={recoveryMfaCode}
+                          onChange={(e) => setRecoveryMfaCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          placeholder="123456"
+                        />
+                      </div>
+                      <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
+                        Koristi trenutni kod iz Authenticator aplikacije. Novi recovery kodovi neće biti napravljeni ako lozinka ili MFA kod nisu ispravni.
+                      </p>
+                      {recoveryError ? <p className="mt-3 text-sm font-semibold text-rose-500">{recoveryError}</p> : null}
+                      <div className="mt-4 flex flex-wrap gap-3">
+                        <Button
+                          type="button"
+                          onClick={regenerateRecoveryCodes}
+                          disabled={recoveryLoading || !recoveryPassword || recoveryMfaCode.length !== 6}
+                        >
+                          {recoveryLoading ? "Generisanje..." : "Potvrdi i generiši nove kodove"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => {
+                            setShowRecoveryRegeneration(false);
+                            setRecoveryPassword("");
+                            setRecoveryMfaCode("");
+                            setRecoveryError(null);
+                          }}
+                          disabled={recoveryLoading}
+                        >
+                          Otkaži
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </div>
           ) : recoveryCodes.length ? (
             <div className="mt-6 space-y-4">

@@ -1,10 +1,15 @@
 import { randomUUID } from "crypto";
 import { IEmailOutboxRepository } from "../Domain/repositories/IEmailOutboxRepository";
-import { IEmailProvider, EmailMessage } from "../Integrations/email/IEmailProvider";
+import {
+    EmailDeliveryError,
+    IEmailProvider,
+    EmailMessage
+} from "../Integrations/email/IEmailProvider";
 import { decryptSecret } from "../utils/security";
 
 export class EmailWorker {
     private readonly workerId = randomUUID();
+    private processing = false;
 
     public constructor(
         private outbox: IEmailOutboxRepository,
@@ -18,50 +23,73 @@ export class EmailWorker {
             throw new Error("Email worker limit must be between 1 and 100.");
         }
 
-        let processed = 0;
-
-        for (let index = 0; index < limit; index += 1) {
-            const job = await this.outbox.claimNext(this.workerId);
-
-            if (!job) {
-                break;
-            }
-
-            try {
-                const message = this.parseMessage(
-                    decryptSecret(job.encryptedPayload)
-                );
-
-                const result = await this.provider.send(
-                    message,
-                    job.dedupeKey
-                );
-
-                await this.outbox.markSent(
-                    job.id,
-                    result.providerMessageId
-                );
-            } catch (error) {
-                const message = this.errorMessage(error);
-
-                if (job.attempts >= job.maxAttempts) {
-                    await this.outbox.markFailed(
-                        job.id,
-                        message
-                    );
-                } else {
-                    await this.outbox.markForRetry(
-                        job.id,
-                        message,
-                        this.nextAttemptAt(job.attempts)
-                    );
-                }
-            }
-
-            processed += 1;
+        if (this.processing) {
+            return 0;
         }
 
-        return processed;
+        this.processing = true;
+
+        try {
+            let processed = 0;
+
+            for (let index = 0; index < limit; index += 1) {
+                const job = await this.outbox.claimNext(this.workerId);
+
+                if (!job) {
+                    break;
+                }
+
+                let message: EmailMessage;
+
+                try {
+                    message = this.parseMessage(
+                        decryptSecret(job.encryptedPayload)
+                    );
+                } catch (error) {
+                    await this.outbox.markFailed(
+                        job.id,
+                        this.errorMessage(error)
+                    );
+                    processed += 1;
+                    continue;
+                }
+
+                try {
+                    const result = await this.provider.send(
+                        message,
+                        job.dedupeKey
+                    );
+
+                    await this.outbox.markSent(
+                        job.id,
+                        result.providerMessageId
+                    );
+                } catch (error) {
+                    const errorMessage = this.errorMessage(error);
+                    const retryable = !(error instanceof EmailDeliveryError) ||
+                        error.retryable;
+
+                    if (!retryable || job.attempts >= job.maxAttempts) {
+                        await this.outbox.markFailed(
+                            job.id,
+                            errorMessage
+                        );
+                    } else {
+                        await this.outbox.markForRetry(
+                            job.id,
+                            errorMessage,
+                            this.nextAttemptAt(job.attempts)
+                        );
+                    }
+                }
+
+                processed += 1;
+            }
+
+            return processed;
+        } finally {
+            this.processing = false;
+        }
     }
 
     private parseMessage(value: string): EmailMessage {

@@ -1,4 +1,4 @@
-import { Banknote, PackageOpen, Trash2, Truck } from "lucide-react";
+import { Banknote, CheckCircle2, PackageOpen, ShoppingBag, Trash2, Truck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/Input";
 import { useAuthStore } from "@/features/auth/auth.store";
 import { useCartStore } from "./cart.store";
 import { useCheckoutStore } from "./checkout.store";
-import { checkoutErrorMessage, createOrder } from "./order.service";
+import { checkoutErrorMessage, createOrder, type CreatedOrder } from "./order.service";
 import { useCartProducts } from "./useCartProducts";
 import { CartItemRow } from "./components/CartItemRow";
 import { CheckoutChoice } from "./components/CheckoutChoice";
@@ -74,6 +74,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   const [activeStep, setActiveStep] = useState(initialStep);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [completedOrder, setCompletedOrder] = useState<CreatedOrder | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -112,11 +113,6 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
       return;
     }
 
-    if (!user) {
-      navigate("/prijava", { state: { from: "/porucivanje" } });
-      return;
-    }
-
     const validationError = validateCheckout(checkout, items.length, hasStockProblem, subtotal, totalWeightGrams);
     if (validationError) {
       setSubmitError(validationError);
@@ -126,7 +122,11 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     setSubmitting(true);
     try {
       const payload = {
-        items: items.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity })),
+        items: items.map((item) => ({
+          productId: item.productId,
+          ...(item.variantId != null ? { variantId: item.variantId } : {}),
+          quantity: item.quantity,
+        })),
         paymentMethod: "cash" as const,
         shippingMethod: "delivery" as const,
         customerName: `${checkout.firstName.trim()} ${checkout.lastName.trim()}`.trim(),
@@ -140,11 +140,17 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
       };
       const created = await createOrder(payload, await getOrCreateCheckoutKey(payload));
 
-      sessionStorage.setItem("angling-master-last-order-id", String(created.order.id));
+      sessionStorage.setItem("angling-master-last-order-reference", created.order.orderNumber);
       clearCart();
       resetCheckout();
       clearCheckoutKey();
-      navigate(`/nalog/porudzbine?created=${created.order.id}`);
+      setActiveStep(4);
+
+      if (user) {
+        navigate(`/nalog/porudzbine?created=${encodeURIComponent(created.order.orderNumber)}`);
+      } else {
+        setCompletedOrder(created);
+      }
     } catch (error) {
       setSubmitError(checkoutErrorMessage(error));
     } finally {
@@ -181,7 +187,19 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
       <Container className="py-7 sm:py-9"><CheckoutSteps activeStep={activeStep} onChange={setActiveStep} /></Container>
 
       <Container className="pb-12 lg:pb-16">
-        {cartLoading ? (
+        {completedOrder ? (
+          <section className="checkout-panel brand-pattern mx-auto max-w-3xl p-7 text-center sm:p-10">
+            <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-500"><CheckCircle2 size={34} /></span>
+            <p className="mt-5 text-xs font-black uppercase tracking-[0.22em] text-brand-500">Porudžbina primljena</p>
+            <h2 className="font-brand mt-2 text-3xl text-[var(--text)] sm:text-4xl">Hvala na porudžbini</h2>
+            <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[var(--text-muted)]">Porudžbina je uspešno kreirana. Potvrda i dalje informacije biće poslati na <strong className="text-[var(--text)]">{completedOrder.order.customerEmail}</strong>.</p>
+            <div className="mx-auto mt-6 grid max-w-md gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-4 text-left sm:grid-cols-2">
+              <div><p className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">Broj porudžbine</p><p className="mt-1 break-all text-sm font-bold text-[var(--text)]">{completedOrder.order.orderNumber}</p></div>
+              <div className="sm:text-right"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">Ukupno</p><p className="mt-1 text-lg font-black text-brand-500">{Number(completedOrder.order.totalAmount).toFixed(2)} RSD</p></div>
+            </div>
+            <Link to="/proizvodi" className="mt-7 inline-flex h-12 items-center gap-2 rounded-xl bg-brand-500 px-6 text-sm font-black text-white transition hover:bg-brand-600"><ShoppingBag size={18} /> Nastavi kupovinu</Link>
+          </section>
+        ) : cartLoading ? (
           <div className="grid min-h-[420px] place-items-center"><div className="h-10 w-10 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div>
         ) : cartProducts.length === 0 ? (
           <div className="checkout-panel brand-pattern grid min-h-[420px] place-items-center p-8 text-center">
@@ -215,7 +233,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
 
               <section className="checkout-panel p-5 sm:p-6">
                 <h2 className="font-brand text-2xl text-[var(--text)]">Vaši podaci</h2>
-                {!user && isCheckoutRoute ? <div className="mt-4 rounded-xl border border-brand-500/25 bg-brand-500/8 p-4 text-sm text-[var(--text-muted)]">Backend zahteva prijavljen nalog za kreiranje porudžbine. Podatke možeš popuniti sada, a zatim će te dugme odvesti na prijavu.</div> : null}
+                {!user && isCheckoutRoute ? <div className="mt-4 rounded-xl border border-brand-500/25 bg-brand-500/8 p-4 text-sm text-[var(--text-muted)]">Možeš završiti porudžbinu bez kreiranja naloga. Potvrdu porudžbine dobićeš na uneti email.</div> : null}
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <Input label="Ime" name="firstName" value={checkout.firstName} onChange={(e) => updateCheckout({ firstName: e.target.value })} placeholder="Unesite ime" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
                   <Input label="Prezime" name="lastName" value={checkout.lastName} onChange={(e) => updateCheckout({ lastName: e.target.value })} placeholder="Unesite prezime" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
@@ -236,7 +254,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
             </div>
 
             <aside className="space-y-4 self-start lg:sticky lg:top-28">
-              <OrderSummary subtotal={subtotal} shipping={shipping} onContinue={handleContinue} actionLabel={isCheckoutRoute ? (user ? "Potvrdi porudžbinu" : "Prijavi se za poručivanje") : "Nastavi na poručivanje"} loading={submitting} disabled={hasStockProblem || shippingUnavailable} shippingUnavailable={shippingUnavailable} />
+              <OrderSummary subtotal={subtotal} shipping={shipping} onContinue={handleContinue} actionLabel={isCheckoutRoute ? "Potvrdi porudžbinu" : "Nastavi na poručivanje"} loading={submitting} disabled={hasStockProblem || shippingUnavailable} shippingUnavailable={shippingUnavailable} />
 
               <section className="checkout-panel p-5 sm:p-6">
                 <div className="mb-4 flex items-center gap-2"><Truck size={21} className="text-brand-500" /><h2 className="text-lg font-black text-[var(--text)]">Dostava</h2></div>
@@ -254,7 +272,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
               <section className="checkout-panel p-5 sm:p-6">
                 <div className="mb-4 flex items-center gap-2"><Banknote size={21} className="text-brand-500" /><h2 className="text-lg font-black text-[var(--text)]">Način plaćanja</h2></div>
                 <CheckoutChoice checked onChange={() => setActiveStep(4)} icon={<Banknote size={20} />} title="Pouzećem" description="Plaćanje kuriru / poštaru prilikom preuzimanja pošiljke" />
-                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Kartično plaćanje trenutno nije ponuđeno kupcima. Backend podrška ostaje sačuvana za kasnije uključivanje.</p>
+                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Plaćanje se vrši prilikom preuzimanja pošiljke.</p>
               </section>
             </aside>
           </div>

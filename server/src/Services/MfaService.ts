@@ -1,7 +1,11 @@
-import { randomBytes } from "crypto";
+import { randomBytes, randomInt } from "crypto";
 import { IUserRepository } from "../Domain/repositories/IUserRepository";
+import { IAdminEmailLoginCodeRepository } from "../Domain/repositories/IAdminEmailLoginCodeRepository";
 import { User } from "../Domain/models/User";
 import { HttpError } from "../Middleware/errorMiddleware";
+import { UserRole } from "../Domain/enums/UserRole";
+import { env } from "../config/env";
+import { EmailService } from "./EmailService";
 import {
     createOtpAuthUrl,
     generateTotpSecret,
@@ -20,7 +24,9 @@ export type MfaSetup = {
 
 export class MfaService {
     public constructor(
-        private users: IUserRepository
+        private users: IUserRepository,
+        private adminEmailCodes: IAdminEmailLoginCodeRepository,
+        private email: EmailService
     ) {}
 
     public async begin(user: User): Promise<MfaSetup> {
@@ -172,13 +178,85 @@ export class MfaService {
         return recoveryCodes;
     }
 
+    public async issueAdminEmailLoginCode(
+        user: User
+    ): Promise<boolean> {
+        if (
+            user.role !== UserRole.ADMIN ||
+            !user.mfaEnabled ||
+            !env.ADMIN_ORDER_NOTIFICATION_EMAIL
+        ) {
+            return false;
+        }
+
+        const code = randomInt(0, 1_000_000)
+            .toString()
+            .padStart(6, "0");
+
+        const codeHash = this.adminEmailCodeHash(
+            user.id,
+            code
+        );
+
+        const expiresAt = new Date(
+            Date.now() + 10 * 60 * 1000
+        );
+
+        await this.adminEmailCodes.replaceActive(
+            user.id,
+            codeHash,
+            expiresAt
+        );
+
+        try {
+            await this.email.sendAdminLoginCode(
+                env.ADMIN_ORDER_NOTIFICATION_EMAIL,
+                code,
+                user.id
+            );
+            return true;
+        } catch (error) {
+            console.error(
+                "Admin login email code enqueue failed",
+                error
+            );
+            return false;
+        }
+    }
+
     public async verifyLogin(
         user: User,
         code?: string,
-        recoveryCode?: string
+        recoveryCode?: string,
+        emailCode?: string
     ): Promise<void> {
         if (!user.mfaEnabled) {
             return;
+        }
+
+        const normalizedEmailCode = emailCode?.trim();
+
+        if (
+            user.role === UserRole.ADMIN &&
+            normalizedEmailCode
+        ) {
+            if (
+                /^\d{6}$/.test(normalizedEmailCode) &&
+                await this.adminEmailCodes.consume(
+                    user.id,
+                    this.adminEmailCodeHash(
+                        user.id,
+                        normalizedEmailCode
+                    )
+                )
+            ) {
+                return;
+            }
+
+            throw new HttpError(
+                401,
+                "Invalid admin email code."
+            );
         }
 
         await this.verifySecondFactor(
@@ -186,6 +264,12 @@ export class MfaService {
             code,
             recoveryCode
         );
+
+        if (user.role === UserRole.ADMIN) {
+            await this.adminEmailCodes.revokeForUser(
+                user.id
+            );
+        }
     }
 
     private async verifySecondFactor(
@@ -223,6 +307,15 @@ export class MfaService {
         throw new HttpError(
             401,
             "MFA code or recovery code is required."
+        );
+    }
+
+    private adminEmailCodeHash(
+        userId: number,
+        code: string
+    ): string {
+        return sha256(
+            `${env.JWT_SECRET}|admin-email-login|${userId}|${code}`
         );
     }
 

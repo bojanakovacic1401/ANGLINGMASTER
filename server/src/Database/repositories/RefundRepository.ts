@@ -28,6 +28,7 @@ type RefundRow = RowDataPacket & {
     amount: string;
     currency: string;
     reason: string | null;
+    buyer_id: string | null;
     status: RefundStatus;
     failure_reason: string | null;
     manual_confirmed_by: number | null;
@@ -189,6 +190,7 @@ export class RefundRepository implements IRefundRepository {
                 r.amount,
                 r.currency,
                 r.reason,
+                r.buyer_id,
                 r.status,
                 r.failure_reason,
                 r.manual_confirmed_by,
@@ -218,6 +220,7 @@ export class RefundRepository implements IRefundRepository {
             amount: row.amount,
             currency: row.currency,
             reason: row.reason,
+            buyerId: row.buyer_id,
             status: row.status,
             failureReason: row.failure_reason,
             manualConfirmedBy: row.manual_confirmed_by,
