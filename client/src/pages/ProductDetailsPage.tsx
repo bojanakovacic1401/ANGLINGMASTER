@@ -19,6 +19,9 @@ import megapack5000DescriptionImage from "@/assets/product-details/megapack-5000
 import redAromaDescriptionImage from "@/assets/product-details/red-aroma-description-promo.webp";
 import greenAromaDescriptionImage from "@/assets/product-details/green-aroma-description-promo.webp";
 import yellowWaftersDescriptionImage from "@/assets/product-details/yellow-wafters-description-promo.webp";
+import redWaftersDescriptionImage from "@/assets/product-details/red-wafters-description-promo.webp";
+import pineappleOctopusDescriptionImage from "@/assets/product-details/pineapple-octopus-description-promo.webp";
+import seceracPineappleVanillaDescriptionImage from "@/assets/product-details/secerac-pineapple-vanilla-description-promo.webp";
 
 export function ProductDetailsPage() {
   const { theme } = useTheme();
@@ -170,22 +173,45 @@ export function ProductDetailsPage() {
     "AM PREMIUM WAFTERS - PINEAPPLE 10MM",
   ]);
   const usesYellowWaftersDescriptionImage = yellowWaftersDescriptionNames.has(normalizedProductName);
+  const redWaftersDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - TUNA 8MM",
+    "AM PREMIUM WAFTERS - MINT PUNCH 8MM",
+    "AM PREMIUM WAFTERS - STRAWBERRY 10MM",
+  ]);
+  const usesRedWaftersDescriptionImage = redWaftersDescriptionNames.has(normalizedProductName);
+  const pineappleOctopusDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - PINEAPPLE 10MM",
+    "AM PREMIUM WAFTERS - OCTOPUS 10MM",
+  ]);
+  const usesPineappleOctopusDescriptionImage = pineappleOctopusDescriptionNames.has(normalizedProductName);
+  const seceracPineappleVanillaDescriptionNames = new Set([
+    "AM SECERAC - PINEAPPLE 220ML",
+    "AM SECERAC - VANILLA 220ML",
+  ]);
+  const usesSeceracPineappleVanillaDescriptionImage =
+    seceracPineappleVanillaDescriptionNames.has(normalizedProductName);
 
   const descriptionPromoImage = /AM PREMIUM WAFTERS\s*-\s*N[- ]?Butyric 8mm/i.test(product.name)
     ? nButyricDescriptionImage
-    : usesYellowWaftersDescriptionImage
-      ? yellowWaftersDescriptionImage
-      : usesGreenAromaDescriptionImage
-        ? greenAromaDescriptionImage
-        : usesRedAromaDescriptionImage
-          ? redAromaDescriptionImage
-          : usesBoostedLiquidDescriptionImage
-            ? boostedLiquidDescriptionImage
-            : usesMegapack5000DescriptionImage
-              ? megapack5000DescriptionImage
-              : isPrimamaProduct && !isAmSecerac
-                ? primamaDescriptionImage
-                : null;
+    : usesSeceracPineappleVanillaDescriptionImage
+      ? seceracPineappleVanillaDescriptionImage
+      : usesPineappleOctopusDescriptionImage
+        ? pineappleOctopusDescriptionImage
+        : usesRedWaftersDescriptionImage
+          ? redWaftersDescriptionImage
+          : usesYellowWaftersDescriptionImage
+            ? yellowWaftersDescriptionImage
+            : usesGreenAromaDescriptionImage
+              ? greenAromaDescriptionImage
+              : usesRedAromaDescriptionImage
+                ? redAromaDescriptionImage
+                : usesBoostedLiquidDescriptionImage
+                  ? boostedLiquidDescriptionImage
+                  : usesMegapack5000DescriptionImage
+                    ? megapack5000DescriptionImage
+                    : isPrimamaProduct && !isAmSecerac
+                      ? primamaDescriptionImage
+                      : null;
 
   const selectVariant = (value: string) => {
     if (value === "base") {
@@ -256,7 +282,7 @@ export function ProductDetailsPage() {
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                <span className={isAvailable ? "font-bold text-emerald-500" : "font-bold text-rose-500"}>{isAvailable ? "● Na stanju" : "● Nije na stanju"}</span>
+                <span className={isAvailable ? "font-black uppercase text-[#43d96b]" : "font-bold text-rose-500"}>{isAvailable ? "● NA STANJU" : "● Nije na stanju"}</span>
                 <span className="text-[var(--text-muted)]">SKU: {currentSku}</span>
               </div>
 

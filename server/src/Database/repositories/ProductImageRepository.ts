@@ -94,6 +94,38 @@ export class ProductImageRepository implements IProductImageRepository {
         return rows.map((row) => this.mapRow(row));
     }
 
+    public async listMany(productIds: number[]): Promise<ProductImageRecord[]> {
+        const uniqueIds = Array.from(new Set(productIds));
+
+        if (uniqueIds.length === 0) {
+            return [];
+        }
+
+        const placeholders = uniqueIds.map(() => "?").join(", ");
+        const [rows] = await this.db.query<ImageRow[]>(
+            `
+            SELECT
+                product_image_id,
+                product_id,
+                storage_key,
+                image_url,
+                content_type,
+                size_bytes,
+                alt_text,
+                sort_order,
+                display_theme,
+                created_at,
+                updated_at
+            FROM product_images
+            WHERE product_id IN (${placeholders})
+            ORDER BY product_id ASC, sort_order ASC, product_image_id ASC
+            `,
+            uniqueIds
+        );
+
+        return rows.map((row) => this.mapRow(row));
+    }
+
     public async findById(imageId: number): Promise<ProductImageRecord | null> {
         const [rows] = await this.db.query<ImageRow[]>(
             `

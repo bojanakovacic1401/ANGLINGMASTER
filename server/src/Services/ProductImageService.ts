@@ -63,6 +63,31 @@ export class ProductImageService {
         return this.images.list(productId);
     }
 
+    public async listMany(productIds: number[]): Promise<Record<string, ProductImageRecord[]>> {
+        const uniqueIds = Array.from(new Set(productIds));
+
+        if (uniqueIds.length === 0 || uniqueIds.length > 100) {
+            throw new HttpError(400, "Between 1 and 100 product ids are required.");
+        }
+
+        for (const productId of uniqueIds) {
+            this.validateId(productId, "product id");
+        }
+
+        const rows = await this.images.listMany(uniqueIds);
+        const grouped: Record<string, ProductImageRecord[]> = {};
+
+        for (const productId of uniqueIds) {
+            grouped[String(productId)] = [];
+        }
+
+        for (const image of rows) {
+            (grouped[String(image.productId)] ??= []).push(image);
+        }
+
+        return grouped;
+    }
+
     public async createUploadIntent(
         productId: number,
         input: CreateImageUploadInput

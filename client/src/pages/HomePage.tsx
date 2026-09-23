@@ -67,10 +67,27 @@ export function HomePage() {
     return () => { active = false; };
   }, []);
 
-  const featuredProducts = useMemo(
-    () => [...products].filter((product) => product.available).slice(0, 6),
-    [products],
-  );
+  const featuredProducts = useMemo(() => {
+    const curated = products
+      .filter((product) => product.isFeatured)
+      .sort((a, b) => a.featuredSortOrder - b.featuredSortOrder || a.id - b.id)
+      .slice(0, 6);
+
+    const source = curated.length > 0
+      ? curated
+      : products.filter((product) => product.available).slice(0, 6);
+
+    // A featured-only image is intentionally scoped to this section. It never
+    // becomes a product cover/gallery image elsewhere in the storefront.
+    return source.map((product) => product.featuredImage
+      ? {
+          ...product,
+          coverLight: product.featuredImage,
+          coverDark: product.featuredImage,
+          images: [product.featuredImage],
+        }
+      : product);
+  }, [products]);
 
   return (
     <div className="home-page">

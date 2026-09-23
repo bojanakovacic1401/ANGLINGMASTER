@@ -37,6 +37,36 @@ export class ProductImageController {
         }
     };
 
+    public listBatch = async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): Promise<void> => {
+        try {
+            const rawIds = req.query.ids;
+
+            if (typeof rawIds !== "string") {
+                throw new HttpError(400, "Product ids are required.");
+            }
+
+            const ids = Array.from(new Set(
+                rawIds
+                    .split(",")
+                    .map((value) => Number(value.trim()))
+                    .filter((value) => Number.isInteger(value) && value > 0)
+            ));
+
+            if (ids.length === 0 || ids.length > 100) {
+                throw new HttpError(400, "Between 1 and 100 product ids are required.");
+            }
+
+            const imagesByProduct = await this.service.listMany(ids);
+            res.status(200).json({ imagesByProduct });
+        } catch (error) {
+            next(error);
+        }
+    };
+
     public createUploadIntent = async (
         req: Request,
         res: Response,

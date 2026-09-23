@@ -27,6 +27,8 @@ export type ApiProduct = {
   categories?: string[];
   variants?: ApiProductVariant[];
   fiscalTaxLabel: string | null;
+  isFeatured: boolean;
+  featuredSortOrder: number;
   isActive: boolean;
   createdAt: string | null;
   updatedAt: string | null;
@@ -38,7 +40,7 @@ export type ProductImage = {
   imageUrl: string;
   altText: string;
   sortOrder: number;
-  displayTheme?: "light" | "dark" | "shared";
+  displayTheme?: "light" | "dark" | "shared" | "featured";
   contentType?: string | null;
   sizeBytes?: number | null;
 };
@@ -69,6 +71,9 @@ export type ShopProduct = {
   categories: string[];
   variants: ShopProductVariant[];
   fiscalTaxLabel: string | null;
+  isFeatured: boolean;
+  featuredSortOrder: number;
+  featuredImage: string | null;
   available: boolean;
   image: string | null;
   images: string[];
@@ -83,13 +88,19 @@ export type ShopProduct = {
 
 export function toShopProduct(product: ApiProduct, images: ProductImage[] = []): ShopProduct {
   const sortedImageRecords = [...images].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
-  const sortedImages = sortedImageRecords.map((image) => image.imageUrl).filter(Boolean);
+  const imageTheme = (image: ProductImage) => image.displayTheme ?? "shared";
+
+  // The admin-only homepage artwork must never leak into the regular catalog,
+  // product gallery, cart thumbnails or LIGHT/DARK cover selection.
+  const featuredImages = sortedImageRecords.filter((image) => imageTheme(image) === "featured");
+  const storefrontImageRecords = sortedImageRecords.filter((image) => imageTheme(image) !== "featured");
+  const sortedImages = storefrontImageRecords.map((image) => image.imageUrl).filter(Boolean);
   const fallbackImages = product.image ? [product.image] : [];
   const uniqueImages = Array.from(new Set([...sortedImages, ...fallbackImages]));
-  const imageTheme = (image: ProductImage) => image.displayTheme ?? "shared";
-  const lightImages = sortedImageRecords.filter((image) => imageTheme(image) === "light");
-  const darkImages = sortedImageRecords.filter((image) => imageTheme(image) === "dark");
-  const sharedImages = sortedImageRecords.filter((image) => imageTheme(image) === "shared");
+  const lightImages = storefrontImageRecords.filter((image) => imageTheme(image) === "light");
+  const darkImages = storefrontImageRecords.filter((image) => imageTheme(image) === "dark");
+  const sharedImages = storefrontImageRecords.filter((image) => imageTheme(image) === "shared");
+  const featuredImage = featuredImages[0]?.imageUrl ?? null;
 
   const coverLight = lightImages.find((image) => image.sortOrder === 0)?.imageUrl
     ?? lightImages[0]?.imageUrl
@@ -152,6 +163,9 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
     categories,
     variants,
     fiscalTaxLabel: product.fiscalTaxLabel,
+    isFeatured: Boolean(product.isFeatured),
+    featuredSortOrder: Number(product.featuredSortOrder ?? 0),
+    featuredImage,
     available: product.isActive && displayStock > 0,
     image: product.image,
     images: uniqueImages,

@@ -53,8 +53,12 @@ export function createProductRoutes(
     );
 
     router.get(
+        "/images/batch",
+        imageController.listBatch
+    );
+
+    router.get(
         "/:id/images",
-        ...(listSearchLimiter ? [listSearchLimiter] : []),
         validateRequest(validateProductIdRequest),
         imageController.list
     );

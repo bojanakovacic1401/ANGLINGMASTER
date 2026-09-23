@@ -26,13 +26,39 @@ export function invalidateProductImagesCache(productId?: number) {
   productImageRequests.clear();
 }
 
+async function getProductImagesBatch(productIds: number[]) {
+  const uniqueIds = Array.from(new Set(productIds.filter((id) => Number.isInteger(id) && id > 0)));
+  const missingIds = uniqueIds.filter((id) => !productImageCache.has(id));
+
+  if (missingIds.length > 0) {
+    const { data } = await api.get<{ imagesByProduct: Record<string, ProductImage[]> }>(
+      "/products/images/batch",
+      { params: { ids: missingIds.join(",") } },
+    );
+
+    for (const id of missingIds) {
+      productImageCache.set(id, data.imagesByProduct?.[String(id)] ?? []);
+    }
+  }
+
+  const result = new Map<number, ProductImage[]>();
+  for (const id of uniqueIds) {
+    result.set(id, productImageCache.get(id) ?? []);
+  }
+  return result;
+}
+
 async function hydrateProducts(products: ApiProduct[]) {
-  return Promise.all(
-    products.map(async (product) => {
-      const images = await getProductImages(product.id).catch(() => [] as ProductImage[]);
-      return toShopProduct(product, images);
-    }),
-  );
+  if (products.length === 0) return [];
+
+  try {
+    const imagesByProduct = await getProductImagesBatch(products.map((product) => product.id));
+    return products.map((product) => toShopProduct(product, imagesByProduct.get(product.id) ?? []));
+  } catch {
+    // The product list itself is still useful if image metadata is temporarily unavailable.
+    // Crucially, do not fall back to one HTTP request per product.
+    return products.map((product) => toShopProduct(product, productImageCache.get(product.id) ?? []));
+  }
 }
 
 export async function listProducts(page = 1, pageSize = 100) {
@@ -89,29 +115,55 @@ export async function getProductImages(productId: number) {
 }
 
 async function getProductImagesForDetails(productId: number): Promise<ProductImage[]> {
-  try {
-    return await getProductImages(productId);
-  } catch {
-    // A catalog page can create many image metadata requests at once. If one
-    // transiently fails, retry once instead of immediately showing the legacy
-    // product.image fallback (which may be the LIGHT/white-background asset).
-    productImageRequests.delete(productId);
-    await new Promise((resolve) => setTimeout(resolve, 180));
+  const delays = [0, 160, 420];
+
+  for (let attempt = 0; attempt < delays.length; attempt += 1) {
+    if (delays[attempt] > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
 
     try {
       return await getProductImages(productId);
     } catch {
-      return [];
+      productImageRequests.delete(productId);
+      if (attempt === delays.length - 1) return [];
     }
   }
+
+  return [];
+}
+
+async function getProductRecordForDetails(productId: number): Promise<ApiProduct> {
+  const delays = [0, 180, 520];
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < delays.length; attempt += 1) {
+    if (delays[attempt] > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+
+    try {
+      const { data } = await api.get<{ product: ApiProduct }>(`/products/${productId}`);
+      return data.product;
+    } catch (error) {
+      lastError = error;
+      if (axios.isAxiosError(error)) {
+        const status = error.response?.status;
+        const transient = !error.response || status === 429 || status === 502 || status === 503 || status === 504;
+        if (!transient) throw error;
+      }
+    }
+  }
+
+  throw lastError;
 }
 
 export async function getProduct(productId: number) {
-  const [{ data }, images] = await Promise.all([
-    api.get<{ product: ApiProduct }>(`/products/${productId}`),
+  const [product, images] = await Promise.all([
+    getProductRecordForDetails(productId),
     getProductImagesForDetails(productId),
   ]);
-  return toShopProduct(data.product, images);
+  return toShopProduct(product, images);
 }
 
 export async function getProductsByIds(ids: number[]) {

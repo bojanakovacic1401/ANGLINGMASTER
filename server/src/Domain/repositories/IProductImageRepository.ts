@@ -26,6 +26,7 @@ export type CreateProductImageRecord = {
 export interface IProductImageRepository {
     add(input: CreateProductImageRecord): Promise<ProductImageRecord>;
     list(productId: number): Promise<ProductImageRecord[]>;
+    listMany(productIds: number[]): Promise<ProductImageRecord[]>;
     findById(imageId: number): Promise<ProductImageRecord | null>;
     count(productId: number): Promise<number>;
     updateMetadata(
