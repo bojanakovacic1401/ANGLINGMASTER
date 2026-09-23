@@ -1,18 +1,20 @@
-# Korak 10 — frontend ↔ postojeći backend
+# Korak 10 — frontend ↔ backend integracija
 
-Ovaj paket sadrži samo `client/`. Backend i SQL nisu menjani.
+Ovaj dokument opisuje trenutno povezivanje klijenta sa postojećim API-jem.
 
 ## Povezano
 
 - Auth: register, login, refresh, logout, `/auth/me`
 - Nalog: profil i moje porudžbine
 - Katalog: list, search, category, detalj proizvoda
-- Slike: galerija iz `/products/:id/images`
-- Korpa: čuva stvarne numeric `productId` vrednosti i pri prikazu ponovo učitava cenu/lager sa API-ja
+- Slike: light/dark/shared galerija iz `/products/:id/images`
+- Kategorije: više kategorija po proizvodu
+- Varijante: `productId + optional variantId`, sa zasebnim SKU/cenom/lagerom
+- Korpa: čuva `productId + variantId + quantity` i pri prikazu ponovo učitava aktuelnu cenu/lager sa API-ja
 - Checkout: `/orders` + `Idempotency-Key`
-- Dostava: 350 RSD ispod 5.000 RSD, 0 RSD od 5.000 RSD naviše, preuzimanje 0 RSD
-- Kartice: `/payments/orders/:orderId/checkout` i server-side provera rezultata
-- Admin: dashboard, proizvodi, korisnici, porudžbine, plaćanja, isporuke, audit i upload slika
+- Dostava pouzećem: Pošta Srbije CC obračun prema težini, vrednosti i otkupnom iznosu
+- Kartice: backend ima `/payments/orders/:orderId/checkout` i server-side proveru rezultata; trenutni storefront checkout ipak šalje `cash`
+- Admin: dashboard, proizvodi, kategorije, varijante, korisnici, porudžbine, plaćanja, isporuke, audit i upload slika
 
 ## Pokretanje
 
@@ -28,7 +30,7 @@ npm run dev
 VITE_API_BASE_URL=http://localhost:5000/api
 ```
 
-Backend mora imati `CLIENT_ORIGIN=http://localhost:5173` (ili stvarni frontend origin) zato što auth koristi HTTP-only cookies i CORS credentials.
+Backend mora imati `CLIENT_ORIGIN=http://localhost:5173` (ili stvarni frontend origin) zato što auth koristi HTTP-only cookies i CORS credentials. CORS mora dozvoliti i `PUT`, pošto admin menja kompletan skup kategorija preko `PUT /products/:id/categories`.
 
 ## Hemi Head
 
@@ -37,8 +39,12 @@ CSS je podešen da učita:
 - `/fonts/HemiHead-Bold.otf`
 - `/fonts/HemiHead-BoldItalic.otf`
 
-Svoje lokalno licencirane font fajlove kopiraj u `client/public/fonts/` pre pokretanja/build-a.
+Lokalno licencirane font fajlove kopiraj u `client/public/fonts/` pre pokretanja/build-a.
 
 ## Varijante / arome
 
-Postojeći backend trenutno ima jedan SKU, cenu i lager po `productId`, a checkout prima samo `productId + quantity`. Zato ovaj korak ne izmišlja varijante koje baza ne može da sačuva. Za prave arome/veličine sa zasebnim lagerom potreban je backend/db model tipa `product_variants` i `variantId` u checkout-u.
+Varijante su implementirane u bazi (`product_variants`), API-ju i checkout-u. Klijent šalje `variantId` kada je dodatna varijanta izabrana; bez `variantId` backend koristi osnovni SKU/cenu/lager proizvoda.
+
+## Dostava
+
+Za trenutni storefront tok (`cash + delivery`) backend računa Pošta Srbije CC cenu. Nema više fiksnog pravila „350 RSD / besplatno preko 5.000 RSD“. Store pickup je na backendu 0 RSD, ali trenutni storefront checkout šalje `delivery`.

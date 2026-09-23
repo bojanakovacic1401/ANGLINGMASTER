@@ -1,11 +1,11 @@
 # Korak 9 — Admin frontend
 
-Ovaj korak menja samo `client/`.
+Ovaj dokument opisuje trenutno stanje admin frontenda i API-ja koji koristi.
 
 ## Admin rute
 
 - `/admin` — dashboard
-- `/admin/proizvodi` — proizvodi, kreiranje, izmena, lager, aktivacija, slike
+- `/admin/proizvodi` — proizvodi, kategorije, varijante, lager, aktivacija i slike
 - `/admin/porudzbine`
 - `/admin/korisnici`
 - `/admin/placanja`
@@ -21,19 +21,28 @@ Admin guard proverava postojeći backend preko `GET /api/auth/me`; backend i dal
 - `POST /api/products`
 - `PATCH /api/products/:id`
 - `PATCH /api/products/:id/stock`
+- `PUT /api/products/:id/categories`
+- `POST /api/products/:id/variants`
+- `PATCH /api/products/:id/variants/:variantId`
+- `DELETE /api/products/:id/variants/:variantId`
 - `PATCH /api/admin/products/:productId/active`
 - `GET /api/products/:id/images`
 - `POST /api/products/:id/images/upload-intent`
-- direktan presigned upload u storage
+- direktan upload u storage (presigned S3 ili lokalni raw upload)
 - `POST /api/products/:id/images/finalize`
+- `PATCH /api/products/:id/images/:imageId`
 - `DELETE /api/products/:id/images/:imageId`
-
-## AM slike sa starog sajta
-
-`src/features/admin/amSourceImages.ts` sadrži samo ručno proverene Angling Master own-brand fotografije sa `anglingmaster.rs`. Treće strane nisu ubačene u ovu listu.
-
-Trenutno frontend može da ih prikaže direktno sa postojećeg sajta. Za produkciju ih treba migrirati u storage koji je već predviđen backendom, da novi shop ne zavisi od starog WordPress URL-a.
 
 ## Varijante
 
-Frontend već može da bira aromu/veličinu, ali postojeći backend model proizvoda ima jedan SKU/cenu/lager po proizvodu. Persistiranje varijanti je planirano za sledeći korak kroz `product_variants` tabelu + API.
+Varijante su implementirane end-to-end. Svaka varijanta može imati poseban SKU, cenu, lager, redosled prikaza i opciona polja za aromu, veličinu i pakovanje. Checkout prosleđuje `variantId` kada kupac izabere varijantu, a backend zaključava i proverava odgovarajući lager u transakciji.
+
+Osnovni proizvod i dalje može da se kupi bez `variantId`, čak i kada dodatne varijante postoje.
+
+## Kategorije
+
+Jedan proizvod može pripadati većem broju kategorija. `PUT /api/products/:id/categories` postavlja kompletan skup kategorija proizvoda; prva kategorija se tretira kao primarna i sinhronizuje sa legacy `product.product_category` poljem.
+
+## Slike
+
+Admin koristi storage API za upload i finalizaciju slika. Podrazumevani limit aplikacije je 8 MiB, pa reverse proxy mora imati najmanje isti body limit.

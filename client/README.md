@@ -1,6 +1,6 @@
-# Angling Master frontend — Step 10
+# Angling Master frontend
 
-Ovaj paket sadrži samo `client/`. Backend nije menjan.
+React/Vite storefront i admin klijent za Angling Master API.
 
 ## Pokretanje
 
@@ -10,30 +10,38 @@ npm install
 npm run dev
 ```
 
-Default frontend: `http://localhost:5173`
+Default frontend: `http://localhost:5173`  
 Default API: `http://localhost:5000/api`
 
-Backend `CLIENT_ORIGIN` mora da dozvoli frontend origin (npr. `http://localhost:5173`) zato što autentikacija koristi HTTP-only cookie-je i `withCredentials`.
+Backend `CLIENT_ORIGIN` mora da odgovara frontend origin-u (npr. `http://localhost:5173`) zato što autentikacija koristi HTTP-only cookie-je i `withCredentials`.
 
 ## Šta je povezano sa backendom
 
 - auth: login / register / refresh / logout / me
 - public katalog: list, search, category, product details
-- product images: cover + gallery iz `/products/:id/images`
-- cart: čuva samo realne numeric `productId` vrednosti
+- product images: light/dark/shared cover + gallery iz `/products/:id/images`
+- product categories: proizvod može pripadati većem broju kategorija; prva je primarna
+- product variants: poseban SKU, cena, lager i opciono aroma / veličina / pakovanje
+- cart: čuva `productId + variantId + quantity`
 - checkout: kreira `/orders` sa `Idempotency-Key`
-- shipping: backend pravilo 350 RSD, besplatno od 5.000 RSD, store pickup 0 RSD
-- card checkout: `/payments/orders/:orderId/checkout`, redirect ili form-post instrukcija procesora
-- payment result: proverava server-side payment status
-- account: profile + moje porudžbine
-- admin: dashboard, products, users, orders, payments, shipments, audit logs, product image upload
+- shipping: trenutni storefront koristi dostavu pouzećem preko Pošte Srbije CC; cenu računa backend prema težini, vrednosti pošiljke i otkupnom iznosu
+- store pickup: backend podržava preuzimanje sa cenom dostave 0 RSD, ali trenutni storefront checkout šalje `delivery`
+- card payments: backend infrastruktura i payment rute postoje, ali trenutni storefront checkout šalje `cash`
+- account: profil + moje porudžbine
+- admin: dashboard, products, categories, variants, users, orders, payments, shipments, audit logs, product image upload
 
-## Važno — varijante / arome
+## Dostava
 
-Trenutni backend model proizvoda ima jedan `product_id`, jedan `sku`, jednu cenu i jedan lager. Checkout prima samo `productId` i `quantity`.
+Za `cash + delivery` backend koristi `PostaCcShipping.ts`. Osnovna CC tarifa zavisi od ukupne težine porudžbine, a zatim se dodaju naknada za označenu vrednost i naknada za prenos otkupnog iznosa. Maksimalna podržana težina je 31,5 kg, a deklarisana vrednost za ovaj tok je ograničena na 50.000 RSD.
 
-Zato Step 10 namerno NE prikazuje izmišljene arome ili veličine. Prave varijante zahtevaju backend/db proširenje (npr. `product_variants`) i checkout koji prima `variantId`. Dok to ne postoji, svaki SKU treba unositi kao stvaran proizvod ako mora imati zasebnu cenu/lager.
+Frontend prikazuje isti obračun pre slanja porudžbine; konačna vrednost se ponovo računa i potvrđuje na backendu.
+
+## Varijante / arome
+
+Backend i baza podržavaju `product_variants`. Checkout prihvata opcioni `variantId`; kada je prosleđen, cena, SKU i lager se uzimaju sa izabrane varijante. Ako `variantId` nije prosleđen, koristi se osnovni proizvod.
+
+Admin može da kreira, menja i deaktivira varijante preko `/products/:id/variants`.
 
 ## Slike
 
-Kupac vidi slike iz tvoje baze/storage API-ja. Admin već može da kreira proizvod i potom uploaduje više slika. To znači da finalni frontend ne zavisi od starog WordPress sajta.
+Kupac vidi slike iz baze/storage API-ja. Admin kreira upload intent, šalje sliku u storage i zatim finalizuje upload. Podrazumevani maksimalni upload je 8 MiB (`PRODUCT_IMAGE_MAX_BYTES=8388608`). Ako je API iza nginx-a, `client_max_body_size` mora biti najmanje toliko velik.

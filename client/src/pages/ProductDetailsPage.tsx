@@ -226,7 +226,7 @@ export function ProductDetailsPage() {
                 </div>
               ) : null}
 
-              <div className="mt-7 grid gap-3 pt-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-end lg:mt-auto">
+              <div className="mt-7 grid gap-3 pt-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-end sm:pr-10 lg:mt-auto">
                 <div>
                   <p className="mb-2 text-[11px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">Količina</p>
                   <div className="grid h-12 grid-cols-[32px_1fr_32px] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
@@ -244,7 +244,7 @@ export function ProductDetailsPage() {
       {product.description ? (
         <Container className="pb-10 pt-10 sm:pb-12 lg:pb-14">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,620px)_minmax(380px,1fr)] lg:gap-8 xl:gap-10">
-            <section className="relative border border-[var(--border)] bg-transparent lg:col-start-2">
+            <section className="relative border border-[var(--border)] bg-transparent lg:col-start-1">
               <div className="absolute -top-10 left-[-1px] flex h-10 min-w-[112px] items-center justify-center border border-b-0 border-brand-500 bg-[var(--bg)] px-6 after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:bg-brand-500">
                 <span className="inline-flex h-full w-full items-center justify-center text-sm font-black text-brand-500">Opis</span>
               </div>
@@ -259,39 +259,42 @@ export function ProductDetailsPage() {
       {relatedProducts.length > 0 ? (
         <section className="border-y border-[var(--border)] bg-[var(--surface-2)]/45 py-9 sm:py-11">
           <Container>
-            <div className="mb-5 flex items-end justify-between gap-4">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.24em] text-brand-500">Još iz iste podkategorije</p>
-                <h2 className="font-brand mt-1 text-2xl leading-none text-[var(--text)] sm:text-3xl">Slični proizvodi</h2>
+            <div className="w-full lg:w-fit lg:max-w-full">
+              <div className="mb-5 flex items-end justify-between gap-4">
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-[0.24em] text-brand-500">Još iz iste podkategorije</p>
+                  <h2 className="font-brand mt-1 text-2xl leading-none text-[var(--text)] sm:text-3xl">Slični proizvodi</h2>
+                </div>
+                <Link to={relatedCategory ? categoryHref(relatedCategory) : "/proizvodi"} className="hidden shrink-0 items-center gap-2 text-xs font-bold text-brand-500 transition hover:text-brand-600 sm:inline-flex">
+                  Pogledaj sve proizvode <span aria-hidden="true">→</span>
+                </Link>
               </div>
-              <Link to={relatedCategory ? categoryHref(relatedCategory) : "/proizvodi"} className="hidden items-center gap-2 text-xs font-bold text-brand-500 transition hover:text-brand-600 sm:inline-flex">
+
+              <div className="-mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0 lg:w-max lg:max-w-full lg:gap-3 lg:overflow-visible">
+                {relatedProducts.map((item) => (
+                  <div key={item.id} className="w-[188px] flex-none snap-start sm:w-[196px] lg:w-[202px]">
+                    <ProductCard
+                      id={item.id}
+                      name={item.name}
+                      sku={item.sku}
+                      price={item.price}
+                      href={item.href}
+                      images={item.images}
+                      coverLight={item.coverLight}
+                      coverDark={item.coverDark}
+                      available={item.available}
+                      stock={item.stock}
+                      variants={item.variants}
+                      compact
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <Link to={relatedCategory ? categoryHref(relatedCategory) : "/proizvodi"} className="mt-5 inline-flex items-center gap-2 text-xs font-bold text-brand-500 transition hover:text-brand-600 sm:hidden">
                 Pogledaj sve proizvode <span aria-hidden="true">→</span>
               </Link>
             </div>
-
-            <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5 xl:grid-cols-6">
-              {relatedProducts.map((item) => (
-                <div key={item.id} className="w-[210px] flex-none snap-start sm:w-auto">
-                  <ProductCard
-                    id={item.id}
-                    name={item.name}
-                    sku={item.sku}
-                    price={item.price}
-                    href={item.href}
-                    images={item.images}
-                    coverLight={item.coverLight}
-                    coverDark={item.coverDark}
-                    available={item.available}
-                    stock={item.stock}
-                    variants={item.variants}
-                  />
-                </div>
-              ))}
-            </div>
-
-            <Link to={relatedCategory ? categoryHref(relatedCategory) : "/proizvodi"} className="mt-5 inline-flex items-center gap-2 text-xs font-bold text-brand-500 transition hover:text-brand-600 sm:hidden">
-              Pogledaj sve proizvode <span aria-hidden="true">→</span>
-            </Link>
           </Container>
         </section>
       ) : null}
