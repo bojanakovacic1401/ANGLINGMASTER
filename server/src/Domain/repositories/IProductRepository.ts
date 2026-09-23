@@ -13,6 +13,8 @@ export type CreateProductInput = {
     category: string;
     categories?: string[];
     fiscalTaxLabel: string;
+    isFeatured?: boolean;
+    featuredSortOrder?: number;
 };
 
 export type UpdateProductDetailsInput = {
@@ -26,6 +28,8 @@ export type UpdateProductDetailsInput = {
     category: string;
     categories?: string[];
     fiscalTaxLabel: string;
+    isFeatured: boolean;
+    featuredSortOrder: number;
 };
 
 export type CreateProductVariantInput = {

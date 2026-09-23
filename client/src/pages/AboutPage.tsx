@@ -95,7 +95,7 @@ export function AboutPage() {
         </Container>
       </section>
 
-      <section className="relative isolate overflow-hidden border-b border-black/10 bg-white dark:border-white/10 dark:bg-[var(--bg)]">
+      <section className="relative isolate overflow-hidden border-b border-black/10 bg-[#fdfdfd] dark:border-white/10 dark:bg-[#010609]">
         <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[61%] lg:block">
           <ThemeImage
             lightSrc={productionLight}

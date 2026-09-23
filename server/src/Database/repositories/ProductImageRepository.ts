@@ -18,7 +18,7 @@ type ImageRow = RowDataPacket & {
     size_bytes: number | string | null;
     alt_text: string;
     sort_order: number;
-    display_theme: "light" | "dark" | "shared";
+    display_theme: "light" | "dark" | "shared" | "featured";
     created_at: Date;
     updated_at: Date;
 };
@@ -183,6 +183,7 @@ export class ProductImageRepository implements IProductImageRepository {
                 SELECT pi.image_url
                 FROM product_images pi
                 WHERE pi.product_id = ?
+                  AND pi.display_theme <> 'featured'
                 ORDER BY pi.sort_order ASC, pi.product_image_id ASC
                 LIMIT 1
             )

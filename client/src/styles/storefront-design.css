@@ -207,7 +207,7 @@
 .storefront-section{padding-top:25px;padding-bottom:27px}
 .store-section-heading>div>p:last-child{display:none}
 .home-categories-grid,.home-products-grid{margin-top:20px}
-.category-card>div:first-child{aspect-ratio:1.55}
+.category-card>div:first-child{aspect-ratio:1.35}
 .category-card-caption{min-height:39px;padding-top:9px;padding-bottom:9px}
 .home-products-grid .product-card .product-image-placeholder{aspect-ratio:1.12}
 .home-products-grid .product-card-purchase{flex-direction:row;align-items:center;gap:5px;padding-top:12px}

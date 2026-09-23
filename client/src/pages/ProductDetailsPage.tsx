@@ -12,6 +12,13 @@ import { categoryHref, extractSizeFromProductName, productNameForVariant, varian
 import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import { useTheme } from "@/hooks/useTheme";
 import { formatPrice } from "@/utils/formatPrice";
+import nButyricDescriptionImage from "@/assets/product-details/premium-wafters-n-butyric-description.png";
+import primamaDescriptionImage from "@/assets/product-details/primama-description-promo.webp";
+import boostedLiquidDescriptionImage from "@/assets/product-details/boosted-liquid-description-promo.webp";
+import megapack5000DescriptionImage from "@/assets/product-details/megapack-5000-description-promo.webp";
+import redAromaDescriptionImage from "@/assets/product-details/red-aroma-description-promo.webp";
+import greenAromaDescriptionImage from "@/assets/product-details/green-aroma-description-promo.webp";
+import yellowWaftersDescriptionImage from "@/assets/product-details/yellow-wafters-description-promo.webp";
 
 export function ProductDetailsPage() {
   const { theme } = useTheme();
@@ -119,6 +126,66 @@ export function ProductDetailsPage() {
     || (product.description
       ? `${product.description.trim().slice(0, 220)}${product.description.trim().length > 220 ? "…" : ""}`
       : "");
+
+  const normalizedProductName = product.name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  const isPrimamaProduct = product.categories.some(
+    (category) => category.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === "primama",
+  );
+  const isAmSecerac = normalizedProductName.includes("AM SECERAC");
+  const boostedLiquidDescriptionNames = new Set([
+    "AM BOOSTED LIQUID - ONION 250ML",
+    "AM BOOSTED LIQUID - VANILA 250ML",
+    "AM BOOSTED LIQUID - PINEAPPLE 250ML",
+    "AM BOOSTED LIQUID - HONEY 250ML",
+  ]);
+  const usesBoostedLiquidDescriptionImage = boostedLiquidDescriptionNames.has(normalizedProductName);
+  const usesMegapack5000DescriptionImage = normalizedProductName.includes("AM MEGAPACK 5000");
+  const redAromaDescriptionNames = new Set([
+    "AM BOOSTED LIQUID - STRAWBERRY 250ML",
+    "AM BOOSTED LIQUID - MANGO 250ML",
+    "AM BLOODLINE ATTRACTOR - JUNGLE 60ML",
+    "AM BLOODLINE ATTRACTOR - WIDOW 60ML",
+    "AM SWEET METHOD CLOUD SPREJEVI - RED 50ML",
+  ]);
+  const usesRedAromaDescriptionImage = redAromaDescriptionNames.has(normalizedProductName);
+  const greenAromaDescriptionNames = new Set([
+    "AM BLOODLINE ATTRACTOR - MONSTER 60ML",
+    "AM PRELIVACI GOTHIC - MONSTER CRAB 60ML",
+    "AM SWEET METHOD CLOUD SPREJEVI - GREEN 50ML",
+  ]);
+  const usesGreenAromaDescriptionImage = greenAromaDescriptionNames.has(normalizedProductName);
+  const yellowWaftersDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - TIGER NUT 8MM",
+    "AM PREMIUM WAFTERS - LEMON 8MM",
+    "AM PREMIUM WAFTERS - MELON 10MM",
+    "AM SMOKE BALL WAFTERS - SALTED CARAMEL 8MM",
+    "AM PREMIUM WAFTERS - CORN 10MM",
+    "AM SMOKE BALL WAFTERS - PINEAPPLE BANANA 8MM",
+    "AM SMOKE BALL WAFTERS - HONEY TIGER NUTS 8MM",
+    "AM PREMIUM WAFTERS - OCTOPUS 10MM",
+    "AM PREMIUM WAFTERS - BANANA 10MM",
+    "AM PREMIUM WAFTERS - PINEAPPLE 10MM",
+  ]);
+  const usesYellowWaftersDescriptionImage = yellowWaftersDescriptionNames.has(normalizedProductName);
+
+  const descriptionPromoImage = /AM PREMIUM WAFTERS\s*-\s*N[- ]?Butyric 8mm/i.test(product.name)
+    ? nButyricDescriptionImage
+    : usesYellowWaftersDescriptionImage
+      ? yellowWaftersDescriptionImage
+      : usesGreenAromaDescriptionImage
+        ? greenAromaDescriptionImage
+        : usesRedAromaDescriptionImage
+          ? redAromaDescriptionImage
+          : usesBoostedLiquidDescriptionImage
+            ? boostedLiquidDescriptionImage
+            : usesMegapack5000DescriptionImage
+              ? megapack5000DescriptionImage
+              : isPrimamaProduct && !isAmSecerac
+                ? primamaDescriptionImage
+                : null;
 
   const selectVariant = (value: string) => {
     if (value === "base") {
@@ -241,13 +308,29 @@ export function ProductDetailsPage() {
       {product.description ? (
         <Container className="pb-10 pt-10 sm:pb-12 lg:pb-14">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,620px)_minmax(380px,1fr)] lg:gap-8 xl:gap-10">
-            <section className="relative border border-[var(--border)] bg-transparent lg:col-start-1">
-              <div className="absolute -top-10 left-[-1px] flex h-10 min-w-[112px] items-center justify-center border border-b-0 border-brand-500 bg-[var(--bg)] px-6 after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:bg-brand-500">
+            <section className={`relative overflow-hidden border border-[var(--border)] bg-transparent ${descriptionPromoImage ? "lg:col-span-2" : "lg:col-start-1"}`}>
+              <div className="absolute -top-10 left-[-1px] z-10 flex h-10 min-w-[112px] items-center justify-center border border-b-0 border-brand-500 bg-[var(--bg)] px-6 after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:bg-brand-500">
                 <span className="inline-flex h-full w-full items-center justify-center text-sm font-black text-brand-500">Opis</span>
               </div>
-              <div className="px-5 py-6 sm:px-7 sm:py-7">
-                <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{product.description}</p>
-              </div>
+
+              {descriptionPromoImage ? (
+                <div className="grid lg:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)]">
+                  <div className="px-5 py-6 sm:px-7 sm:py-7 lg:px-8 lg:py-8">
+                    <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{product.description}</p>
+                  </div>
+                  <div className="min-h-[250px] overflow-hidden border-t border-[var(--border)] lg:min-h-[320px] lg:border-l lg:border-t-0">
+                    <img
+                      src={descriptionPromoImage}
+                      alt={`${currentName} — Angling Master`}
+                      className="h-full min-h-[250px] w-full object-cover object-center lg:min-h-[320px]"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="px-5 py-6 sm:px-7 sm:py-7">
+                  <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{product.description}</p>
+                </div>
+              )}
             </section>
           </div>
         </Container>

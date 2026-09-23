@@ -87,13 +87,22 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
   const fallbackImages = product.image ? [product.image] : [];
   const uniqueImages = Array.from(new Set([...sortedImages, ...fallbackImages]));
   const imageTheme = (image: ProductImage) => image.displayTheme ?? "shared";
-  const coverLight = sortedImageRecords.find((image) => imageTheme(image) === "light" && image.sortOrder === 0)?.imageUrl
-    ?? sortedImageRecords.find((image) => image.sortOrder === 0)?.imageUrl
+  const lightImages = sortedImageRecords.filter((image) => imageTheme(image) === "light");
+  const darkImages = sortedImageRecords.filter((image) => imageTheme(image) === "dark");
+  const sharedImages = sortedImageRecords.filter((image) => imageTheme(image) === "shared");
+
+  const coverLight = lightImages.find((image) => image.sortOrder === 0)?.imageUrl
+    ?? lightImages[0]?.imageUrl
+    ?? sharedImages.find((image) => image.sortOrder === 0)?.imageUrl
+    ?? sharedImages[0]?.imageUrl
     ?? product.image
     ?? uniqueImages[0]
     ?? null;
-  const coverDark = sortedImageRecords.find((image) => imageTheme(image) === "dark" && image.sortOrder === 1)?.imageUrl
-    ?? sortedImageRecords.find((image) => image.sortOrder === 1)?.imageUrl
+
+  const coverDark = darkImages.find((image) => image.sortOrder === 1)?.imageUrl
+    ?? darkImages[0]?.imageUrl
+    ?? sharedImages.find((image) => image.sortOrder === 1)?.imageUrl
+    ?? sharedImages[0]?.imageUrl
     ?? coverLight;
   const sharedGallery = sortedImageRecords
     .filter((image) => imageTheme(image) === "shared")

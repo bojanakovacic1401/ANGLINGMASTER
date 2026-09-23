@@ -83,6 +83,8 @@ export type AdminProductListItem = {
     category: string;
     fiscalTaxLabel: string | null;
     image: string | null;
+    isFeatured: boolean;
+    featuredSortOrder: number;
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;

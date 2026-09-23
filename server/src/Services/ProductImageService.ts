@@ -41,7 +41,7 @@ export type FinalizeImageUploadInput = {
     uploadToken: string;
     altText?: string;
     sortOrder?: number;
-    theme?: "light" | "dark" | "shared";
+    theme?: "light" | "dark" | "shared" | "featured";
 };
 
 export class ProductImageService {
@@ -332,10 +332,10 @@ export class ProductImageService {
     }
 
 
-    private normalizeTheme(value: FinalizeImageUploadInput["theme"]): "light" | "dark" | "shared" {
+    private normalizeTheme(value: FinalizeImageUploadInput["theme"]): "light" | "dark" | "shared" | "featured" {
         if (value === undefined) return "shared";
-        if (value === "light" || value === "dark" || value === "shared") return value;
-        throw new HttpError(400, "Image theme must be light, dark or shared.");
+        if (value === "light" || value === "dark" || value === "shared" || value === "featured") return value;
+        throw new HttpError(400, "Image theme must be light, dark, shared or featured.");
     }
 
     private normalizeAltText(value: string | undefined): string {

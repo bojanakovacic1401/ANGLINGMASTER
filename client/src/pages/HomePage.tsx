@@ -41,8 +41,8 @@ const representativeCategories: Array<{ title: string; href: string; backgroundL
     backgroundDark: kuvaneZitariceDark,
   },
   {
-    title: "Aditivi",
-    href: categoryHref("Aditivi"),
+    title: "Aktivatori",
+    href: categoryHref("Aktivatori"),
     backgroundLight: additivesCategoryLight,
     backgroundDark: additivesCategoryDark,
   },

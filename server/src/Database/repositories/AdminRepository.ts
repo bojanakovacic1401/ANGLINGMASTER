@@ -124,6 +124,8 @@ type AdminProductRow = RowDataPacket & {
     product_category: string;
     fiscal_tax_label: string | null;
     product_image: string | null;
+    is_featured: number | boolean;
+    featured_sort_order: number;
     is_active: number | boolean;
     created_at: Date;
     updated_at: Date;
@@ -851,6 +853,8 @@ export class AdminRepository implements IAdminRepository {
                 p.product_category,
                 p.fiscal_tax_label,
                 p.product_image,
+                p.is_featured,
+                p.featured_sort_order,
                 p.is_active,
                 p.created_at,
                 p.updated_at
@@ -876,6 +880,8 @@ export class AdminRepository implements IAdminRepository {
                 category: row.product_category,
                 fiscalTaxLabel: row.fiscal_tax_label,
                 image: row.product_image,
+                isFeatured: Boolean(row.is_featured),
+                featuredSortOrder: row.featured_sort_order,
                 isActive: Boolean(row.is_active),
                 createdAt: row.created_at,
                 updatedAt: row.updated_at

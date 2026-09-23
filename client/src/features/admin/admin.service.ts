@@ -36,6 +36,8 @@ export type AdminProduct = {
   variants?: AdminProductVariant[];
   fiscalTaxLabel: string | null;
   image: string | null;
+  isFeatured: boolean;
+  featuredSortOrder: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -210,7 +212,7 @@ export type ProductImageRecord = {
   imageUrl: string;
   altText: string;
   sortOrder: number;
-  displayTheme: "light" | "dark" | "shared";
+  displayTheme: "light" | "dark" | "shared" | "featured";
 };
 
 export type Paginated<T> = {
@@ -231,6 +233,8 @@ export type ProductPayload = {
   category: string;
   categories?: string[];
   fiscalTaxLabel: string;
+  isFeatured?: boolean;
+  featuredSortOrder?: number;
 };
 
 
@@ -413,7 +417,7 @@ export async function uploadProductImage(
   file: File,
   altText = "",
   sortOrder?: number,
-  theme: "light" | "dark" | "shared" = "shared",
+  theme: "light" | "dark" | "shared" | "featured" = "shared",
 ) {
   const { data } = await api.post<{
     upload: { uploadUrl: string; fields: Record<string, string>; uploadToken: string };

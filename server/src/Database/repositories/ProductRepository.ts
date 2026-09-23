@@ -22,6 +22,8 @@ type ProductRow = RowDataPacket & {
     shipping_weight_grams: number;
     product_category: string;
     fiscal_tax_label: string | null;
+    is_featured: number | boolean;
+    featured_sort_order: number;
     is_active: number | boolean;
     created_at: Date;
     updated_at: Date;
@@ -57,9 +59,9 @@ export class ProductRepository implements IProductRepository {
             await connection.beginTransaction();
             const [result] = await connection.query<ResultSetHeader>(
                 `INSERT INTO product
-                    (sku, product_name, product_price, product_description, product_short_description, product_image, stock, shipping_weight_grams, product_category, fiscal_tax_label)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [product.sku, product.name, product.price, product.description, product.shortDescription, product.image, product.stock, product.shippingWeightGrams, product.category, product.fiscalTaxLabel]
+                    (sku, product_name, product_price, product_description, product_short_description, product_image, stock, shipping_weight_grams, product_category, fiscal_tax_label, is_featured, featured_sort_order)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [product.sku, product.name, product.price, product.description, product.shortDescription, product.image, product.stock, product.shippingWeightGrams, product.category, product.fiscalTaxLabel, product.isFeatured ?? false, product.featuredSortOrder ?? 0]
             );
             await this.setCategoriesWithConnection(connection, result.insertId, product.categories?.length ? product.categories : [product.category]);
             await connection.commit();
@@ -77,7 +79,7 @@ export class ProductRepository implements IProductRepository {
     public async findById(id: number, includeInactive = false): Promise<Product | null> {
         const [rows] = await this.db.query<ProductRow[]>(
             `SELECT product_id, sku, product_name, product_price, product_description, product_short_description, product_image,
-                    stock, shipping_weight_grams, product_category, fiscal_tax_label, is_active, created_at, updated_at
+                    stock, shipping_weight_grams, product_category, fiscal_tax_label, is_featured, featured_sort_order, is_active, created_at, updated_at
              FROM product
              WHERE product_id = ? AND (? = TRUE OR is_active = TRUE)
              LIMIT 1`,
@@ -91,7 +93,7 @@ export class ProductRepository implements IProductRepository {
     public async findByCategory(category: string): Promise<Product[]> {
         const [rows] = await this.db.query<ProductRow[]>(
             `SELECT DISTINCT p.product_id, p.sku, p.product_name, p.product_price, p.product_description, p.product_short_description,
-                    p.product_image, p.stock, p.shipping_weight_grams, p.product_category, p.fiscal_tax_label, p.is_active,
+                    p.product_image, p.stock, p.shipping_weight_grams, p.product_category, p.fiscal_tax_label, p.is_featured, p.featured_sort_order, p.is_active,
                     p.created_at, p.updated_at
              FROM product p
              LEFT JOIN product_category_map pcm ON pcm.product_id = p.product_id
@@ -107,7 +109,7 @@ export class ProductRepository implements IProductRepository {
     public async findAll(limit = 50, offset = 0): Promise<Product[]> {
         const [rows] = await this.db.query<ProductRow[]>(
             `SELECT product_id, sku, product_name, product_price, product_description, product_short_description, product_image,
-                    stock, shipping_weight_grams, product_category, fiscal_tax_label, is_active, created_at, updated_at
+                    stock, shipping_weight_grams, product_category, fiscal_tax_label, is_featured, featured_sort_order, is_active, created_at, updated_at
              FROM product
              WHERE is_active = TRUE
              ORDER BY created_at DESC
@@ -124,9 +126,10 @@ export class ProductRepository implements IProductRepository {
             const [result] = await connection.query<ResultSetHeader>(
                 `UPDATE product
                  SET sku = ?, product_name = ?, product_price = ?, product_description = ?, product_short_description = ?,
-                     product_image = ?, shipping_weight_grams = ?, product_category = ?, fiscal_tax_label = ?
+                     product_image = ?, shipping_weight_grams = ?, product_category = ?, fiscal_tax_label = ?,
+                     is_featured = ?, featured_sort_order = ?
                  WHERE product_id = ?`,
-                [product.sku, product.name, product.price, product.description, product.shortDescription, product.image, product.shippingWeightGrams, product.category, product.fiscalTaxLabel, id]
+                [product.sku, product.name, product.price, product.description, product.shortDescription, product.image, product.shippingWeightGrams, product.category, product.fiscalTaxLabel, product.isFeatured, product.featuredSortOrder, id]
             );
             if (product.categories?.length) {
                 await this.setCategoriesWithConnection(connection, id, product.categories);
@@ -268,7 +271,7 @@ export class ProductRepository implements IProductRepository {
 
         const [rows] = await this.db.query<ProductRow[]>(
             `SELECT p.product_id, p.sku, p.product_name, p.product_price, p.product_description, p.product_short_description,
-                    p.product_image, p.stock, p.shipping_weight_grams, p.product_category, p.fiscal_tax_label, p.is_active,
+                    p.product_image, p.stock, p.shipping_weight_grams, p.product_category, p.fiscal_tax_label, p.is_featured, p.featured_sort_order, p.is_active,
                     p.created_at, p.updated_at
              FROM product p
              WHERE p.is_active = TRUE
@@ -373,7 +376,7 @@ export class ProductRepository implements IProductRepository {
         return new Product(
             row.product_id, row.sku, row.product_name, row.product_price, row.product_description, row.product_short_description,
             row.product_image, row.stock, row.shipping_weight_grams, row.product_category, row.fiscal_tax_label,
-            Boolean(row.is_active), row.created_at, row.updated_at, [], []
+            Boolean(row.is_featured), row.featured_sort_order, Boolean(row.is_active), row.created_at, row.updated_at, [], []
         );
     }
 

@@ -88,10 +88,28 @@ export async function getProductImages(productId: number) {
   return request;
 }
 
+async function getProductImagesForDetails(productId: number): Promise<ProductImage[]> {
+  try {
+    return await getProductImages(productId);
+  } catch {
+    // A catalog page can create many image metadata requests at once. If one
+    // transiently fails, retry once instead of immediately showing the legacy
+    // product.image fallback (which may be the LIGHT/white-background asset).
+    productImageRequests.delete(productId);
+    await new Promise((resolve) => setTimeout(resolve, 180));
+
+    try {
+      return await getProductImages(productId);
+    } catch {
+      return [];
+    }
+  }
+}
+
 export async function getProduct(productId: number) {
   const [{ data }, images] = await Promise.all([
     api.get<{ product: ApiProduct }>(`/products/${productId}`),
-    getProductImages(productId).catch(() => [] as ProductImage[]),
+    getProductImagesForDetails(productId),
   ]);
   return toShopProduct(data.product, images);
 }

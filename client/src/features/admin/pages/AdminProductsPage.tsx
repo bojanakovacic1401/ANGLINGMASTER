@@ -1,4 +1,4 @@
-import { Boxes, ImagePlus, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Boxes, ImagePlus, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   adminErrorMessage,
@@ -21,9 +21,9 @@ import {
 } from "@/features/admin/admin.service";
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
 
-const emptyForm = { sku: "", name: "", price: "", shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A" };
+const emptyForm = { sku: "", name: "", price: "", shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A", isFeatured: false, featuredSortOrder: 0 };
 type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean };
-type ImageTheme = "light" | "dark" | "shared";
+type ImageTheme = "light" | "dark" | "shared" | "featured";
 type PendingImage = { id: string; file: File; previewUrl: string; sortOrder: number; displayTheme: ImageTheme };
 const emptyVariant = (): VariantDraft => ({ id: -Date.now(), sku: "", aroma: null, size: null, packageLabel: null, price: "", stock: 0, sortOrder: 0, isNew: true });
 
@@ -87,7 +87,7 @@ export function AdminProductsPage() {
         <AdminPanelHeader title={`Katalog · ${products.length}`} description="Aktivacija, izmene i trajno brisanje proizvoda." />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[920px] text-left text-sm">
-            <thead className="border-b border-[var(--admin-border)] bg-[var(--admin-subtle)] text-[9px] font-black uppercase tracking-[0.14em] text-[var(--admin-muted)]"><tr><th className="px-5 py-3.5">Proizvod</th><th className="px-4 py-3.5">Kategorija</th><th className="px-4 py-3.5">Cena</th><th className="px-4 py-3.5">Lager</th><th className="px-4 py-3.5">Status</th><th className="px-5 py-3.5 text-right">Akcije</th></tr></thead>
+            <thead className="border-b border-[var(--admin-border)] bg-[var(--admin-subtle)] text-[9px] font-black uppercase tracking-[0.14em] text-[var(--admin-muted)]"><tr><th className="px-5 py-3.5">Proizvod</th><th className="px-4 py-3.5">Kategorija</th><th className="px-4 py-3.5">Cena</th><th className="px-4 py-3.5">Lager</th><th className="px-4 py-3.5">Početna</th><th className="px-4 py-3.5">Status</th><th className="px-5 py-3.5 text-right">Akcije</th></tr></thead>
             <tbody className="divide-y divide-[var(--admin-border)]">
               {products.map((product) => (
                 <tr key={product.id} className="transition hover:bg-[var(--admin-subtle)]">
@@ -95,7 +95,7 @@ export function AdminProductsPage() {
                   <td className="px-4 py-3.5 text-xs font-bold text-[var(--admin-muted)]">{product.category}</td>
                   <td className="px-4 py-3.5 font-black text-[var(--admin-text)]">{formatProductMoney(product.price)}</td>
                   <td className="px-4 py-3.5"><span className={`font-black ${product.stock <= 0 ? "text-rose-700 dark:text-rose-300" : product.stock <= 5 ? "text-amber-700 dark:text-amber-200" : "text-[var(--admin-text)]"}`}>{product.stock}</span></td>
-                  <td className="px-4 py-3.5"><AdminStatus value={product.isActive} /></td>
+                  <td className="px-4 py-3.5">{product.isFeatured ? <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-500/30 bg-brand-500/10 px-2.5 py-1 text-[10px] font-black text-brand-400"><Star size={12} fill="currentColor" /> #{product.featuredSortOrder}</span> : <span className="text-xs text-[var(--admin-faint)]">—</span>}</td><td className="px-4 py-3.5"><AdminStatus value={product.isActive} /></td>
                   <td className="px-5 py-3.5"><div className="flex justify-end gap-2"><button type="button" onClick={() => setEditing(product)} className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400" title="Izmeni proizvod"><Pencil size={14} /></button><button type="button" onClick={async () => { try { await setProductActive(product.id, !product.isActive); setRefreshKey((v) => v + 1); } catch (e) { setError(adminErrorMessage(e)); } }} className="h-8 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-[10px] font-black uppercase tracking-[0.08em] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400">{product.isActive ? "Deaktiviraj" : "Aktiviraj"}</button><button type="button" disabled={deletingProductId === product.id} onClick={async () => { const confirmed = window.confirm(`Trajno obrisati proizvod "${product.name}"?\n\nOvo se ne može poništiti.`); if (!confirmed) return; try { setDeletingProductId(product.id); setError(""); await deleteProductPermanently(product.id); setProducts((current) => current.filter((item) => item.id !== product.id)); } catch (e) { setError(adminErrorMessage(e)); } finally { setDeletingProductId(null); } }} className="grid h-8 w-8 place-items-center rounded-lg border border-rose-400/20 bg-rose-400/[0.035] text-rose-300 transition hover:bg-rose-400/[0.1] disabled:cursor-wait disabled:opacity-45" title="Trajno obriši proizvod" aria-label={`Trajno obriši ${product.name}`}><Trash2 size={14} /></button></div></td>
                 </tr>
               ))}
@@ -132,7 +132,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setLoading(false); return; }
     Promise.all([getProductById(product.id), getProductImages(product.id)])
       .then(([details, productImages]) => {
-        setForm({ sku: details.sku, name: details.name, price: details.price, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A" });
+        setForm({ sku: details.sku, name: details.name, price: details.price, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A", isFeatured: details.isFeatured ?? false, featuredSortOrder: details.featuredSortOrder ?? 0 });
         setVariants((details.variants ?? []).map((variant) => ({
           id: variant.id,
           sku: variant.sku,
@@ -173,6 +173,8 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           category: form.categories[0],
           categories: form.categories,
           fiscalTaxLabel: form.fiscalTaxLabel,
+          isFeatured: form.isFeatured,
+          featuredSortOrder: Number(form.featuredSortOrder),
         });
         targetProductId = created.id;
         setCreatedProductId(created.id);
@@ -187,6 +189,8 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           category: form.categories[0],
           categories: form.categories,
           fiscalTaxLabel: form.fiscalTaxLabel,
+          isFeatured: form.isFeatured,
+          featuredSortOrder: Number(form.featuredSortOrder),
         });
         await updateProductStock(targetProductId, Number(form.stock));
       }
@@ -256,7 +260,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
       setPendingImages((current) => {
         const next = forcedSortOrder === undefined
           ? [...current, ...staged]
-          : [...current.filter((image) => image.sortOrder !== forcedSortOrder), staged[0]];
+          : [...current.filter((image) => !(image.sortOrder === forcedSortOrder && image.displayTheme === displayTheme)), staged[0]];
         return next.sort((a, b) => a.sortOrder - b.sortOrder);
       });
       setError("");
@@ -272,7 +276,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           setImages((current) => current.filter((image) => image.id !== existingCover.id));
         }
         const image = await uploadProductImage(targetProductId, selected[0], form.name || product?.name || "", forcedSortOrder, displayTheme);
-        setImages((current) => [...current.filter((item) => item.sortOrder !== forcedSortOrder), image].sort((a, b) => a.sortOrder - b.sortOrder));
+        setImages((current) => [...current.filter((item) => !(item.sortOrder === forcedSortOrder && item.displayTheme === displayTheme)), image].sort((a, b) => a.sortOrder - b.sortOrder));
       } else {
         for (const item of staged) {
           const image = await uploadProductImage(targetProductId, item.file, form.name || product?.name || "", item.sortOrder, item.displayTheme);
@@ -300,6 +304,23 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     {loading ? <AdminLoading /> : <form onSubmit={submit} className="space-y-6 p-5 sm:p-7">{error ? <AdminError message={error} /> : null}
       <div className="grid gap-4 sm:grid-cols-2"><AdminField label="Naziv proizvoda" value={form.name} onChange={(value) => setForm({ ...form, name: value })} required className="sm:col-span-2" /><AdminField label="Osnovni SKU" value={form.sku} onChange={(value) => setForm({ ...form, sku: value })} required /><AdminField label="Osnovna cena (RSD)" value={form.price} onChange={(value) => setForm({ ...form, price: value })} required placeholder="590.00" /><AdminField label="Osnovni lager" type="number" value={String(form.stock)} onChange={(value) => setForm({ ...form, stock: Math.max(0, Number(value || 0)) })} required /><AdminField label="Težina za dostavu (g)" type="number" value={String(form.shippingWeightGrams)} onChange={(value) => setForm({ ...form, shippingWeightGrams: Math.max(1, Math.min(31500, Number(value || 500))) })} required /><AdminField label="Fiskalna poreska oznaka" value={form.fiscalTaxLabel} onChange={(value) => setForm({ ...form, fiscalTaxLabel: value })} required /></div>
 
+      <div className="rounded-xl border border-brand-500/25 bg-brand-500/[0.045] p-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="max-w-xl">
+            <div className="flex items-center gap-2"><Star size={16} className="text-brand-500" fill={form.isFeatured ? "currentColor" : "none"} /><p className="text-sm font-black text-[var(--admin-text)]">Izdvojeni proizvod na početnoj</p></div>
+            <p className="mt-1 text-xs leading-5 text-[var(--admin-faint)]">Uključi da se proizvod pojavi u sekciji „Izdvojeni proizvodi“. Posebna slika za tu karticu dodaje se ispod i ne koristi se u katalogu ni na stranici proizvoda.</p>
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-3 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] px-4 py-3">
+            <input type="checkbox" checked={form.isFeatured} onChange={(e) => setForm({ ...form, isFeatured: e.target.checked })} className="h-4 w-4 accent-orange-500" />
+            <span className="text-xs font-black text-[var(--admin-text)]">{form.isFeatured ? "Izdvojen" : "Nije izdvojen"}</span>
+          </label>
+        </div>
+        <div className="mt-4 max-w-[220px]">
+          <AdminField label="Redosled na početnoj" type="number" value={String(form.featuredSortOrder)} onChange={(value) => setForm({ ...form, featuredSortOrder: Math.max(0, Math.min(10000, Number(value || 0))) })} placeholder="0" />
+          <p className="mt-1 text-[10px] leading-4 text-[var(--admin-faint)]">Manji broj ide ranije. Prikazuje se najviše 6 označenih proizvoda.</p>
+        </div>
+      </div>
+
       <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4"><p className="text-sm font-black text-[var(--admin-text)]">Kategorije</p><p className="mt-1 text-xs text-[var(--admin-faint)]">Jedan proizvod može da bude u više kategorija. Prva kategorija je primarna.</p><div className="mt-3 flex flex-wrap gap-2">{form.categories.map((category) => <span key={category} className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-xs font-bold text-brand-700 dark:text-brand-300">{category}<button type="button" onClick={() => setForm((current) => ({ ...current, categories: current.categories.filter((item) => item !== category) }))}><X size={13} /></button></span>)}</div><div className="mt-3 flex gap-2"><input value={categoryInput} onChange={(e) => setCategoryInput(e.target.value)} onKeyDown={onCategoryKey} list="admin-categories" placeholder="npr. Wafters" className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 text-sm text-[var(--admin-text)] outline-none focus:border-brand-500/60" /><button type="button" onClick={() => addCategory()} className="h-11 rounded-xl border border-brand-500/35 bg-brand-500/10 px-4 text-xs font-black text-brand-400">Dodaj</button></div><datalist id="admin-categories">{knownCategories.map((category) => <option key={category} value={category} />)}</datalist></div>
 
       <div className="grid gap-4">
@@ -314,7 +335,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
       <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4">
         <div>
           <p className="text-sm font-black text-[var(--admin-text)]">Fotografije</p>
-          <p className="mt-1 text-xs leading-5 text-[var(--admin-faint)]">LIGHT i DARK tema sada imaju odvojene naslovne slike i odvojene galerije. Slike iz stare zajedničke galerije ostaju vidljive u obe teme dok ih ne zameniš.</p>
+          <p className="mt-1 text-xs leading-5 text-[var(--admin-faint)]">LIGHT i DARK tema imaju odvojene naslovne slike i galerije. Posebna slika za početnu koristi se samo u sekciji „Izdvojeni proizvodi“ i ne ulazi u regularnu galeriju.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3">
               <p className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-[var(--admin-muted)]">LIGHT fotografije</p>
@@ -343,6 +364,18 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
               </div>
             </div>
           </div>
+          <div className="mt-3 rounded-xl border border-brand-500/30 bg-brand-500/[0.055] p-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-400">POSEBNA SLIKA · IZDVOJENI PROIZVODI</p>
+                <p className="mt-1 text-[11px] leading-5 text-[var(--admin-faint)]">Ova fotografija se prikazuje samo na početnoj. Ako je nema, koristi se regularna naslovna slika proizvoda.</p>
+              </div>
+              <label className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-xl bg-brand-500 px-3 text-xs font-black text-black transition hover:bg-brand-400">
+                <ImagePlus size={15} /> {images.some((image) => image.displayTheme === "featured") || pendingImages.some((image) => image.displayTheme === "featured") ? "Zameni sliku" : "Dodaj sliku"}
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, 0, "featured"); e.currentTarget.value = ""; }} />
+              </label>
+            </div>
+          </div>
         </div>
 
         {pendingImages.length > 0 ? (
@@ -352,7 +385,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
               {pendingImages.map((image, index) => (
                 <div key={image.id} className="group relative overflow-hidden rounded-xl border border-brand-500/30 bg-white">
                   <img src={image.previewUrl} alt="Pregled nove fotografije" className="aspect-square w-full object-cover" />
-                  <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.sortOrder === 0 && image.displayTheme === "light" ? "LIGHT naslovna" : image.sortOrder === 1 && image.displayTheme === "dark" ? "DARK naslovna" : image.displayTheme === "light" ? "LIGHT galerija" : image.displayTheme === "dark" ? "DARK galerija" : "Galerija · obe teme"}</span>
+                  <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.displayTheme === "featured" ? "POČETNA · izdvojeno" : image.sortOrder === 0 && image.displayTheme === "light" ? "LIGHT naslovna" : image.sortOrder === 1 && image.displayTheme === "dark" ? "DARK naslovna" : image.displayTheme === "light" ? "LIGHT galerija" : image.displayTheme === "dark" ? "DARK galerija" : "Galerija · obe teme"}</span>
                   <button type="button" onClick={() => removePendingImage(image.id)} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg bg-black/70 text-white" aria-label="Ukloni fotografiju"><Trash2 size={14} /></button>
                 </div>
               ))}
@@ -365,7 +398,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
             {images.map((image) => (
               <div key={image.id} className="group relative overflow-hidden rounded-xl border border-[var(--admin-border)] bg-white">
                 <img src={image.imageUrl} alt={image.altText || form.name} className="aspect-square w-full object-cover" />
-                <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.sortOrder === 0 && image.displayTheme === "light" ? "LIGHT naslovna" : image.sortOrder === 1 && image.displayTheme === "dark" ? "DARK naslovna" : image.displayTheme === "light" ? "LIGHT galerija" : image.displayTheme === "dark" ? "DARK galerija" : "Galerija · obe teme"}</span>
+                <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.displayTheme === "featured" ? "POČETNA · izdvojeno" : image.sortOrder === 0 && image.displayTheme === "light" ? "LIGHT naslovna" : image.sortOrder === 1 && image.displayTheme === "dark" ? "DARK naslovna" : image.displayTheme === "light" ? "LIGHT galerija" : image.displayTheme === "dark" ? "DARK galerija" : "Galerija · obe teme"}</span>
                 <button type="button" onClick={async () => { const targetProductId = product?.id ?? createdProductId; if (!targetProductId) return; await deleteProductImage(targetProductId, image.id); setImages((current) => current.filter((item) => item.id !== image.id)); }} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg bg-black/70 text-white" aria-label="Obriši fotografiju"><Trash2 size={14} /></button>
               </div>
             ))}

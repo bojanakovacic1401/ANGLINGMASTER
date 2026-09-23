@@ -42,7 +42,9 @@ export class ProductService {
             shippingWeightGrams: input.shippingWeightGrams,
             category,
             categories,
-            fiscalTaxLabel
+            fiscalTaxLabel,
+            isFeatured: Boolean(input.isFeatured),
+            featuredSortOrder: this.normalizeFeaturedSortOrder(input.featuredSortOrder)
         });
     }
 
@@ -89,6 +91,10 @@ export class ProductService {
         const price = input.price === undefined ? current.price : this.normalizeMoney(input.price);
         const fiscalTaxLabel = this.normalizeFiscalTaxLabel(input.fiscalTaxLabel ?? current.fiscalTaxLabel ?? "");
         const shippingWeightGrams = input.shippingWeightGrams ?? current.shippingWeightGrams;
+        const isFeatured = input.isFeatured ?? current.isFeatured;
+        const featuredSortOrder = input.featuredSortOrder === undefined
+            ? current.featuredSortOrder
+            : this.normalizeFeaturedSortOrder(input.featuredSortOrder);
 
         if (!SKU_PATTERN.test(sku)) throw new HttpError(400, "Invalid SKU.");
         if (!name || name.length > 120) throw new HttpError(400, "Invalid product name.");
@@ -108,7 +114,9 @@ export class ProductService {
             shippingWeightGrams,
             category,
             categories,
-            fiscalTaxLabel
+            fiscalTaxLabel,
+            isFeatured,
+            featuredSortOrder
         });
         if (!updated) throw new HttpError(404, "Product not found.");
         return this.getById(id, true);
@@ -171,6 +179,15 @@ export class ProductService {
         this.validateId(id);
         const updated = await this.productRepository.deactivate(id);
         if (!updated) throw new HttpError(404, "Product not found.");
+    }
+
+    private normalizeFeaturedSortOrder(value: number | undefined): number {
+        if (value === undefined) return 0;
+        const normalized = Number(value);
+        if (!Number.isInteger(normalized) || normalized < 0 || normalized > 10_000) {
+            throw new HttpError(400, "Featured sort order must be an integer from 0 to 10000.");
+        }
+        return normalized;
     }
 
     private normalizeCategories(values: string[]): string[] {

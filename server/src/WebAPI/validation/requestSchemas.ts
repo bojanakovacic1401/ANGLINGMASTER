@@ -685,7 +685,7 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "shortDescription", "stock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel"],
+        ["sku", "name", "price", "description", "shortDescription", "stock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
         issues
     );
 
@@ -707,6 +707,8 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     requiredString("body", body, "fiscalTaxLabel", issues, {
         pattern: FISCAL_LABEL_PATTERN
     });
+    optionalBoolean("body", body, "isFeatured", issues);
+    optionalInteger("body", body, "featuredSortOrder", issues, 0, 10_000);
 
     return issues;
 };
@@ -721,7 +723,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "shortDescription", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel"],
+        ["sku", "name", "price", "description", "shortDescription", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
         issues
     );
 
@@ -746,6 +748,8 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     optionalString("body", body, "fiscalTaxLabel", issues, {
         pattern: FISCAL_LABEL_PATTERN
     });
+    optionalBoolean("body", body, "isFeatured", issues);
+    optionalInteger("body", body, "featuredSortOrder", issues, 0, 10_000);
 
     return issues;
 };
@@ -790,7 +794,7 @@ export const validateFinalizeImageRequest: RequestValidator = (req) => {
     requiredString("body", body, "uploadToken", issues, { min: 20, max: 5000 });
     optionalString("body", body, "altText", issues, { max: 200 });
     optionalInteger("body", body, "sortOrder", issues, 0, 10_000);
-    optionalString("body", body, "theme", issues, { allowed: ["light", "dark", "shared"] });
+    optionalString("body", body, "theme", issues, { allowed: ["light", "dark", "shared", "featured"] });
 
     return issues;
 };

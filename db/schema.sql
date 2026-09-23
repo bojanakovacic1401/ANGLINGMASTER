@@ -168,6 +168,8 @@ CREATE TABLE IF NOT EXISTS product (
     shipping_weight_grams INT UNSIGNED NOT NULL DEFAULT 500,
     product_category VARCHAR(80) NOT NULL,
     fiscal_tax_label VARCHAR(10) NULL,
+    is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+    featured_sort_order INT UNSIGNED NOT NULL DEFAULT 0,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -181,6 +183,9 @@ CREATE INDEX idx_product_category_active
 
 CREATE INDEX idx_product_active_created
     ON product(is_active, created_at);
+
+CREATE INDEX idx_product_featured
+    ON product(is_featured, featured_sort_order, product_id);
 
 -- Run against the existing application database; safe to run again.
 CREATE TABLE IF NOT EXISTS user_wishlist (

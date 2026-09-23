@@ -7,7 +7,7 @@ export type ProductImageRecord = {
     sizeBytes: number | null;
     altText: string;
     sortOrder: number;
-    displayTheme: "light" | "dark" | "shared";
+    displayTheme: "light" | "dark" | "shared" | "featured";
     createdAt: Date;
     updatedAt: Date;
 };
@@ -20,7 +20,7 @@ export type CreateProductImageRecord = {
     sizeBytes: number;
     altText: string;
     sortOrder: number;
-    displayTheme: "light" | "dark" | "shared";
+    displayTheme: "light" | "dark" | "shared" | "featured";
 };
 
 export interface IProductImageRepository {

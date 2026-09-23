@@ -17,6 +17,8 @@ export class Product {
         /** Primary category kept for backwards compatibility. */
         public category: string = "",
         public fiscalTaxLabel: string | null = null,
+        public isFeatured: boolean = false,
+        public featuredSortOrder: number = 0,
         public isActive: boolean = true,
         public createdAt: Date | null = null,
         public updatedAt: Date | null = null,

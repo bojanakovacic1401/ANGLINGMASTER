@@ -24,7 +24,7 @@ export function CartItemRow({ product, variant, quantity, unitPrice, availableSt
   return (
     <article className="cart-line-item">
       <div className="cart-product-thumb product-image-placeholder">
-        {cover ? <img src={cover} alt="" className="relative z-[2] max-h-full max-w-full object-contain object-center p-1.5" /> : <span className="cart-product-thumb-label">AM</span>}
+        {cover ? <img src={cover} alt="" className="relative z-[2] h-full w-full object-cover object-center" style={{ objectFit: "cover" }} /> : <span className="cart-product-thumb-label">AM</span>}
       </div>
 
       <div className="min-w-0 flex-1">
