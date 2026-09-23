@@ -1,7 +1,8 @@
 import { Router } from "express";
 import {
     requireAdmin,
-    requireAuth
+    requireAuth,
+    requireAdminForAdminUser
 } from "../../Middleware/authMiddleware";
 import { validateRequest } from "../../Middleware/validateRequest";
 import { ShippingController } from "../controllers/ShippingController";
@@ -16,7 +17,7 @@ export function createShippingRoutes(
 ): Router {
     const router = Router();
 
-    router.use(requireAuth);
+    router.use(requireAuth, requireAdminForAdminUser);
 
     router.get(
         "/orders/:orderId",

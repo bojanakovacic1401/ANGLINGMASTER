@@ -67,8 +67,10 @@ const router = createBrowserRouter([
       { path: "/nalog", element: <ProfilePage /> },
       { path: "/nalog/porudzbine", element: <OrdersPage /> },
       { path: "/nalog/detalji", element: <AccountDetailsPage /> },
-      { path: "/nalog/liste-zelja", element: <WishlistPage /> },
+      { path: "/favoriti", element: <WishlistPage /> },
+      { path: "/nalog/liste-zelja", element: <Navigate to="/favoriti" replace /> },
       { path: "/pravila-i-obrasci/:slug", element: <LegalPage /> },
+      { path: "*", element: <NotFoundPage /> },
     ],
   },
 ]);

@@ -145,13 +145,13 @@ export function ProductsPage() {
         compact
         showProductsBreadcrumb
       />
-      <Container className="py-8 sm:py-10 lg:py-12">
-        <div className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[270px_minmax(0,1fr)]">
+      <Container className="catalog-container py-8 sm:py-10 lg:py-12">
+        <div className="catalog-layout grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[270px_minmax(0,1fr)]">
           <aside className="hidden self-start rounded-2xl border border-[var(--border)] bg-[var(--surface-filter)] p-5 shadow-sm lg:sticky lg:top-24 lg:block lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
             <ProductFilters {...filtersProps} />
           </aside>
           <section className="min-w-0">
-            <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="catalog-toolbar mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
                 <button type="button" onClick={() => setMobileFiltersOpen(true)} className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] lg:hidden">
                   <SlidersHorizontal size={17} /> Filteri
@@ -198,7 +198,7 @@ export function ProductsPage() {
             ) : error ? (
               <div className="rounded-2xl border border-rose-500/25 bg-rose-500/5 p-7 text-center"><p className="font-bold text-rose-500">{error}</p><button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-bold text-white">Pokušaj ponovo</button></div>
             ) : visibleProducts.length > 0 ? (
-              <ProductGrid products={visibleProducts} className="lg:grid-cols-3 2xl:grid-cols-4" />
+              <ProductGrid products={visibleProducts} className="catalog-product-grid lg:grid-cols-4" />
             ) : (
               <div className="brand-pattern grid min-h-[360px] place-items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center"><div><p className="font-brand text-3xl text-[var(--text)]">Nema proizvoda</p><p className="mt-2 text-sm text-[var(--text-muted)]">Promeni filtere ili pretragu.</p><button type="button" onClick={resetFilters} className="mt-5 rounded-xl bg-brand-500 px-5 py-3 text-sm font-bold text-white">Obriši filtere</button></div></div>
             )}

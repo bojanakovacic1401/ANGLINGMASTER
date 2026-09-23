@@ -1,4 +1,5 @@
 export enum EmailTemplate {
+    CONTACT_MESSAGE = "contact_message",
     EMAIL_VERIFICATION = "email_verification",
     PASSWORD_RESET = "password_reset",
     ORDER_CREATED = "order_created",

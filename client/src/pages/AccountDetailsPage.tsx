@@ -170,7 +170,7 @@ export function AccountDetailsPage() {
       <PageHero title="Detalji naloga" description="Podaci se čuvaju direktno na tvom korisničkom nalogu." />
       <Container className="space-y-6 py-10 sm:py-12">
         {mfaRequired && storedUser?.role === "admin" && !storedUser.mfaEnabled ? (
-          <div className="mx-auto max-w-3xl rounded-[22px] border border-brand-500/30 bg-brand-500/10 p-5 sm:p-6">
+          <div className="mx-auto max-w-3xl rounded-[6px] border border-brand-500/30 bg-brand-500/10 p-5 sm:p-6">
             <div className="flex items-start gap-3">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-500 text-white"><ShieldCheck size={22} /></span>
               <div>
@@ -183,7 +183,7 @@ export function AccountDetailsPage() {
           </div>
         ) : null}
 
-        <form onSubmit={submit} className="mx-auto max-w-3xl rounded-[24px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-soft dark:shadow-soft-dark sm:p-8">
+        <form onSubmit={submit} className="mx-auto max-w-3xl rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-soft dark:shadow-soft-dark sm:p-8">
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Ime" value={name} onChange={(e) => setName(e.target.value)} required />
             <Input label="Prezime" value={lastname} onChange={(e) => setLastname(e.target.value)} required />
@@ -202,7 +202,7 @@ export function AccountDetailsPage() {
           </div>
         </form>
 
-        <section id="mfa-setup" className={`mx-auto max-w-3xl rounded-[24px] border bg-[var(--surface)] p-6 shadow-soft dark:shadow-soft-dark sm:p-8 ${mfaRequired && !storedUser?.mfaEnabled ? "border-brand-500 ring-4 ring-brand-500/10" : "border-[var(--border)]"}`}>
+        <section id="mfa-setup" className={`mx-auto max-w-3xl rounded-[6px] border bg-[var(--surface)] p-6 shadow-soft dark:shadow-soft-dark sm:p-8 ${mfaRequired && !storedUser?.mfaEnabled ? "border-brand-500 ring-4 ring-brand-500/10" : "border-[var(--border)]"}`}>
           <div className="flex items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-500/10 text-brand-500"><ShieldCheck size={22} /></span>
             <div>

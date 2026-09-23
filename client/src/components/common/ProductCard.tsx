@@ -1,3 +1,4 @@
+import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import { ShoppingCart } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useCartStore } from "@/features/cart/cart.store";
@@ -42,12 +43,13 @@ export function ProductCard({
 
   return (
     <article
-      className={`product-card group flex h-full flex-col overflow-hidden border ${
+      className={`product-card group relative flex h-full flex-col overflow-hidden border ${
         compact
           ? "rounded-[7px] border-[#32373c] bg-[#080a0c] shadow-none"
           : "rounded-[18px] border-[var(--border)] bg-[var(--surface)] shadow-soft dark:shadow-soft-dark"
       }`}
     >
+      <WishlistButton productId={id} name={name} className={`absolute z-10 ${compact ? "right-2 top-2" : "right-3 top-3"}`} />
       <Link to={href} className="block" aria-label={`Otvori proizvod ${name}`}>
         <div
           className={`product-image-placeholder relative overflow-hidden border-b ${
@@ -61,14 +63,14 @@ export function ProductCard({
               <img
                 src={lightCover}
                 alt={name}
-                className={`product-card-image relative z-[2] h-full w-full ${compact ? "object-cover" : "object-contain"} object-center ${hasDistinctThemeCovers ? "dark:hidden" : ""}`}
+                className={`product-card-image absolute inset-0 z-[2] h-full w-full object-cover object-center ${hasDistinctThemeCovers ? "dark:hidden" : ""}`}
                 loading="lazy"
               />
               {hasDistinctThemeCovers && darkCover ? (
                 <img
                   src={darkCover}
                   alt={name}
-                  className={`product-card-image relative z-[2] hidden h-full w-full ${compact ? "object-cover" : "object-contain"} object-center dark:block`}
+                  className="product-card-image absolute inset-0 z-[2] hidden h-full w-full object-cover object-center dark:block"
                   loading="lazy"
                 />
               ) : null}
@@ -91,7 +93,7 @@ export function ProductCard({
         </div>
       </Link>
 
-      <div className={`flex flex-1 flex-col ${compact ? "px-2.5 pb-2.5 pt-2" : "p-4 sm:p-5"}`}>
+      <div className={`product-card-body flex flex-1 flex-col ${compact ? "px-2.5 pb-2.5 pt-2" : "p-4 sm:p-5"}`}>
         <Link to={href} className="block">
           <h3
             className={`product-title-clamp ${
@@ -114,12 +116,12 @@ export function ProductCard({
           {hasVariants ? `${variants.length} varijanti` : `SKU: ${sku}`}
         </p>
 
-        <div className={`mt-auto flex items-center justify-between ${compact ? "gap-2 pt-2.5" : "gap-3 pt-5"}`}>
+        <div className={`product-card-purchase mt-auto flex items-center justify-between ${compact ? "gap-2 pt-2.5" : "gap-3 pt-5"}`}>
           <span
             className={
               compact
-                ? "text-[15px] font-bold leading-none text-white"
-                : "text-lg font-extrabold text-brand-500 drop-shadow-[0_0_10px_rgba(255,122,26,0.18)]"
+                ? "product-card-price text-[15px] font-bold leading-none text-white"
+                : "product-card-price text-lg font-extrabold text-brand-500 drop-shadow-[0_0_10px_rgba(253,117,47,0.18)]"
             }
           >
             {hasVariants ? "od " : ""}
@@ -131,12 +133,12 @@ export function ProductCard({
               to={href}
               className={
                 compact
-                  ? "grid h-8 w-8 shrink-0 place-items-center rounded-[5px] border border-[#353a3f] bg-black text-brand-500 transition hover:border-brand-500 hover:bg-[#111315]"
-                  : "brand-action-glow grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-white transition hover:bg-brand-600"
+                  ? "product-card-action grid h-8 w-8 shrink-0 place-items-center rounded-[5px] border border-[#353a3f] bg-black text-brand-500 transition hover:border-brand-500 hover:bg-[#111315]"
+                  : "product-card-action brand-action-glow grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-white transition hover:bg-brand-600"
               }
               aria-label={`Izaberi varijantu za ${name}`}
             >
-              <ShoppingCart size={compact ? 15 : 18} strokeWidth={2.2} />
+              <ShoppingCart size={compact ? 15 : 18} strokeWidth={2.2} /><span>{available ? "Odaberi opciju" : "Pogledaj opcije"}</span>
             </Link>
           ) : (
             <button
@@ -145,12 +147,12 @@ export function ProductCard({
               disabled={!available}
               className={
                 compact
-                  ? "grid h-8 w-8 shrink-0 place-items-center rounded-[5px] border border-[#353a3f] bg-black text-brand-500 transition hover:border-brand-500 hover:bg-[#111315] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-40"
-                  : "brand-action-glow grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-white transition hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                  ? "product-card-action grid h-8 w-8 shrink-0 place-items-center rounded-[5px] border border-[#353a3f] bg-black text-brand-500 transition hover:border-brand-500 hover:bg-[#111315] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-40"
+                  : "product-card-action brand-action-glow grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-white transition hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
               }
               aria-label={available ? `Dodaj ${name} u korpu` : `${name} nije na stanju`}
             >
-              <ShoppingCart size={compact ? 15 : 18} strokeWidth={2.2} />
+              <ShoppingCart size={compact ? 15 : 18} strokeWidth={2.2} /><span>{available ? "Dodaj u korpu" : "Nije na stanju"}</span>
             </button>
           )}
         </div>

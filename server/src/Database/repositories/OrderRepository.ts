@@ -1,4 +1,4 @@
-import { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import {
     CreateOrderRecordInput,
     IOrderRepository
@@ -43,7 +43,7 @@ type OrderRow = RowDataPacket & {
 };
 
 export class OrderRepository implements IOrderRepository {
-    public constructor(private db: Pool) {}
+    public constructor(private db: Pool | PoolConnection) {}
 
     public async create(order: CreateOrderRecordInput): Promise<Order> {
         const [result] = await this.db.query<ResultSetHeader>(

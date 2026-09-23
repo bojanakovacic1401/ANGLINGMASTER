@@ -1,4 +1,4 @@
-import { Eye, EyeOff, KeyRound, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
@@ -7,10 +7,13 @@ import { Input } from "@/components/ui/Input";
 import { AuthShell } from "@/features/auth/components/AuthShell";
 import { authErrorMessage, login } from "@/features/auth/auth.service";
 import { resendVerification } from "@/features/auth/account.service";
+import { useTheme } from "@/hooks/useTheme";
 import { useAuthStore } from "@/features/auth/auth.store";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const { theme } = useTheme();
+  const dark = theme === "dark";
   const location = useLocation();
   const [email, setEmail] = useState(() => localStorage.getItem("angling-master-login-email") ?? "");
   const [password, setPassword] = useState("");
@@ -84,49 +87,30 @@ export function LoginPage() {
   return (
     <AuthShell
       active="login"
-      title="Dobro došli nazad"
-      description="Prijavite se na svoj nalog i nastavite sa kupovinom."
+      title={dark ? "Prijavi se na svoj nalog" : "Dobro došli nazad"}
+      description={dark ? "Nastavi gde si stao i uživaj u ribolovu uz Angling Master." : "Prijavite se na svoj nalog i nastavite sa kupovinom."}
     >
-      <form className="space-y-5" onSubmit={handleSubmit}>
-        <Input
-          label="Email adresa"
-          type="email"
-          name="email"
-          autoComplete="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          placeholder="vas@email.com"
-          icon={<Mail size={18} />}
-          required
-          className="h-[52px] rounded-xl px-4"
-        />
-
-        <div>
-          <span className="mb-2 block text-sm font-semibold text-[var(--text)]">Lozinka <span className="text-brand-500">*</span></span>
-          <div className="flex h-[52px] items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/10">
-            <LockKeyhole size={18} className="shrink-0 text-[var(--text-muted)]" />
-            <input
-              type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
-              placeholder="Unesite svoju lozinku"
-              required
-              className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((current) => !current)}
-              aria-label={showPassword ? "Sakrij lozinku" : "Prikaži lozinku"}
-              className="text-[var(--text-muted)] transition hover:text-brand-500"
-            >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+      <form className="auth-form auth-login-form" onSubmit={handleSubmit} aria-busy={loading}>
+        <label className="auth-field" htmlFor="login-email">
+          <span>Email adresa</span>
+          <span className="auth-input-shell">
+            <Mail aria-hidden="true" />
+            <input id="login-email" name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={dark ? "Unesi svoju email adresu" : "vas@email.com"} maxLength={254} required />
+          </span>
+        </label>
+        <div className="auth-field">
+          <label htmlFor="login-password">Lozinka</label>
+          <div className="auth-input-shell">
+            <LockKeyhole aria-hidden="true" />
+            <input id="login-password" name="password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={dark ? "Unesi svoju lozinku" : "Unesite vašu lozinku"} maxLength={128} required />
+            <button type="button" onClick={() => setShowPassword((current) => !current)} aria-label={showPassword ? "Sakrij lozinku" : "Prikaži lozinku"} aria-pressed={showPassword}>
+              {showPassword ? <Eye /> : <EyeOff />}
             </button>
           </div>
         </div>
 
         {needsMfa ? (
-          <div className="rounded-2xl border border-brand-500/25 bg-brand-500/5 p-4">
+          <div className="auth-mfa rounded-2xl border border-brand-500/25 bg-brand-500/5 p-4">
             <div className="mb-3 flex items-center gap-2 text-sm font-bold text-[var(--text)]">
               <ShieldCheck size={18} className="text-brand-500" />
               Dvofaktorska prijava
@@ -185,21 +169,21 @@ export function LoginPage() {
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="auth-options">
           <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} label="Zapamti me" />
-          <Link to="/zaboravljena-lozinka" className="text-sm font-semibold text-brand-500 transition hover:text-brand-600">
+          <Link to="/zaboravljena-lozinka" className="auth-forgot-link">
             Zaboravljena lozinka?
           </Link>
         </div>
 
         {error ? (
-          <div className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+          <div role="alert" className="auth-feedback rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
             {error}
           </div>
         ) : null}
 
         {needsVerification ? (
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm">
+          <div className="auth-feedback rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm">
             <button
               type="button"
               onClick={async () => {
@@ -219,21 +203,21 @@ export function LoginPage() {
           </div>
         ) : null}
 
-        <Button type="submit" disabled={loading} className="h-[52px] w-full rounded-xl text-base font-black">
+        <Button type="submit" disabled={loading} className="auth-submit">
           {loading ? "Prijavljivanje..." : needsMfa ? "Potvrdi i prijavi se" : "Prijavi se"}
-          {!loading ? <span aria-hidden="true">→</span> : null}
+          {!loading ? <ArrowRight size={21} aria-hidden="true" /> : null}
         </Button>
 
-        <div className="flex items-center gap-4 py-2 text-xs text-[var(--text-muted)]">
+        <div className="auth-divider">
           <span className="h-px flex-1 bg-[var(--border)]" />
           <span>ili</span>
           <span className="h-px flex-1 bg-[var(--border)]" />
         </div>
 
-        <p className="text-center text-sm text-[var(--text-muted)]">
-          Nemate nalog?{" "}
+        <p className="auth-form-footer">
+          {dark ? "Nemaš nalog?" : "Nemate nalog?"}{" "}
           <Link to="/registracija" className="font-bold text-brand-500 transition hover:text-brand-600">
-            Registrujte se
+            {dark ? "Registruj se ovde" : "Registrujte se"}
           </Link>
         </p>
       </form>

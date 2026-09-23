@@ -3,10 +3,12 @@ import { Outlet, useLocation } from "react-router-dom";
 import { Footer } from "./Footer";
 import { Header } from "./Header";
 import { TopBar } from "./TopBar";
+import { WishlistNotice } from "@/features/wishlist/WishlistNotice";
 import { CartAddedToast } from "@/features/cart/components/CartAddedToast";
 
 export function AppLayout() {
   const location = useLocation();
+  const isAuth = ["/prijava", "/registracija"].includes(location.pathname);
   const isHome = location.pathname === "/";
   const isProducts = location.pathname.startsWith("/proizvodi");
 
@@ -15,11 +17,12 @@ export function AppLayout() {
   }, [location.pathname, location.search]);
 
   return (
-    <div className={`flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)] ${isHome ? "home-layout-theme" : ""} ${isProducts ? "products-layout-theme" : ""}`}>
+    <div className={`storefront-layout flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)] ${isAuth ? "auth-layout-theme" : ""} ${isHome ? "home-layout-theme" : ""} ${isProducts ? "products-layout-theme" : ""}`}>
       <TopBar />
       <Header />
       <CartAddedToast />
-      <main className="flex-1"><Outlet /></main>
+      <WishlistNotice />
+      <main className="storefront-main flex-1"><Outlet /></main>
       <Footer />
     </div>
   );

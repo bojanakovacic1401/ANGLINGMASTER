@@ -32,7 +32,7 @@ export function CategoriesPage() {
         {loading ? <div className="grid min-h-[320px] place-items-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div> : categories.length ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {categories.map(([category, count]) => (
-              <Link key={category} to={categoryHref(category)} className="group rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-soft transition hover:-translate-y-1 hover:border-brand-500 dark:shadow-soft-dark">
+              <Link key={category} to={categoryHref(category)} className="group rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-soft transition hover:-translate-y-1 hover:border-brand-500 dark:shadow-soft-dark">
                 <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-500/10 text-brand-500"><PackageOpen size={22} /></span>
                 <h2 className="mt-8 text-xl font-black text-[var(--text)] group-hover:text-brand-500">{category}</h2>
                 <p className="mt-2 text-sm text-[var(--text-muted)]">{count} {count === 1 ? "proizvod" : "proizvoda"}</p>

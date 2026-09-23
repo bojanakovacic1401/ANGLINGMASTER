@@ -1,8 +1,9 @@
-import { Search, ShieldCheck, ShoppingCart, UserRound, X } from "lucide-react";
+import { Heart, Search, ShieldCheck, ShoppingCart, UserRound, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useAuthStore } from "@/features/auth/auth.store";
+import { useWishlistStore } from "@/features/wishlist/wishlist.store";
 import { useCartStore } from "@/features/cart/cart.store";
 
 const navItems = [
@@ -18,6 +19,7 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
+  const favoriteCount = useWishlistStore((state) => state.productIds.length);
   const cartCount = useCartStore((state) => state.items.reduce((sum, item) => sum + item.quantity, 0));
 
   const submitSearch = (event: FormEvent) => {
@@ -44,6 +46,7 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
           {user?.role === "admin" ? (
             <NavLink to={user.mfaEnabled ? "/admin" : "/nalog/detalji?mfa=required"} onClick={onClose} className="flex min-h-12 items-center gap-3 rounded-xl bg-brand-500/10 px-4 text-[15px] font-black text-brand-600 transition hover:bg-brand-500 hover:text-white dark:text-brand-400"><ShieldCheck size={19} /> {user.mfaEnabled ? "Admin panel" : "Podesi admin MFA"}</NavLink>
           ) : null}
+          <NavLink to="/favoriti" onClick={onClose} className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-[15px] font-semibold text-[var(--text)] transition hover:bg-[var(--surface-2)] hover:text-brand-500"><Heart size={19} /> Favoriti<span className="ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-brand-500 px-1.5 text-[11px] font-bold text-white">{favoriteCount}</span></NavLink>
           <NavLink to={user ? "/nalog" : "/prijava"} onClick={onClose} className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-[15px] font-semibold text-[var(--text)] transition hover:bg-[var(--surface-2)] hover:text-brand-500"><UserRound size={19} /> Nalog</NavLink>
           <NavLink to="/korpa" onClick={onClose} className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-[15px] font-semibold text-[var(--text)] transition hover:bg-[var(--surface-2)] hover:text-brand-500"><ShoppingCart size={19} /> Korpa<span className="ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-brand-500 px-1.5 text-[11px] font-bold text-white">{cartCount}</span></NavLink>
         </nav>

@@ -1,4 +1,4 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ShieldCheck, Truck, Trophy } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ProductGrid } from "@/components/common/ProductGrid";
@@ -8,7 +8,8 @@ import { listAllProducts } from "@/features/products/product.service";
 import { categoryHref, type ShopProduct } from "@/features/products/products.data";
 import homeHeroLight from "@/assets/lifestyle/home-hero-light-2048x555.png";
 import homeHeroDark from "@/assets/lifestyle/home-hero-dark-exact-user-20260922.png";
-import { useTheme } from "@/hooks/useTheme";
+import { OfferBanner } from "@/components/common/OfferBanner";
+import { BrandSignature } from "@/components/common/BrandSignature";
 import waftersCategoryLight from "@/assets/categories/wafters-light.png";
 import waftersCategoryDark from "@/assets/categories/wafters-dark.png";
 import additivesCategoryLight from "@/assets/categories/additives-light.png";
@@ -54,7 +55,6 @@ const representativeCategories: Array<{ title: string; href: string; backgroundL
 ];
 
 export function HomePage() {
-  const { theme } = useTheme();
   const [products, setProducts] = useState<ShopProduct[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -68,106 +68,58 @@ export function HomePage() {
   }, []);
 
   const featuredProducts = useMemo(
-    () => [...products].filter((product) => product.available).slice(0, 4),
+    () => [...products].filter((product) => product.available).slice(0, 6),
     [products],
   );
 
   return (
-    <>
-      <section className="home-hero relative min-h-[500px] overflow-hidden bg-[var(--home-hero-edge)] sm:min-h-[500px] lg:min-h-0 lg:aspect-[2048/555]">
-        <img
-          src={homeHeroLight}
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center dark:hidden"
-        />
-        <img
-          src={homeHeroDark}
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-cover object-center dark:block"
-        />
-        <div className="absolute inset-0 z-20">
-          <Container className="flex h-full items-center">
-            <div className="w-full max-w-[560px]">
-              <p className="mb-8 text-xs font-black uppercase tracking-[0.38em] text-brand-500 sm:text-sm">
-                ANGLING MASTER
-              </p>
-              <h1
-                className={`font-brand text-[clamp(3.2rem,7vw,6.6rem)] leading-[0.84] tracking-[-0.045em] ${
-                  theme === "dark" ? "text-white" : "text-[#101820]"
-                }`}
-              >
-                Više od <span className="block text-brand-500">ribolova.</span>
-              </h1>
-              <p
-                className={`mt-2 max-w-[430px] text-left text-base font-normal leading-6 sm:text-lg ${
-                  theme === "dark" ? "text-white/90" : "text-[#17212b]/90"
-                }`}
-              >
-                Kvalitetna prihrana, mamci i oprema
-                <span className="block">za sve ribolovce.</span>
-              </p>
-              <div className="mt-6 flex flex-wrap gap-3">
-                <Link
-                  to="/proizvodi"
-                  className="brand-action-glow inline-flex h-12 items-center gap-2 rounded-lg bg-brand-500 px-6 text-sm font-black text-[#070a0d] transition hover:bg-brand-600"
-                >
-                  Pogledaj proizvode <ArrowRight size={18} />
-                </Link>
-                <Link
-                  to="/o-nama"
-                  className={`inline-flex h-12 items-center gap-2 rounded-lg border px-7 text-sm font-black backdrop-blur-sm transition hover:border-brand-500 hover:text-brand-500 ${
-                    theme === "dark"
-                      ? "border-white/35 bg-[#0a0e11]/92 text-white"
-                      : "border-[#29323a]/35 bg-white/80 text-[#17212b]"
-                  }`}
-                >
-                  Naša priča
-                </Link>
-              </div>
-              <div
-                className={`mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] font-bold uppercase tracking-[0.30em] sm:text-xs ${
-                  theme === "dark" ? "text-white/65" : "text-[#24303b]/65"
-                }`}
-              >
-                <span>Kvalitet</span><span className="opacity-45">|</span><span>Iskustvo</span><span className="opacity-45">|</span><span>Veći ulovi</span>
-              </div>
+    <div className="home-page">
+      <section className="home-hero">
+        <img src={homeHeroLight} alt="" aria-hidden="true" className="home-hero-photo dark:hidden" />
+        <img src={homeHeroDark} alt="" aria-hidden="true" className="home-hero-photo hidden dark:block" />
+        <Container className="home-hero-content">
+          <div className="home-hero-copy">
+            <p className="section-eyebrow">VIŠE OD RIBOLOVA</p>
+            <h1 className="font-brand">Strast koja<br /><span>povezuje.</span></h1>
+            <p className="home-hero-description">Kvalitetna prihrana, mamci i oprema.<br />Za svaki izlazak na vodu.</p>
+            <div className="home-hero-actions">
+              <Link to="/proizvodi" className="store-primary-link">Pogledaj proizvode <ArrowRight size={17} /></Link>
+              <Link to="/o-nama" className="store-secondary-link">Naša priča</Link>
             </div>
-          </Container>
-        </div>
+            <div className="home-hero-benefits">
+              <span><ShieldCheck />Proveren kvalitet</span>
+              <span><Truck />Brza dostava</span>
+              <span><Trophy />Za prave ribolovce</span>
+            </div>
+          </div>
+          <BrandSignature className="home-hero-signature" />
+        </Container>
       </section>
-
-      <section className="-mt-px bg-[var(--home-hero-edge)] py-16 sm:py-20">
+      <section id="kategorije" className="home-categories storefront-section brand-pattern">
         <Container>
-          <SectionHeading
-            eyebrow="Kategorije"
-            title="Sve za uspešan ribolov"
-            description="Od prihrane i mamaca do dodataka i opreme za tvoju sledeću sesiju na vodi."
-            action={{ label: "Pogledaj sve kategorije", href: "/proizvodi" }}
-          />
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 lg:gap-5">
-            {representativeCategories.map((category) => <CategoryCard key={category.title} {...category} />)}
+          <SectionHeading eyebrow="Kategorije" title="Sve za uspešan ribolov" description="Pronađi pravi izbor za svoju sledeću sesiju na vodi." action={{label:"Sve kategorije",href:"/proizvodi"}} />
+          <div className="home-categories-grid">
+            {representativeCategories.map(category => <CategoryCard key={category.title} {...category} />)}
           </div>
         </Container>
       </section>
-
-      <section className="border-y border-[var(--border)] bg-[var(--surface-2)] py-16 sm:py-20">
+      <section className="home-featured storefront-section brand-pattern">
         <Container>
-          <SectionHeading eyebrow="Izdvojeni proizvodi" title="Izbor za pravi ribolov" description="Aktuelni proizvodi iz Angling Master ponude, sa cenom i dostupnošću iz prodavnice." action={{ label: "Pogledaj sve proizvode", href: "/proizvodi" }} />
-          <div className="mt-8">
-            {loading ? <div className="grid min-h-[260px] place-items-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div> : featuredProducts.length ? <ProductGrid products={featuredProducts} /> : <EmptyCatalog />}
+          <SectionHeading eyebrow="Izdvojeni proizvodi" title="Izbor za pravi ribolov" description="Aktuelna ponuda Angling Master proizvoda." action={{label:"Svi proizvodi",href:"/proizvodi"}} />
+          <div className="home-products-grid">
+            {loading ? <div role="status" className="grid min-h-[240px] place-items-center"><span className="sr-only">Učitavanje proizvoda</span><div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div> : featuredProducts.length ? <ProductGrid products={featuredProducts} /> : <EmptyCatalog />}
           </div>
+          <OfferBanner />
         </Container>
       </section>
-    </>
+    </div>
   );
 }
 
 type SectionHeadingProps = { eyebrow: string; title: string; description: string; action?: { label: string; href: string } };
 function SectionHeading({ eyebrow, title, description, action }: SectionHeadingProps) {
   return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+    <div className="store-section-heading">
       <div className="max-w-[760px]">
         <p className="text-xs font-extrabold uppercase tracking-[0.28em] text-brand-500">{eyebrow}</p>
         <h2 className="font-brand mt-2 text-[2.2rem] leading-[0.92] text-[var(--text)] sm:text-[2.75rem]">{title}</h2>

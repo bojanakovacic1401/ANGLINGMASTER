@@ -1,0 +1,7 @@
+/* One footer design for the whole store, including login and registration. */
+.site-footer { color: var(--text); font-family: "Site Roboto", Arial, sans-serif; }
+.site-footer .brand-pattern > div:first-child > div { min-width: 0; }
+.site-footer .footer-contact-row { overflow-wrap: anywhere; }
+.site-footer .footer-contact-row svg { flex-shrink: 0; }
+.site-footer .brand-logo { max-width: 100%; object-fit: contain; }
+.site-footer .brand-pattern > div:last-child > div > span:last-child { flex-wrap: wrap; }

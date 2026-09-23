@@ -10,14 +10,14 @@ export default {
           50: "#fff7ed",
           100: "#ffedd5",
           300: "#fdba74",
-          400: "#fb923c",
-          500: "#ff7a1a",
-          600: "#e8680d",
-          700: "#c95509"
+          400: "#ff873f",
+          500: "#fd752f",
+          600: "#eb6423",
+          700: "#c34d16"
         }
       },
       fontFamily: {
-        sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["Site Roboto", "ui-sans-serif", "system-ui", "sans-serif"],
         brand: ["Hemi Head", "Arial Black", "Arial Narrow", "sans-serif"]
       },
       boxShadow: {

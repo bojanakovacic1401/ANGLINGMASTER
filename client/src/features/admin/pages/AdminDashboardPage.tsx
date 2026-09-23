@@ -246,8 +246,8 @@ function SalesChart({ data }: { data: TrendPoint[] }) {
       <svg viewBox={`0 0 ${width} ${height}`} className="h-full w-full overflow-visible" role="img" aria-label="Graf vrednosti porudžbina za poslednjih 14 dana">
         <defs>
           <linearGradient id="admin-sales-area" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ff7a1a" stopOpacity="0.24" />
-            <stop offset="100%" stopColor="#ff7a1a" stopOpacity="0" />
+            <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.24" />
+            <stop offset="100%" stopColor="var(--brand)" stopOpacity="0" />
           </linearGradient>
         </defs>
         {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
@@ -255,7 +255,7 @@ function SalesChart({ data }: { data: TrendPoint[] }) {
           return <line key={ratio} x1={padX} x2={width - padX} y1={y} y2={y} stroke="rgba(255,255,255,.06)" strokeWidth="1" />;
         })}
         <path d={area} fill="url(#admin-sales-area)" />
-        <path d={line} fill="none" stroke="#ff7a1a" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d={line} fill="none" stroke="var(--brand)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
         {points.map((point, index) => (
           <g key={point.date}>
             <circle cx={point.x} cy={point.y} r={point.value > 0 ? 3.5 : 2} fill={point.value > 0 ? "#ff9a4d" : "var(--admin-faint)"} stroke="var(--admin-surface)" strokeWidth="2" />

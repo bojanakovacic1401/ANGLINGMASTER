@@ -1,4 +1,4 @@
-import { Heart, Maximize2, Minus, Plus, ShoppingCart } from "lucide-react";
+import { Maximize2, Minus, Plus, ShoppingCart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ProductCard } from "@/components/common/ProductCard";
@@ -9,7 +9,7 @@ import { useCartStore } from "@/features/cart/cart.store";
 import { getProduct, listProductsByCategory, productErrorMessage } from "@/features/products/product.service";
 import type { ShopProduct } from "@/features/products/products.data";
 import { categoryHref, extractSizeFromProductName, productNameForVariant, variantLabel } from "@/features/products/products.data";
-import { useWishlistStore } from "@/features/wishlist/wishlist.store";
+import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import { useTheme } from "@/hooks/useTheme";
 import { formatPrice } from "@/utils/formatPrice";
 
@@ -27,8 +27,6 @@ export function ProductDetailsPage() {
   const [relatedProducts, setRelatedProducts] = useState<ShopProduct[]>([]);
 
   const addItem = useCartStore((state) => state.addItem);
-  const wishlist = useWishlistStore((state) => state.productIds);
-  const toggleWishlist = useWishlistStore((state) => state.toggle);
 
   useEffect(() => {
     let active = true;
@@ -117,7 +115,6 @@ export function ProductDetailsPage() {
   const currentSku = selectedVariant?.sku ?? product.sku;
   const currentName = productNameForVariant(product.name, selectedVariant);
   const isAvailable = currentStock > 0;
-  const isFavorite = wishlist.includes(product.id);
   const shortOverview = product.shortDescription?.trim()
     || (product.description
       ? `${product.description.trim().slice(0, 220)}${product.description.trim().length > 220 ? "…" : ""}`
@@ -168,11 +165,11 @@ export function ProductDetailsPage() {
                 ) : null}
 
                 <div className="order-1 min-w-0 sm:order-2">
-                  <div className="relative mx-auto w-full max-w-[540px] overflow-hidden rounded-[22px]">
+                  <div className="relative mx-auto w-full max-w-[540px] overflow-hidden rounded-[6px]">
                     {activeSrc ? (
                       <img src={activeSrc} alt={currentName} className="block h-auto w-full" />
                     ) : (
-                      <div className="product-image-placeholder grid aspect-[4/3] w-full place-items-center rounded-[22px] border border-[var(--border)]">
+                      <div className="product-image-placeholder grid aspect-[4/3] w-full place-items-center rounded-[6px] border border-[var(--border)]">
                         <span className="font-brand text-7xl text-[var(--text)]/45">AM</span>
                       </div>
                     )}
@@ -188,7 +185,7 @@ export function ProductDetailsPage() {
                   <div className="flex flex-wrap gap-2">{product.categories.map((category) => <Link key={category} to={categoryHref(category)} className="inline-flex rounded border border-brand-500/45 bg-brand-500/8 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">{category}</Link>)}</div>
                   <h1 className="font-brand mt-3 text-3xl leading-[0.98] text-[var(--text)] sm:text-4xl lg:text-[2.65rem]">{currentName}</h1>
                 </div>
-                <button type="button" onClick={() => toggleWishlist(product.id)} className={`grid h-10 w-10 flex-none place-items-center rounded-lg border transition ${isFavorite ? "border-brand-500 bg-brand-500/10 text-brand-500" : "border-[var(--border)] text-[var(--text-muted)] hover:border-brand-500 hover:text-brand-500"}`} aria-label={isFavorite ? "Ukloni iz liste želja" : "Dodaj u listu želja"} aria-pressed={isFavorite}><Heart size={19} fill={isFavorite ? "currentColor" : "none"} /></button>
+                <WishlistButton productId={product.id} name={product.name} />
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
@@ -304,4 +301,4 @@ export function ProductDetailsPage() {
 }
 
 
-function ProductNotFound({ message }: { message: string }) { return <Container className="py-14 sm:py-20"><div className="rounded-[24px] border border-[var(--border)] bg-[var(--surface)] px-6 py-16 text-center"><h1 className="font-brand text-4xl text-[var(--text)]">Proizvod nije pronađen</h1><p className="mx-auto mt-3 max-w-lg text-sm text-[var(--text-muted)]">{message}</p><Link to="/proizvodi" className="mt-7 inline-flex h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-bold text-white">Nazad na proizvode</Link></div></Container>; }
+function ProductNotFound({ message }: { message: string }) { return <Container className="py-14 sm:py-20"><div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-6 py-16 text-center"><h1 className="font-brand text-4xl text-[var(--text)]">Proizvod nije pronađen</h1><p className="mx-auto mt-3 max-w-lg text-sm text-[var(--text-muted)]">{message}</p><Link to="/proizvodi" className="mt-7 inline-flex h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-bold text-white">Nazad na proizvode</Link></div></Container>; }

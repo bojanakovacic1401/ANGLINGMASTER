@@ -60,6 +60,10 @@ import { AccountManagementController } from "./WebAPI/controllers/AccountManagem
 import { AdminController } from "./WebAPI/controllers/AdminController";
 import { ReconciliationController } from "./WebAPI/controllers/ReconciliationController";
 
+import { WishlistRepository } from "./Database/repositories/WishlistRepository";
+import { createWishlistRoutes } from "./WebAPI/routes/wishlistRoutes";
+
+import { createContactRoutes } from "./WebAPI/routes/contactRoutes";
 import { createAuthRoutes } from "./WebAPI/routes/authRoutes";
 import { createProductRoutes } from "./WebAPI/routes/productRoutes";
 import { createOrderRoutes } from "./WebAPI/routes/orderRoutes";
@@ -622,6 +626,9 @@ app.get(
 // ==========================
 // ROUTES
 // ==========================
+
+app.use("/api/contact", createContactRoutes(emailService));
+app.use("/api/wishlist", createWishlistRoutes(new WishlistRepository(db)));
 
 app.use(
     "/api/auth",

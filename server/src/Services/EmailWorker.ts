@@ -100,7 +100,11 @@ export class EmailWorker {
             typeof parsed.to !== "string" ||
             typeof parsed.subject !== "string" ||
             typeof parsed.text !== "string" ||
-            (parsed.html !== undefined && typeof parsed.html !== "string")
+            (parsed.html !== undefined && typeof parsed.html !== "string") ||
+            (parsed.replyTo !== undefined && (
+                typeof parsed.replyTo !== "string" || parsed.replyTo.length > 254 ||
+                !/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(parsed.replyTo)
+            ))
         ) {
             throw new Error("Invalid email outbox payload.");
         }
@@ -109,7 +113,8 @@ export class EmailWorker {
             to: parsed.to,
             subject: parsed.subject,
             text: parsed.text,
-            ...(parsed.html ? { html: parsed.html } : {})
+            ...(parsed.html ? { html: parsed.html } : {}),
+            ...(parsed.replyTo ? { replyTo: parsed.replyTo } : {})
         };
     }
 

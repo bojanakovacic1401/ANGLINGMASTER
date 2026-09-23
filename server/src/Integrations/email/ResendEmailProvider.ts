@@ -33,7 +33,7 @@ export class ResendEmailProvider implements IEmailProvider {
                     subject: message.subject,
                     text: message.text,
                     ...(message.html ? { html: message.html } : {}),
-                    ...(this.replyTo ? { reply_to: this.replyTo } : {})
+                    ...((message.replyTo ?? this.replyTo) ? { reply_to: message.replyTo ?? this.replyTo } : {})
                 }),
                 signal: AbortSignal.timeout(15_000)
             }

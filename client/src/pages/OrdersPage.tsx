@@ -56,7 +56,7 @@ export function OrdersPage() {
         {loading ? <div className="grid min-h-[320px] place-items-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div> : error ? <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-5 text-sm font-semibold text-rose-500">{error}</div> : orders.length ? (
           <div className="space-y-4">
             {orders.map((order) => (
-              <article key={order.id} className={`rounded-[22px] border bg-[var(--surface)] p-5 shadow-soft transition dark:shadow-soft-dark sm:p-6 ${focusedOrderReference === order.orderNumber ? "border-brand-500 ring-2 ring-brand-500/15" : "border-[var(--border)]"}`}>
+              <article key={order.id} className={`rounded-[6px] border bg-[var(--surface)] p-5 shadow-soft transition dark:shadow-soft-dark sm:p-6 ${focusedOrderReference === order.orderNumber ? "border-brand-500 ring-2 ring-brand-500/15" : "border-[var(--border)]"}`}>
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-500">Porudžbina</p><h2 className="mt-1 break-all text-lg font-black text-[var(--text)]">{order.orderNumber}</h2><p className="mt-1 text-xs text-[var(--text-muted)]">{order.createdAt ? new Date(order.createdAt).toLocaleString("sr-RS") : ""}</p></div>
                   <div className="sm:text-right"><p className="text-2xl font-black text-brand-500">{formatPrice(Number(order.totalAmount))}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{order.paymentMethod === "cash" ? "Pouzećem" : "Plaćanje"} · {order.shippingMethod === "delivery" ? "Dostava" : "Preuzimanje"}</p></div>
@@ -66,7 +66,7 @@ export function OrdersPage() {
             ))}
           </div>
         ) : (
-          <div className="grid min-h-[360px] place-items-center rounded-[24px] border border-[var(--border)] bg-[var(--surface)] p-8 text-center"><div><PackageSearch size={42} className="mx-auto text-brand-500" /><h2 className="font-brand mt-4 text-3xl text-[var(--text)]">Još nema porudžbina</h2><p className="mt-2 text-sm text-[var(--text-muted)]">Kada završiš prvu kupovinu, pojaviće se ovde.</p><Link to="/proizvodi" className="mt-6 inline-flex h-11 items-center rounded-xl bg-brand-500 px-5 text-sm font-bold text-white">Pogledaj proizvode</Link></div></div>
+          <div className="grid min-h-[360px] place-items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-8 text-center"><div><PackageSearch size={42} className="mx-auto text-brand-500" /><h2 className="font-brand mt-4 text-3xl text-[var(--text)]">Još nema porudžbina</h2><p className="mt-2 text-sm text-[var(--text-muted)]">Kada završiš prvu kupovinu, pojaviće se ovde.</p><Link to="/proizvodi" className="mt-6 inline-flex h-11 items-center rounded-xl bg-brand-500 px-5 text-sm font-bold text-white">Pogledaj proizvode</Link></div></div>
         )}
       </Container>
     </>

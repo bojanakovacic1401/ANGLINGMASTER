@@ -1,0 +1,13 @@
+/* Shared header matches the supplied navigation, including account pages. */
+@font-face {
+  font-family: "Site Roboto";
+  src: url("../../assets/auth-design/Roboto-Variable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+.site-header, .site-topbar { font-family: "Site Roboto", Arial, sans-serif; }
+.site-header input { min-width: 0; }
+@media (max-width: 480px) {
+  .site-header .brand-logo { max-width: calc(100vw - 220px); height: auto; max-height: 29px; }
+}

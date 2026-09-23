@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import {
     Pool,
     PoolConnection,
@@ -13,6 +13,8 @@ import {
     PaymentStatus,
     ShippingMethod
 } from "../Domain/enums/OrderStatus";
+import { OrderRepository } from "../Database/repositories/OrderRepository";
+import { OrderItemRepository } from "../Database/repositories/OrderItemRepository";
 import { Order } from "../Domain/models/Order";
 import { OrderItem } from "../Domain/models/OrderItem";
 import { IOrderRepository } from "../Domain/repositories/IOrderRepository";
@@ -178,8 +180,38 @@ export class OrderService {
 
         const connection = await this.db.getConnection();
 
+        // Serialize guest COD admission on the database, across API processes.
+        // One per-database lock also covers the email OR phone predicate and
+        // MySQL collation equivalence without relying on in-process mutexes.
+        const guestLockName = `am:guest-cod:${createHash("sha256").update(env.DB_NAME).digest("hex").slice(0, 32)}`;
+        let guestLockAcquired = false;
+        let connectionUsable = true;
+
         try {
+            if (userId === null && input.paymentMethod === PaymentMethod.CASH) {
+                const [lockRows] = await connection.query<(RowDataPacket & { acquired: number | null })[]>(
+                    "SELECT GET_LOCK(?, 5) AS acquired", [guestLockName]
+                );
+                guestLockAcquired = Number(lockRows[0]?.acquired) === 1;
+                if (!guestLockAcquired) {
+                    throw new HttpError(429, "Checkout is busy. Retry with the same Idempotency-Key.");
+                }
+            }
             await connection.beginTransaction();
+
+            if (guestLockAcquired) {
+                // A concurrent retry may have committed while this request waited.
+                const [retryRows] = await connection.query<ExistingCheckoutRow[]>(
+                    `SELECT order_id, user_id, customer_email, customer_phone
+                     FROM orders WHERE checkout_key = ? LIMIT 1`, [checkoutKey]
+                );
+                if (retryRows.length > 0) {
+                    this.assertCheckoutKeyOwner(retryRows[0], userId, customerEmail, customerPhone);
+                    const existing = await this.getCreatedOrder(retryRows[0].order_id, connection);
+                    await connection.commit();
+                    return existing;
+                }
+            }
 
             if (userId !== null) {
                 const [userRows] = await connection.query<RowDataPacket[]>(
@@ -367,15 +399,15 @@ export class OrderService {
                     ? PaymentStatus.PENDING
                     : PaymentStatus.UNPAID;
 
-            // Cash-on-delivery orders enter processing immediately at checkout.
-            // There is no separate admin confirmation/"move to processing" step.
-            // Card orders keep the existing pending/payment-provider workflow.
+            // Guest contacts are unverified: reserve temporarily until an admin
+            // confirms. The existing cleanup worker returns unconfirmed stock.
             const isCashOnDelivery = input.paymentMethod === PaymentMethod.CASH;
-            const orderStatus = isCashOnDelivery
-                ? OrderStatus.PROCESSING
-                : OrderStatus.PENDING;
-            const codConfirmationExpiresAt = null;
-            const codConfirmedAt = isCashOnDelivery ? new Date() : null;
+            const autoConfirmCash = isCashOnDelivery && userId !== null;
+            const orderStatus = autoConfirmCash ? OrderStatus.PROCESSING : OrderStatus.PENDING;
+            const codConfirmationExpiresAt = isCashOnDelivery && !autoConfirmCash
+                ? new Date(Date.now() + env.COD_CONFIRMATION_MINUTES * 60_000)
+                : null;
+            const codConfirmedAt = autoConfirmCash ? new Date() : null;
 
             const [orderResult] = await connection.query<ResultSetHeader>(
                 `
@@ -479,7 +511,7 @@ export class OrderService {
                         ? env.RESERVATION_MINUTES
                         : env.COD_CONFIRMATION_MINUTES;
 
-                const reservationStatus = isCashOnDelivery
+                const reservationStatus = autoConfirmCash
                     ? InventoryReservationStatus.CONSUMED
                     : InventoryReservationStatus.ACTIVE;
 
@@ -510,7 +542,7 @@ export class OrderService {
                         reservationType,
                         reservationStatus,
                         reservationMinutes,
-                        isCashOnDelivery ? new Date() : null
+                        autoConfirmCash ? new Date() : null
                     ]
                 );
 
@@ -565,7 +597,7 @@ export class OrderService {
             // This guarantees that a committed order cannot silently lose its
             // initial customer/admin notification jobs.
             await this.emailService.sendOrderCreated(order, createdItems, connection);
-            if (isCashOnDelivery) {
+            if (autoConfirmCash) {
                 await this.emailService.sendOrderApproved(order, connection);
             }
             await this.emailService.sendAdminOrderCreated(order, createdItems, connection);
@@ -577,7 +609,7 @@ export class OrderService {
             await connection.rollback();
 
             if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
-                const [rows] = await this.db.query<ExistingCheckoutRow[]>(
+                const [rows] = await connection.query<ExistingCheckoutRow[]>(
                     `
                     SELECT order_id, user_id, customer_email, customer_phone
                     FROM orders
@@ -589,24 +621,39 @@ export class OrderService {
 
                 if (rows.length > 0) {
                     this.assertCheckoutKeyOwner(rows[0], userId, customerEmail, customerPhone);
-                    return this.getCreatedOrder(rows[0].order_id);
+                    return await this.getCreatedOrder(rows[0].order_id, connection);
                 }
             }
 
             throw error;
         } finally {
-            connection.release();
+            if (guestLockAcquired) {
+                try {
+                    const [released] = await connection.query<(RowDataPacket & { released: number | null })[]>(
+                        "SELECT RELEASE_LOCK(?) AS released", [guestLockName]
+                    );
+                    connectionUsable = Number(released[0]?.released) === 1;
+                } catch {
+                    connectionUsable = false;
+                }
+            }
+            // Never put a connection with a possibly retained advisory lock
+            // back into the pool. Disconnecting releases its session locks.
+            if (connectionUsable) connection.release();
+            else connection.destroy();
         }
     }
 
-    private async getCreatedOrder(orderId: number): Promise<CreatedOrder> {
-        const order = await this.orderRepository.findById(orderId);
+    private async getCreatedOrder(orderId: number, connection?: PoolConnection): Promise<CreatedOrder> {
+        const orders = connection ? new OrderRepository(connection) : this.orderRepository;
+        const orderItems = connection ? new OrderItemRepository(connection) : this.orderItemRepository;
+        const order = await orders.findById(orderId);
 
         if (!order) {
             throw new HttpError(404, "Order not found.");
         }
 
-        const items = await this.orderItemRepository.findByOrderId(orderId);
+        const items = await orderItems.findByOrderId(orderId);
         return { order, items };
     }
 
@@ -1016,58 +1063,40 @@ export class OrderService {
         targetStatus: OrderStatus
     ): Promise<void> {
         this.validateOrderId(orderId);
-
-        const order = await this.orderRepository.findById(orderId);
-        if (!order) {
-            throw new HttpError(404, "Order not found.");
-        }
-
-        const allowed: Partial<Record<OrderStatus, OrderStatus[]>> = {
-            [OrderStatus.CONFIRMED]: [OrderStatus.PROCESSING],
-            [OrderStatus.PROCESSING]: (
-                order.shippingMethod === ShippingMethod.IN_STORE
-                    ? [OrderStatus.DELIVERED]
-                    : []
-            )
-        };
-
-        if (
-            order.shippingMethod === ShippingMethod.DELIVERY &&
-            (
-                targetStatus === OrderStatus.SHIPPED ||
-                targetStatus === OrderStatus.DELIVERED
-            )
-        ) {
-            throw new HttpError(
-                409,
-                "Courier delivery status is managed through the shipping endpoints."
+        const connection = await this.db.getConnection();
+        try {
+            await connection.beginTransaction();
+            // Match cancellation's lock order: the order row comes first.
+            // Validation and mutation must observe the same locked state.
+            const [rows] = await connection.query<RowDataPacket[]>(
+                "SELECT order_id FROM orders WHERE order_id = ? FOR UPDATE", [orderId]
             );
-        }
+            if (rows.length === 0) throw new HttpError(404, "Order not found.");
+            const orders = new OrderRepository(connection);
+            const order = await orders.findById(orderId);
+            if (!order) throw new HttpError(404, "Order not found.");
 
-        if (!(allowed[order.status] ?? []).includes(targetStatus)) {
-            throw new HttpError(
-                409,
-                `Invalid order status transition: ${order.status} -> ${targetStatus}.`
-            );
-        }
-
-        const updated = await this.orderRepository.updateStatus(orderId, targetStatus);
-        if (!updated) {
-            throw new HttpError(404, "Order not found.");
-        }
-
-        const refreshed = await this.orderRepository.findById(orderId);
-
-        if (refreshed) {
-            try {
-                await this.emailService.sendOrderStatus(refreshed);
-            } catch (emailError) {
-                console.error(
-                    "Failed to queue order-status email",
-                    orderId,
-                    emailError
-                );
+            const allowed: Partial<Record<OrderStatus, OrderStatus[]>> = {
+                [OrderStatus.CONFIRMED]: [OrderStatus.PROCESSING],
+                [OrderStatus.PROCESSING]: order.shippingMethod === ShippingMethod.IN_STORE
+                    ? [OrderStatus.DELIVERED] : []
+            };
+            if (order.shippingMethod === ShippingMethod.DELIVERY &&
+                [OrderStatus.SHIPPED, OrderStatus.DELIVERED].includes(targetStatus)) {
+                throw new HttpError(409, "Courier delivery status is managed through the shipping endpoints.");
             }
+            if (!(allowed[order.status] ?? []).includes(targetStatus)) {
+                throw new HttpError(409, `Invalid order status transition: ${order.status} -> ${targetStatus}.`);
+            }
+            await orders.updateStatus(orderId, targetStatus);
+            const refreshed = await orders.findById(orderId);
+            if (refreshed) await this.emailService.sendOrderStatus(refreshed, connection);
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
         }
     }
 
@@ -1151,6 +1180,9 @@ export class OrderService {
                 [OrderStatus.PROCESSING, adminUserId, orderId]
             );
 
+            const approved = await new OrderRepository(connection).findById(orderId);
+            if (approved) await this.emailService.sendOrderApproved(approved, connection);
+
             await connection.commit();
         } catch (error) {
             await connection.rollback();
@@ -1159,14 +1191,6 @@ export class OrderService {
             connection.release();
         }
 
-        const refreshed = await this.orderRepository.findById(orderId);
-        if (refreshed) {
-            try {
-                await this.emailService.sendOrderStatus(refreshed);
-            } catch (error) {
-                console.error("Failed to queue COD confirmation email", orderId, error);
-            }
-        }
     }
 
     public async markCashPaymentPaid(orderId: number): Promise<void> {

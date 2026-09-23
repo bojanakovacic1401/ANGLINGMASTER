@@ -34,141 +34,107 @@ const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 
-export function optionalAuth(
-    req: Request,
-    _res: Response,
-    next: NextFunction
-): void {
-    const cookieToken = readCookie(
-        req.headers.cookie,
-        ACCESS_COOKIE_NAME
-    );
-
+/** Verify both the signed token and the current account/session state. */
+async function authenticateSession(req: Request, optional: boolean): Promise<void> {
+    const cookieToken = readCookie(req.headers.cookie, ACCESS_COOKIE_NAME);
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader?.startsWith("Bearer ")
         ? authHeader.slice(7).trim()
         : null;
-
     const token = cookieToken ?? bearerToken;
 
     if (!token) {
-        next();
-        return;
+        if (optional) return;
+        throw new HttpError(401, "Authentication required.");
     }
 
+    let payload: AuthPayload;
     try {
-        const payload = jwt.verify(
-            token,
-            env.JWT_SECRET,
-            {
-                issuer: "anglingmaster-api",
-                audience: "anglingmaster-web"
-            }
-        ) as AuthPayload;
-
+        payload = jwt.verify(token, env.JWT_SECRET, {
+            algorithms: ["HS256"],
+            issuer: "anglingmaster-api",
+            audience: "anglingmaster-web"
+        }) as AuthPayload;
         if (
-            !Number.isInteger(payload.userId) ||
+            !Number.isInteger(payload.userId) || payload.userId < 1 ||
             !Object.values(UserRole).includes(payload.role) ||
             typeof payload.mfaEnabled !== "boolean" ||
             typeof payload.sessionId !== "string" ||
             !UUID_PATTERN.test(payload.sessionId)
         ) {
-            next();
-            return;
+            throw new Error("Invalid claims");
         }
-
-        req.user = {
-            id: payload.userId,
-            role: payload.role,
-            mfaEnabled: payload.mfaEnabled,
-            sessionId: payload.sessionId
-        };
     } catch {
-        // Checkout is intentionally available to guests. An expired or invalid
-        // shopper token is ignored here instead of blocking a legitimate order.
+        throw new HttpError(401, "Invalid or expired authentication token.");
     }
 
+    // Database failures propagate; they must never turn an authenticated
+    // checkout into a guest checkout or authorize an unchecked session.
+    const [rows] = await db.query<AdminStateRow[]>(
+        `SELECT u.role, u.is_active, u.mfa_enabled,
+                s.session_id, s.revoked_at, s.expires_at
+         FROM users u
+         LEFT JOIN user_sessions s
+           ON s.session_id = ? AND s.user_id = u.user_id
+         WHERE u.user_id = ? LIMIT 1`,
+        [payload.sessionId, payload.userId]
+    );
+    const state = rows[0];
+    if (
+        !state || !Boolean(state.is_active) || !state.session_id ||
+        state.revoked_at || !state.expires_at ||
+        state.expires_at.getTime() <= Date.now()
+    ) {
+        throw new HttpError(401, "Account or session is no longer active.");
+    }
+    // A token issued before a role change must not gain or retain privileges.
+    if (state.role !== payload.role) {
+        throw new HttpError(401, "Account permissions changed. Sign in again.");
+    }
+    req.user = {
+        id: payload.userId,
+        role: state.role,
+        mfaEnabled: payload.mfaEnabled && Boolean(state.mfa_enabled),
+        sessionId: payload.sessionId
+    };
+}
+
+export async function optionalAuth(
+    req: Request, _res: Response, next: NextFunction
+): Promise<void> {
+    try {
+        await authenticateSession(req, true);
+        next();
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function requireAuth(
+    req: Request, _res: Response, next: NextFunction
+): Promise<void> {
+    try {
+        await authenticateSession(req, false);
+        next();
+    } catch (error) {
+        next(error);
+    }
+}
+
+/** Protect every commerce route whose controller permits an admin override.
+ * Account/MFA enrollment routes remain accessible without this extra gate.
+ */
+export async function requireAdminForAdminUser(
+    req: Request, res: Response, next: NextFunction
+): Promise<void> {
+    if (req.user?.role === UserRole.ADMIN) {
+        await requireAdmin(req, res, next);
+        return;
+    }
     next();
 }
 
-export function requireAuth(
-    req: Request,
-    _res: Response,
-    next: NextFunction
-): void {
-    try {
-        const cookieToken = readCookie(
-            req.headers.cookie,
-            ACCESS_COOKIE_NAME
-        );
-
-        const authHeader = req.headers.authorization;
-        const bearerToken = authHeader?.startsWith("Bearer ")
-            ? authHeader.slice(7).trim()
-            : null;
-
-        const token = cookieToken ?? bearerToken;
-
-        if (!token) {
-            throw new HttpError(
-                401,
-                "Authentication required."
-            );
-        }
-
-        const payload = jwt.verify(
-            token,
-            env.JWT_SECRET,
-            {
-                issuer: "anglingmaster-api",
-                audience: "anglingmaster-web"
-            }
-        ) as AuthPayload;
-
-        if (
-            !Number.isInteger(payload.userId) ||
-            !Object.values(UserRole).includes(payload.role) ||
-            typeof payload.mfaEnabled !== "boolean" ||
-            typeof payload.sessionId !== "string" ||
-            !UUID_PATTERN.test(payload.sessionId)
-        ) {
-            throw new HttpError(
-                401,
-                "Invalid authentication token."
-            );
-        }
-
-        req.user = {
-            id: payload.userId,
-            role: payload.role,
-            mfaEnabled: payload.mfaEnabled,
-            sessionId: payload.sessionId
-        };
-
-        next();
-    } catch (error) {
-        if (error instanceof HttpError) {
-            next(error);
-            return;
-        }
-
-        next(
-            new HttpError(
-                401,
-                "Invalid or expired authentication token."
-            )
-        );
-    }
-}
-
-/**
- * Admin requests are intentionally revalidated against MySQL.
- *
- * Normal access tokens are short-lived and stateless, but high-impact admin
- * actions must stop immediately after a role change, account deactivation,
- * MFA disable, or session revocation. This live check prevents a stale JWT
- * from retaining admin power for the remainder of its 15-minute lifetime.
- */
+/** Admin authorization always requires an active session and current MFA. */
 export async function requireAdmin(
     req: Request,
     _res: Response,

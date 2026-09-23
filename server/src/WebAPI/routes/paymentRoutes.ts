@@ -2,7 +2,7 @@ import {
     Router,
     urlencoded
 } from "express";
-import { requireAuth } from "../../Middleware/authMiddleware";
+import { requireAuth, requireAdminForAdminUser } from "../../Middleware/authMiddleware";
 import { validateRequest } from "../../Middleware/validateRequest";
 import { PaymentController } from "../controllers/PaymentController";
 import {
@@ -45,7 +45,7 @@ export function createPaymentRoutes(
         controller.mockComplete
     );
 
-    router.use(requireAuth);
+    router.use(requireAuth, requireAdminForAdminUser);
 
     router.post(
         "/orders/:orderId/checkout",

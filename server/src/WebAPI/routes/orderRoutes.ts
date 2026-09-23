@@ -3,7 +3,8 @@ import { OrderController } from "../controllers/OrderController";
 import {
     optionalAuth,
     requireAdmin,
-    requireAuth
+    requireAuth,
+    requireAdminForAdminUser
 } from "../../Middleware/authMiddleware";
 import { validateRequest } from "../../Middleware/validateRequest";
 import {
@@ -30,7 +31,7 @@ export function createOrderRoutes(
         controller.create
     );
 
-    router.use(requireAuth);
+    router.use(requireAuth, requireAdminForAdminUser);
 
     router.get(
         "/my",

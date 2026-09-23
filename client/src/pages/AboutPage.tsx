@@ -12,7 +12,7 @@ import footerDark from "@/assets/about/about-footer-dark.png";
 
 export function AboutPage() {
   return (
-    <div className="overflow-hidden bg-[#f7f5f1] text-[#111827] dark:bg-[#070a0c] dark:text-white">
+    <div className="overflow-hidden bg-[#f7f5f1] text-[#111827] dark:bg-[var(--bg)] dark:text-white">
       <section className="relative isolate min-h-[560px] overflow-hidden border-b border-black/10 dark:border-white/10 sm:min-h-[620px] lg:min-h-[680px]">
         <ThemeImage
           lightSrc={heroLight}
@@ -21,7 +21,7 @@ export function AboutPage() {
           className="absolute inset-0 h-full w-full object-cover object-center"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-white/95 via-white/60 to-white/10 dark:from-black/80 dark:via-black/50 dark:to-black/20" />
-        <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#f7f5f1] to-transparent dark:from-[#070a0c]" />
+        <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#f7f5f1] to-transparent dark:from-[var(--bg)]" />
 
         <Container className="relative flex min-h-[560px] items-center py-12 sm:min-h-[620px] sm:py-16 lg:min-h-[680px] lg:py-20">
           <div className="w-full">
@@ -44,7 +44,7 @@ export function AboutPage() {
         </Container>
       </section>
 
-      <section className="border-b border-black/10 bg-[#f7f5f1] dark:border-white/10 dark:bg-[#090d10]">
+      <section className="border-b border-black/10 bg-[#f7f5f1] dark:border-white/10 dark:bg-[var(--bg)]">
         <Container className="py-14 sm:py-16 lg:py-20">
           <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.92fr)] lg:items-stretch lg:gap-14">
             <div className="max-w-[720px]">
@@ -78,7 +78,7 @@ export function AboutPage() {
         </Container>
       </section>
 
-      <section className="border-b border-black/10 bg-white/80 dark:border-white/10 dark:bg-[#070a0c]">
+      <section className="border-b border-black/10 bg-white/80 dark:border-white/10 dark:bg-[var(--bg)]">
         <Container>
           <div className="grid sm:grid-cols-3">
             {stats.map(({ icon: Icon, value, title, subtitle }, index) => (
@@ -95,7 +95,7 @@ export function AboutPage() {
         </Container>
       </section>
 
-      <section className="relative isolate overflow-hidden border-b border-black/10 bg-white dark:border-white/10 dark:bg-[#010509]">
+      <section className="relative isolate overflow-hidden border-b border-black/10 bg-white dark:border-white/10 dark:bg-[var(--bg)]">
         <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[61%] lg:block">
           <ThemeImage
             lightSrc={productionLight}
@@ -135,7 +135,7 @@ export function AboutPage() {
         </Container>
       </section>
 
-      <section className="border-b border-black/10 bg-white dark:border-white/10 dark:bg-[#070a0c]">
+      <section className="border-b border-black/10 bg-white dark:border-white/10 dark:bg-[var(--bg)]">
         <Container className="py-14 sm:py-16 lg:py-20">
           <div className="grid gap-8 lg:grid-cols-[0.84fr_1.16fr] lg:items-center lg:gap-12">
             <div>
@@ -155,7 +155,7 @@ export function AboutPage() {
 
             </div>
 
-            <div className="overflow-hidden border border-black/10 bg-[#f4f1eb] dark:border-white/10 dark:bg-[#0d1216]">
+            <div className="overflow-hidden border border-black/10 bg-[#f4f1eb] dark:border-white/10 dark:bg-[var(--bg)]">
               <ThemeImage lightSrc={mapLight} darkSrc={mapDark} alt="Apatin Marina mapa" className="aspect-[16/10] w-full object-cover object-center" />
             </div>
           </div>

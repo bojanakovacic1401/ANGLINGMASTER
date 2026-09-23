@@ -14,6 +14,33 @@ export class EmailService {
         private outbox: IEmailOutboxRepository
     ) {}
 
+    public async sendContactMessage(
+        input: { name: string; email: string; phone: string; message: string },
+        idempotencyKey: string
+    ): Promise<void> {
+        const recipient = env.CONTACT_NOTIFICATION_EMAIL;
+        if (!recipient) throw new Error("Contact recipient is not configured.");
+        const dedupeKey = `contact/${sha256(JSON.stringify([recipient, idempotencyKey, input]))}`;
+        await this.enqueue(
+            EmailTemplate.CONTACT_MESSAGE,
+            recipient,
+            dedupeKey,
+            {
+                to: recipient,
+                replyTo: input.email,
+                subject: `Kontakt forma — ${input.name}`,
+                text: `Nova poruka sa kontakt forme\n\nIme: ${input.name}\nEmail: ${input.email}\nTelefon: ${input.phone || "Nije naveden"}\n\n${input.message}`,
+                html: this.layout("Nova poruka sa kontakt forme", `
+                    <p><strong>Ime:</strong> ${this.escape(input.name)}</p>
+                    <p><strong>Email:</strong> ${this.escape(input.email)}</p>
+                    <p><strong>Telefon:</strong> ${this.escape(input.phone || "Nije naveden")}</p>
+                    <p style="white-space:pre-wrap">${this.escape(input.message)}</p>
+                    <p>Koristite Reply / Odgovori da odgovorite pošiljaocu. Podaci pošiljaoca nisu verifikovani.</p>
+                `)
+            }
+        );
+    }
+
     public async sendVerification(
         email: string,
         token: string
@@ -337,7 +364,8 @@ export class EmailService {
     }
 
     public async sendOrderStatus(
-        order: Order
+        order: Order,
+        connection?: PoolConnection
     ): Promise<void> {
         // "processing" is an internal workflow state. Customers already receive
         // the explicit approval email, so do not send a redundant status email.
@@ -367,7 +395,8 @@ export class EmailService {
                     ${this.guestOrderNote(order)}
                     `
                 )
-            }
+            },
+            connection
         );
     }
 
@@ -694,6 +723,9 @@ export class EmailService {
         const text = message.text.trim();
 
         if (
+            (message.replyTo !== undefined && (
+                message.replyTo.length > 254 || !this.isEmailAddress(message.replyTo) || /[,;"]/.test(message.replyTo)
+            )) ||
             !subject ||
             subject.length > 250 ||
             /[\r\n]/.test(subject) ||

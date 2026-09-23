@@ -1,7 +1,8 @@
 import { Router } from "express";
 import {
     requireAdmin,
-    requireAuth
+    requireAuth,
+    requireAdminForAdminUser
 } from "../../Middleware/authMiddleware";
 import { validateRequest } from "../../Middleware/validateRequest";
 import { RefundController } from "../controllers/RefundController";
@@ -17,7 +18,7 @@ export function createRefundRoutes(
 ): Router {
     const router = Router();
 
-    router.use(requireAuth);
+    router.use(requireAuth, requireAdminForAdminUser);
 
     router.get(
         "/orders/:orderId",

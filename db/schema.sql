@@ -182,6 +182,17 @@ CREATE INDEX idx_product_category_active
 CREATE INDEX idx_product_active_created
     ON product(is_active, created_at);
 
+-- Run against the existing application database; safe to run again.
+CREATE TABLE IF NOT EXISTS user_wishlist (
+    user_id INT UNSIGNED NOT NULL,
+    product_id INT UNSIGNED NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, product_id),
+    INDEX idx_wishlist_user_created (user_id, created_at),
+    CONSTRAINT fk_wishlist_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_wishlist_product FOREIGN KEY (product_id) REFERENCES product(product_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS product_categories (
     category_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(80) NOT NULL UNIQUE,
@@ -811,6 +822,7 @@ CREATE TABLE IF NOT EXISTS email_outbox (
 
     CHECK (
         template IN (
+            'contact_message',
             'email_verification',
             'password_reset',
             'order_created',

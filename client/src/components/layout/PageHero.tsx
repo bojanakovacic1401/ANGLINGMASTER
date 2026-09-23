@@ -27,15 +27,15 @@ export function PageHero({
   const hasDistinctThemeBackgrounds = Boolean(lightBackground && darkBackground && lightBackground !== darkBackground);
 
   return (
-    <section className={`relative overflow-hidden border-b border-[var(--border)] bg-[var(--hero-bg)] ${compact ? "lg:h-[185px]" : ""}`}>
+    <section className={`page-hero relative overflow-hidden border-b border-[var(--border)] bg-[var(--hero-bg)] ${compact ? "lg:h-[185px]" : ""}`}>
       {lightBackground ? (
         <>
           <img src={lightBackground} alt="" aria-hidden="true" className={`absolute inset-0 h-full w-full object-cover object-center ${hasDistinctThemeBackgrounds ? "dark:hidden" : ""}`} />
           {hasDistinctThemeBackgrounds && darkBackground ? <img src={darkBackground} alt="" aria-hidden="true" className="absolute inset-0 hidden h-full w-full object-cover object-center dark:block" /> : null}
           {!hasThemeSpecificBackground ? (
             <>
-              <div className="absolute inset-0 bg-gradient-to-r from-[var(--hero-bg)] via-[var(--hero-bg)]/88 to-[var(--hero-bg)]/18 dark:from-[#050709] dark:via-[#050709]/86 dark:to-black/18" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[var(--hero-bg)]/55 via-transparent to-transparent dark:from-[#050709]/66" />
+              <div className="absolute inset-0 bg-gradient-to-r from-[var(--hero-bg)] via-[var(--hero-bg)]/88 to-[var(--hero-bg)]/18 dark:from-[var(--hero-bg)] dark:via-[var(--hero-bg)]/75 dark:to-black/10" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[var(--hero-bg)]/55 via-transparent to-transparent dark:from-[var(--hero-bg)]/66" />
             </>
           ) : null}
         </>

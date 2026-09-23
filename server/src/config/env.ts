@@ -216,6 +216,9 @@ const resendApiKey = optionalNullable("RESEND_API_KEY");
 const emailFrom = optionalNullable("EMAIL_FROM");
 const emailReplyTo = optionalNullable("EMAIL_REPLY_TO");
 const adminOrderNotificationEmail = optionalNullable("ADMIN_ORDER_NOTIFICATION_EMAIL");
+const contactNotificationEmail = optionalNullable("CONTACT_NOTIFICATION_EMAIL")
+    ?? adminOrderNotificationEmail ?? emailReplyTo;
+const contactRateLimitMax = integerEnv("CONTACT_RATE_LIMIT_MAX", 5, 1, 100);
 
 const fiscalShippingTaxLabel = optionalNullable("FISCAL_SHIPPING_TAX_LABEL");
 const fiscalVsdcBaseUrl = optionalNullable("FISCAL_VSDC_BASE_URL");
@@ -356,6 +359,10 @@ if (
     throw new Error(
         "OTP REST API credentials are required when OTP_REFUND_MODE=api."
     );
+}
+
+if (contactNotificationEmail) {
+    assertEmailAddress("CONTACT_NOTIFICATION_EMAIL", contactNotificationEmail);
 }
 
 if (emailFrom) {
@@ -572,6 +579,8 @@ export const env = {
     EMAIL_FROM: emailFrom,
     EMAIL_REPLY_TO: emailReplyTo,
     ADMIN_ORDER_NOTIFICATION_EMAIL: adminOrderNotificationEmail,
+    CONTACT_NOTIFICATION_EMAIL: contactNotificationEmail,
+    CONTACT_RATE_LIMIT_MAX: contactRateLimitMax,
 
     FISCAL_PROVIDER: fiscalProvider,
     FISCAL_COD_SALE_TRIGGER: fiscalCodSaleTrigger as "dispatch" | "delivered",

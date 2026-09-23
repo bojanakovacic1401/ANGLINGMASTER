@@ -19,7 +19,7 @@ export function ConfirmEmailChangePage() {
 
   return (
     <Container className="py-16 sm:py-24">
-      <div className="brand-pattern mx-auto max-w-xl rounded-[28px] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-soft dark:shadow-soft-dark sm:p-10">
+      <div className="brand-pattern mx-auto max-w-xl rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-soft dark:shadow-soft-dark sm:p-10">
         {state === "loading" ? (
           <>
             <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" />
