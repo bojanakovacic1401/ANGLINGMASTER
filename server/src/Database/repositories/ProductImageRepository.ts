@@ -18,6 +18,7 @@ type ImageRow = RowDataPacket & {
     size_bytes: number | string | null;
     alt_text: string;
     sort_order: number;
+    display_theme: "light" | "dark" | "shared";
     created_at: Date;
     updated_at: Date;
 };
@@ -42,9 +43,10 @@ export class ProductImageRepository implements IProductImageRepository {
                 content_type,
                 size_bytes,
                 alt_text,
-                sort_order
+                sort_order,
+                display_theme
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             `,
             [
                 input.productId,
@@ -53,7 +55,8 @@ export class ProductImageRepository implements IProductImageRepository {
                 input.contentType,
                 input.sizeBytes,
                 input.altText,
-                input.sortOrder
+                input.sortOrder,
+                input.displayTheme
             ]
         );
 
@@ -78,6 +81,7 @@ export class ProductImageRepository implements IProductImageRepository {
                 size_bytes,
                 alt_text,
                 sort_order,
+                display_theme,
                 created_at,
                 updated_at
             FROM product_images
@@ -102,6 +106,7 @@ export class ProductImageRepository implements IProductImageRepository {
                 size_bytes,
                 alt_text,
                 sort_order,
+                display_theme,
                 created_at,
                 updated_at
             FROM product_images
@@ -200,6 +205,7 @@ export class ProductImageRepository implements IProductImageRepository {
                     : Number(row.size_bytes),
             altText: row.alt_text,
             sortOrder: row.sort_order,
+            displayTheme: row.display_theme,
             createdAt: row.created_at,
             updatedAt: row.updated_at
         };

@@ -21,9 +21,10 @@ import {
 } from "@/features/admin/admin.service";
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
 
-const emptyForm = { sku: "", name: "", price: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A" };
+const emptyForm = { sku: "", name: "", price: "", shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A" };
 type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean };
-type PendingImage = { id: string; file: File; previewUrl: string; sortOrder: number };
+type ImageTheme = "light" | "dark" | "shared";
+type PendingImage = { id: string; file: File; previewUrl: string; sortOrder: number; displayTheme: ImageTheme };
 const emptyVariant = (): VariantDraft => ({ id: -Date.now(), sku: "", aroma: null, size: null, packageLabel: null, price: "", stock: 0, sortOrder: 0, isNew: true });
 
 export function AdminProductsPage() {
@@ -131,7 +132,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setLoading(false); return; }
     Promise.all([getProductById(product.id), getProductImages(product.id)])
       .then(([details, productImages]) => {
-        setForm({ sku: details.sku, name: details.name, price: details.price, description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A" });
+        setForm({ sku: details.sku, name: details.name, price: details.price, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A" });
         setVariants((details.variants ?? []).map((variant) => ({
           id: variant.id,
           sku: variant.sku,
@@ -165,6 +166,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           sku: form.sku,
           name: form.name,
           price: form.price,
+          shortDescription: form.shortDescription.trim() || null,
           description: form.description.trim() || null,
           stock: Number(form.stock),
           shippingWeightGrams: Number(form.shippingWeightGrams),
@@ -179,6 +181,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           sku: form.sku,
           name: form.name,
           price: form.price,
+          shortDescription: form.shortDescription.trim() || null,
           description: form.description.trim() || null,
           shippingWeightGrams: Number(form.shippingWeightGrams),
           category: form.categories[0],
@@ -212,7 +215,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
         for (let index = 0; index < queue.length; index += 1) {
           const pending = queue[index];
           try {
-            const image = await uploadProductImage(targetProductId, pending.file, form.name, pending.sortOrder);
+            const image = await uploadProductImage(targetProductId, pending.file, form.name, pending.sortOrder, pending.displayTheme);
             setImages((current) => [...current, image]);
             URL.revokeObjectURL(pending.previewUrl);
             setPendingImages((current) => current.filter((item) => item.id !== pending.id));
@@ -231,19 +234,22 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     }
   }
 
-  async function handleFiles(files?: FileList | null, forcedSortOrder?: 0 | 1) {
+  async function handleFiles(files?: FileList | null, forcedSortOrder?: 0 | 1, displayTheme: ImageTheme = "shared") {
     if (!files?.length) return;
     const selected = Array.from(files);
     const invalid = selected.find((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type));
     if (invalid) { setError("Dozvoljene su JPEG, PNG i WebP slike."); return; }
 
     const targetProductId = product?.id ?? createdProductId;
-    const maxExistingSort = Math.max(1, ...images.map((image) => image.sortOrder), ...pendingImages.map((image) => image.sortOrder));
+    const themedExisting = images.filter((image) => image.displayTheme === displayTheme || (image.displayTheme === undefined && displayTheme === "shared"));
+    const themedPending = pendingImages.filter((image) => image.displayTheme === displayTheme);
+    const maxExistingSort = Math.max(1, ...themedExisting.map((image) => image.sortOrder), ...themedPending.map((image) => image.sortOrder));
     const staged = selected.map((file, index) => ({
       id: `${Date.now()}-${index}-${file.name}`,
       file,
       previewUrl: URL.createObjectURL(file),
       sortOrder: forcedSortOrder ?? maxExistingSort + 1 + index,
+      displayTheme,
     }));
 
     if (!targetProductId) {
@@ -260,16 +266,16 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     setUploading(true); setError("");
     try {
       if (forcedSortOrder !== undefined) {
-        const existingCover = images.find((image) => image.sortOrder === forcedSortOrder);
+        const existingCover = images.find((image) => image.sortOrder === forcedSortOrder && image.displayTheme === displayTheme);
         if (existingCover) {
           await deleteProductImage(targetProductId, existingCover.id);
           setImages((current) => current.filter((image) => image.id !== existingCover.id));
         }
-        const image = await uploadProductImage(targetProductId, selected[0], form.name || product?.name || "", forcedSortOrder);
+        const image = await uploadProductImage(targetProductId, selected[0], form.name || product?.name || "", forcedSortOrder, displayTheme);
         setImages((current) => [...current.filter((item) => item.sortOrder !== forcedSortOrder), image].sort((a, b) => a.sortOrder - b.sortOrder));
       } else {
         for (const item of staged) {
-          const image = await uploadProductImage(targetProductId, item.file, form.name || product?.name || "", item.sortOrder);
+          const image = await uploadProductImage(targetProductId, item.file, form.name || product?.name || "", item.sortOrder, item.displayTheme);
           setImages((current) => [...current, image].sort((a, b) => a.sortOrder - b.sortOrder));
           URL.revokeObjectURL(item.previewUrl);
         }
@@ -296,7 +302,10 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
 
       <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4"><p className="text-sm font-black text-[var(--admin-text)]">Kategorije</p><p className="mt-1 text-xs text-[var(--admin-faint)]">Jedan proizvod može da bude u više kategorija. Prva kategorija je primarna.</p><div className="mt-3 flex flex-wrap gap-2">{form.categories.map((category) => <span key={category} className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-xs font-bold text-brand-700 dark:text-brand-300">{category}<button type="button" onClick={() => setForm((current) => ({ ...current, categories: current.categories.filter((item) => item !== category) }))}><X size={13} /></button></span>)}</div><div className="mt-3 flex gap-2"><input value={categoryInput} onChange={(e) => setCategoryInput(e.target.value)} onKeyDown={onCategoryKey} list="admin-categories" placeholder="npr. Wafters" className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 text-sm text-[var(--admin-text)] outline-none focus:border-brand-500/60" /><button type="button" onClick={() => addCategory()} className="h-11 rounded-xl border border-brand-500/35 bg-brand-500/10 px-4 text-xs font-black text-brand-400">Dodaj</button></div><datalist id="admin-categories">{knownCategories.map((category) => <option key={category} value={category} />)}</datalist></div>
 
-      <label className="block"><span className="mb-2 block text-xs font-bold text-[var(--admin-muted)]">Opis</span><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={5} className="w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 py-3 text-sm leading-6 text-[var(--admin-text)] outline-none focus:border-brand-500/60" /></label>
+      <div className="grid gap-4">
+        <label className="block"><span className="mb-2 block text-xs font-bold text-[var(--admin-muted)]">Kratki opis</span><span className="mb-2 block text-[11px] leading-5 text-[var(--admin-faint)]">Prikazuje se odmah ispod cene na stranici proizvoda. Neka bude kratak i prodajan.</span><textarea value={form.shortDescription} onChange={(e) => setForm({ ...form, shortDescription: e.target.value.slice(0, 600) })} rows={3} maxLength={600} placeholder="Kratak opis proizvoda, namena i glavna prednost..." className="w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 py-3 text-sm leading-6 text-[var(--admin-text)] outline-none placeholder:text-[var(--admin-faint)] focus:border-brand-500/60" /><span className="mt-1 block text-right text-[10px] font-bold text-[var(--admin-faint)]">{form.shortDescription.length}/600</span></label>
+        <label className="block"><span className="mb-2 block text-xs font-bold text-[var(--admin-muted)]">Pun opis</span><span className="mb-2 block text-[11px] leading-5 text-[var(--admin-faint)]">Detaljan opis koji se prikazuje u posebnom delu ispod glavnih informacija proizvoda.</span><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={7} className="w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 py-3 text-sm leading-6 text-[var(--admin-text)] outline-none focus:border-brand-500/60" /></label>
+      </div>
 
       <div className="rounded-xl border border-brand-500/20 bg-brand-500/[0.045] p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-black text-[var(--admin-text)]">Varijante</p><p className="mt-1 text-xs text-[var(--admin-faint)]">Svaka aroma / veličina / pakovanje može da ima svoj SKU, cenu i lager. Ako proizvod ima varijante, dodaj i originalnu opciju kao varijantu (npr. 10mm), ne samo novu 8mm opciju.</p></div><button type="button" onClick={() => setVariants((current) => [...current, emptyVariant()])} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-500 px-3 text-xs font-black text-black"><Plus size={15} /> Dodaj varijantu</button></div>
         <div className="mt-4 space-y-3">{variants.map((variant, index) => <div key={variant.id} className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><AdminField label="SKU varijante" value={variant.sku} onChange={(value) => updateVariantLocal(variant.id, { sku: value })} required /><AdminField label="Aroma" value={variant.aroma ?? ""} onChange={(value) => updateVariantLocal(variant.id, { aroma: value || null })} placeholder="Pineapple Banana" /><AdminField label="Veličina" value={variant.size ?? ""} onChange={(value) => updateVariantLocal(variant.id, { size: value || null })} placeholder="8mm" /><AdminField label="Pakovanje" value={variant.packageLabel ?? ""} onChange={(value) => updateVariantLocal(variant.id, { packageLabel: value || null })} placeholder="50g" /><AdminField label="Cena (RSD)" value={variant.price} onChange={(value) => updateVariantLocal(variant.id, { price: value })} required /><AdminField label="Lager" type="number" value={String(variant.stock)} onChange={(value) => updateVariantLocal(variant.id, { stock: Math.max(0, Number(value || 0)) })} required /></div><div className="mt-3 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--admin-faint)]">Varijanta {index + 1}</span><button type="button" onClick={async () => { const targetProductId = product?.id ?? createdProductId; if (!variant.isNew && targetProductId) await deactivateProductVariant(targetProductId, variant.id); setVariants((current) => current.filter((item) => item.id !== variant.id)); }} className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-400 hover:text-rose-300"><Trash2 size={14} /> Ukloni</button></div></div>)}</div>
@@ -305,20 +314,34 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
       <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4">
         <div>
           <p className="text-sm font-black text-[var(--admin-text)]">Fotografije</p>
-          <p className="mt-1 text-xs leading-5 text-[var(--admin-faint)]">Možeš imati posebnu naslovnu sliku za svaku temu. Ako DARK naslovna nije dodata, koristiće se LIGHT slika. Ostale slike su galerija proizvoda.</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] px-3 text-xs font-black text-[var(--admin-soft)] hover:border-brand-500/50 hover:text-brand-400">
-              <ImagePlus size={15} /> LIGHT naslovna
-              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, 0); e.currentTarget.value = ""; }} />
-            </label>
-            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] px-3 text-xs font-black text-[var(--admin-soft)] hover:border-brand-500/50 hover:text-brand-400">
-              <ImagePlus size={15} /> DARK naslovna
-              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, 1); e.currentTarget.value = ""; }} />
-            </label>
-            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-brand-500/40 bg-brand-500/10 px-3 text-xs font-black text-brand-400">
-              <ImagePlus size={15} /> {uploading ? "Upload..." : "Dodaj u galeriju"}
-              <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files); e.currentTarget.value = ""; }} />
-            </label>
+          <p className="mt-1 text-xs leading-5 text-[var(--admin-faint)]">LIGHT i DARK tema sada imaju odvojene naslovne slike i odvojene galerije. Slike iz stare zajedničke galerije ostaju vidljive u obe teme dok ih ne zameniš.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3">
+              <p className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-[var(--admin-muted)]">LIGHT fotografije</p>
+              <div className="flex flex-wrap gap-2">
+                <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] px-3 text-xs font-black text-[var(--admin-soft)] hover:border-brand-500/50 hover:text-brand-400">
+                  <ImagePlus size={15} /> Naslovna
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, 0, "light"); e.currentTarget.value = ""; }} />
+                </label>
+                <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-brand-500/40 bg-brand-500/10 px-3 text-xs font-black text-brand-400">
+                  <ImagePlus size={15} /> {uploading ? "Upload..." : "Dodaj galeriju"}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, undefined, "light"); e.currentTarget.value = ""; }} />
+                </label>
+              </div>
+            </div>
+            <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3">
+              <p className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-[var(--admin-muted)]">DARK fotografije</p>
+              <div className="flex flex-wrap gap-2">
+                <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] px-3 text-xs font-black text-[var(--admin-soft)] hover:border-brand-500/50 hover:text-brand-400">
+                  <ImagePlus size={15} /> Naslovna
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, 1, "dark"); e.currentTarget.value = ""; }} />
+                </label>
+                <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-brand-500/40 bg-brand-500/10 px-3 text-xs font-black text-brand-400">
+                  <ImagePlus size={15} /> {uploading ? "Upload..." : "Dodaj galeriju"}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" disabled={uploading || saving} onChange={(e) => { void handleFiles(e.target.files, undefined, "dark"); e.currentTarget.value = ""; }} />
+                </label>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -329,7 +352,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
               {pendingImages.map((image, index) => (
                 <div key={image.id} className="group relative overflow-hidden rounded-xl border border-brand-500/30 bg-white">
                   <img src={image.previewUrl} alt="Pregled nove fotografije" className="aspect-square w-full object-cover" />
-                  <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.sortOrder === 0 ? "LIGHT naslovna" : image.sortOrder === 1 ? "DARK naslovna" : "Galerija"}</span>
+                  <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.sortOrder === 0 && image.displayTheme === "light" ? "LIGHT naslovna" : image.sortOrder === 1 && image.displayTheme === "dark" ? "DARK naslovna" : image.displayTheme === "light" ? "LIGHT galerija" : image.displayTheme === "dark" ? "DARK galerija" : "Galerija · obe teme"}</span>
                   <button type="button" onClick={() => removePendingImage(image.id)} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg bg-black/70 text-white" aria-label="Ukloni fotografiju"><Trash2 size={14} /></button>
                 </div>
               ))}
@@ -342,7 +365,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
             {images.map((image) => (
               <div key={image.id} className="group relative overflow-hidden rounded-xl border border-[var(--admin-border)] bg-white">
                 <img src={image.imageUrl} alt={image.altText || form.name} className="aspect-square w-full object-cover" />
-                <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.sortOrder === 0 ? "LIGHT naslovna" : image.sortOrder === 1 ? "DARK naslovna" : "Galerija"}</span>
+                <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white">{image.sortOrder === 0 && image.displayTheme === "light" ? "LIGHT naslovna" : image.sortOrder === 1 && image.displayTheme === "dark" ? "DARK naslovna" : image.displayTheme === "light" ? "LIGHT galerija" : image.displayTheme === "dark" ? "DARK galerija" : "Galerija · obe teme"}</span>
                 <button type="button" onClick={async () => { const targetProductId = product?.id ?? createdProductId; if (!targetProductId) return; await deleteProductImage(targetProductId, image.id); setImages((current) => current.filter((item) => item.id !== image.id)); }} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg bg-black/70 text-white" aria-label="Obriši fotografiju"><Trash2 size={14} /></button>
               </div>
             ))}

@@ -210,6 +210,7 @@ export type ProductImageRecord = {
   imageUrl: string;
   altText: string;
   sortOrder: number;
+  displayTheme: "light" | "dark" | "shared";
 };
 
 export type Paginated<T> = {
@@ -224,6 +225,7 @@ export type ProductPayload = {
   name: string;
   price: string;
   description: string | null;
+  shortDescription: string | null;
   stock: number;
   shippingWeightGrams: number;
   category: string;
@@ -355,7 +357,7 @@ export async function getAdminAuditLogs(params?: Record<string, string | number 
 }
 
 export async function getProductById(id: number) {
-  const { data } = await api.get<{ product: AdminProduct & { description: string | null } }>(`/products/${id}`);
+  const { data } = await api.get<{ product: AdminProduct & { description: string | null; shortDescription: string | null } }>(`/products/${id}`);
   return data.product;
 }
 
@@ -406,7 +408,13 @@ export async function getProductImages(productId: number) {
   return data.images;
 }
 
-export async function uploadProductImage(productId: number, file: File, altText = "", sortOrder?: number) {
+export async function uploadProductImage(
+  productId: number,
+  file: File,
+  altText = "",
+  sortOrder?: number,
+  theme: "light" | "dark" | "shared" = "shared",
+) {
   const { data } = await api.post<{
     upload: { uploadUrl: string; fields: Record<string, string>; uploadToken: string };
   }>(`/products/${productId}/images/upload-intent`, {
@@ -432,6 +440,7 @@ export async function uploadProductImage(productId: number, file: File, altText 
   const { data: finalized } = await api.post<{ image: ProductImageRecord }>(`/products/${productId}/images/finalize`, {
     uploadToken: data.upload.uploadToken,
     altText,
+    theme,
     ...(sortOrder === undefined ? {} : { sortOrder }),
   });
 

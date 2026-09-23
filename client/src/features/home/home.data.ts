@@ -2,9 +2,9 @@ import { Droplets, Fish, PackageOpen, Sparkles } from "lucide-react";
 
 export const homeCategories = [
   {
-    title: "Prihrana i pelete",
+    title: "Primama",
     description: "Osnova za pripremu hranilišta i precizno hranjenje.",
-    href: "/proizvodi?category=Prihrana",
+    href: "/proizvodi?category=Primama",
     icon: PackageOpen,
   },
   {

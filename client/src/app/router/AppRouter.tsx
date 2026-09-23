@@ -1,4 +1,4 @@
-import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { Navigate, createBrowserRouter, RouterProvider } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { AboutPage } from "@/pages/AboutPage";
 import { AccountDetailsPage } from "@/pages/AccountDetailsPage";
@@ -52,6 +52,7 @@ const router = createBrowserRouter([
     children: [
       { path: "/", element: <HomePage /> },
       { path: "/proizvodi", element: <ProductsPage /> },
+      { path: "/kategorije", element: <Navigate to="/proizvodi" replace /> },
       { path: "/proizvodi/:slug", element: <ProductDetailsPage /> },
       { path: "/o-nama", element: <AboutPage /> },
       { path: "/kontakt", element: <ContactPage /> },

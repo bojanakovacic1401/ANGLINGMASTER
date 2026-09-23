@@ -8,6 +8,7 @@ export class Product {
         /** Base/fallback money value. Variant products use variant prices. */
         public price: string = "0.00",
         public description: string | null = null,
+        public shortDescription: string | null = null,
         public image: string | null = null,
         /** Base/fallback stock. Variant products use variant stock. */
         public stock: number = 0,

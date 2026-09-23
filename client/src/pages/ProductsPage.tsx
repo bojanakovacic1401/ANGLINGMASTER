@@ -17,7 +17,8 @@ type PageSize = 12 | 24;
 
 export function ProductsPage() {
   const [searchParams] = useSearchParams();
-  const categoryFromUrl = searchParams.get("category")?.trim() ?? "";
+  const rawCategoryFromUrl = searchParams.get("category")?.trim() ?? "";
+  const categoryFromUrl = normalizeCategory(rawCategoryFromUrl) === "prihrana" ? "Primama" : rawCategoryFromUrl;
   const query = searchParams.get("q")?.trim() ?? "";
 
   const [sourceProducts, setSourceProducts] = useState<ShopProduct[]>([]);
@@ -112,6 +113,11 @@ export function ProductsPage() {
     setMaxPrice(priceLimit);
   };
 
+  const goToPage = (pageNumber: number) => {
+    setPage(pageNumber);
+    window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+  };
+
   const filtersProps = {
     availableCategories,
     categories,
@@ -202,7 +208,7 @@ export function ProductsPage() {
                 {Array.from({ length: pageCount }).map((_, index) => {
                   const pageNumber = index + 1;
                   const active = pageNumber === currentPage;
-                  return <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={active ? "page" : undefined} className={`grid h-10 min-w-10 place-items-center rounded-lg border px-3 text-sm font-bold transition ${active ? "border-brand-500 bg-brand-500 text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-brand-500 hover:text-brand-500"}`}>{pageNumber}</button>;
+                  return <button key={pageNumber} type="button" onClick={() => goToPage(pageNumber)} aria-current={active ? "page" : undefined} className={`grid h-10 min-w-10 place-items-center rounded-lg border px-3 text-sm font-bold transition ${active ? "border-brand-500 bg-brand-500 text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-brand-500 hover:text-brand-500"}`}>{pageNumber}</button>;
                 })}
               </nav>
             ) : null}

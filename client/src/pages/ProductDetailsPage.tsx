@@ -1,11 +1,12 @@
 import { Heart, Maximize2, Minus, Plus, ShoppingCart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ProductCard } from "@/components/common/ProductCard";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { Select } from "@/components/ui/Select";
 import { useCartStore } from "@/features/cart/cart.store";
-import { getProduct, productErrorMessage } from "@/features/products/product.service";
+import { getProduct, listProductsByCategory, productErrorMessage } from "@/features/products/product.service";
 import type { ShopProduct } from "@/features/products/products.data";
 import { categoryHref, extractSizeFromProductName, productNameForVariant, variantLabel } from "@/features/products/products.data";
 import { useWishlistStore } from "@/features/wishlist/wishlist.store";
@@ -23,6 +24,7 @@ export function ProductDetailsPage() {
   const [activeImage, setActiveImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
+  const [relatedProducts, setRelatedProducts] = useState<ShopProduct[]>([]);
 
   const addItem = useCartStore((state) => state.addItem);
   const wishlist = useWishlistStore((state) => state.productIds);
@@ -60,21 +62,38 @@ export function ProductDetailsPage() {
     setQuantity(1);
   }, [product?.id, product?.variants, searchParams]);
 
+  const relatedCategory = useMemo(() => {
+    if (!product) return null;
+    const primaryCategory = product.category.trim();
+    return product.categories.find((category) => category.trim() !== primaryCategory) ?? null;
+  }, [product]);
+
+  useEffect(() => {
+    let active = true;
+    if (!product || !relatedCategory) {
+      setRelatedProducts([]);
+      return () => { active = false; };
+    }
+
+    listProductsByCategory(relatedCategory)
+      .then((products) => {
+        if (!active) return;
+        setRelatedProducts(products.filter((item) => item.id !== product.id).slice(0, 6));
+      })
+      .catch(() => active && setRelatedProducts([]));
+
+    return () => { active = false; };
+  }, [product?.id, relatedCategory]);
+
   const gallery = useMemo(() => {
     if (!product) return [];
 
     const themedCover = theme === "dark"
       ? product.coverDark ?? product.coverLight
       : product.coverLight ?? product.coverDark;
-    const oppositeCover = theme === "dark" ? product.coverLight : product.coverDark;
+    const themedGallery = theme === "dark" ? product.galleryDark : product.galleryLight;
 
-    const neutralGallery = product.images.filter((src) => {
-      if (!src || src === themedCover) return false;
-      if (oppositeCover && oppositeCover !== themedCover && src === oppositeCover) return false;
-      return true;
-    });
-
-    return Array.from(new Set([themedCover, ...neutralGallery].filter((src): src is string => Boolean(src))));
+    return Array.from(new Set([themedCover, ...themedGallery].filter((src): src is string => Boolean(src))));
   }, [product, theme]);
 
   useEffect(() => {
@@ -99,6 +118,10 @@ export function ProductDetailsPage() {
   const currentName = productNameForVariant(product.name, selectedVariant);
   const isAvailable = currentStock > 0;
   const isFavorite = wishlist.includes(product.id);
+  const shortOverview = product.shortDescription?.trim()
+    || (product.description
+      ? `${product.description.trim().slice(0, 220)}${product.description.trim().length > 220 ? "…" : ""}`
+      : "");
 
   const selectVariant = (value: string) => {
     if (value === "base") {
@@ -114,7 +137,7 @@ export function ProductDetailsPage() {
   };
 
   return (
-    <>
+    <div className="product-detail-page">
       <Container className="py-5 sm:py-6">
         <Breadcrumbs items={[
           { label: "Početna", href: "/" },
@@ -125,29 +148,41 @@ export function ProductDetailsPage() {
       </Container>
 
       <Container className="pb-10 sm:pb-12 lg:pb-14">
-        <section className="product-reference-shell brand-pattern overflow-hidden rounded-[24px] border border-[var(--border)] bg-[var(--surface)] shadow-soft dark:shadow-soft-dark">
-          <div className="grid lg:grid-cols-[minmax(0,1.06fr)_minmax(380px,0.94fr)]">
-            <div className="border-b border-[var(--border)] lg:border-b-0 lg:border-r">
-              <div className="grid sm:grid-cols-[88px_minmax(0,1fr)]">
+        <section className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,620px)_minmax(380px,1fr)] lg:justify-center lg:gap-8 xl:gap-10">
+            <div className="min-w-0">
+              <div className={gallery.length > 1 ? "grid gap-3 sm:grid-cols-[76px_minmax(0,1fr)] sm:gap-4" : "grid"}>
                 {gallery.length > 1 ? (
-                  <div className="order-2 flex gap-2 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] p-3 sm:order-1 sm:flex-col sm:overflow-visible sm:border-r sm:border-t-0">
+                  <div className="order-2 flex gap-2 overflow-x-auto pt-3 sm:order-1 sm:flex-col sm:overflow-y-auto sm:overflow-x-visible sm:pt-0">
                     {gallery.map((src, index) => (
-                      <button key={`${src}-${index}`} type="button" onClick={() => setActiveImage(index)} className={`relative h-[72px] w-[72px] flex-none overflow-hidden rounded-lg border bg-[var(--surface-2)] transition lg:h-[78px] lg:w-[78px] ${activeImage === index ? "border-brand-500 ring-1 ring-brand-500" : "border-[var(--border)] hover:border-brand-500/55"}`} aria-label={`Fotografija ${index + 1}`}>
-                        <img src={src} alt="" className="h-full w-full object-cover" />
+                      <button
+                        key={`${src}-${index}`}
+                        type="button"
+                        onClick={() => setActiveImage(index)}
+                        className={`relative h-[68px] w-[68px] flex-none overflow-hidden rounded-xl border bg-transparent transition sm:h-[76px] sm:w-[76px] ${activeImage === index ? "border-brand-500 ring-1 ring-brand-500/80" : "border-[var(--border)] hover:border-brand-500/60"}`}
+                        aria-label={`Fotografija ${index + 1}`}
+                      >
+                        <img src={src} alt="" className="block h-full w-full object-cover" />
                       </button>
                     ))}
                   </div>
                 ) : null}
-                <div className={gallery.length > 1 ? "order-1 min-w-0 sm:order-2" : "min-w-0 sm:col-span-2"}>
-                  <div className="relative aspect-square h-full min-h-[320px] w-full overflow-hidden bg-[var(--surface-2)] sm:min-h-[520px] lg:min-h-[620px]">
-                    {activeSrc ? <img src={activeSrc} alt={currentName} className="h-full w-full object-cover" /> : <div className="product-image-placeholder absolute inset-0 grid place-items-center"><span className="font-brand text-7xl text-[var(--text)]/45">AM</span></div>}
+
+                <div className="order-1 min-w-0 sm:order-2">
+                  <div className="relative mx-auto w-full max-w-[540px] overflow-hidden rounded-[22px]">
+                    {activeSrc ? (
+                      <img src={activeSrc} alt={currentName} className="block h-auto w-full" />
+                    ) : (
+                      <div className="product-image-placeholder grid aspect-[4/3] w-full place-items-center rounded-[22px] border border-[var(--border)]">
+                        <span className="font-brand text-7xl text-[var(--text)]/45">AM</span>
+                      </div>
+                    )}
                     {activeSrc ? <a href={activeSrc} target="_blank" rel="noreferrer" className="absolute bottom-3 right-3 z-20 grid h-9 w-9 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alpha)] text-[var(--text)] backdrop-blur-sm transition hover:border-brand-500 hover:text-brand-500" aria-label="Otvori sliku u punoj veličini"><Maximize2 size={16} /></a> : null}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="p-5 sm:p-7 lg:p-8">
+            <div className="flex min-h-0 flex-col px-1 py-2 sm:px-2 sm:py-3 lg:px-0 lg:py-4">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap gap-2">{product.categories.map((category) => <Link key={category} to={categoryHref(category)} className="inline-flex rounded border border-brand-500/45 bg-brand-500/8 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">{category}</Link>)}</div>
@@ -161,8 +196,17 @@ export function ProductDetailsPage() {
                 <span className="text-[var(--text-muted)]">SKU: {currentSku}</span>
               </div>
 
-              <p className="mt-5 text-3xl font-black leading-none text-[var(--text)] sm:text-4xl">{formatPrice(currentPrice)}</p>
-              {product.description ? <p className="mt-4 text-sm leading-6 text-[var(--text-muted)] sm:text-[15px]">{product.description}</p> : null}
+              <p
+                className="mt-5 text-3xl leading-none text-[var(--text)] sm:text-4xl"
+                style={{ fontFamily: '"Manifold CF Heavy", "Manifold CF", "Arial Black", sans-serif', fontWeight: 900 }}
+              >
+                {formatPrice(currentPrice)}
+              </p>
+              {shortOverview ? (
+                <p className="mt-4 max-w-xl whitespace-pre-line text-sm leading-6 text-[var(--text-muted)] sm:text-[15px]">
+                  {shortOverview}
+                </p>
+              ) : null}
 
               {hasVariants ? (
                 <div className="mt-7 border-y border-[var(--border)] py-5">
@@ -182,20 +226,77 @@ export function ProductDetailsPage() {
                 </div>
               ) : null}
 
-              <div className="mt-7 grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)]">
-                <div className="grid h-12 grid-cols-[32px_1fr_32px] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
+              <div className="mt-7 grid gap-3 pt-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-end lg:mt-auto">
+                <div>
+                  <p className="mb-2 text-[11px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">Količina</p>
+                  <div className="grid h-12 grid-cols-[32px_1fr_32px] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
                   <button type="button" onClick={() => setQuantity((value) => Math.max(1, value - 1))} className="grid place-items-center text-[var(--text)] hover:bg-[var(--surface)]" aria-label="Smanji količinu"><Minus size={14} /></button>
                   <span className="grid place-items-center border-x border-[var(--border)] text-sm font-black text-[var(--text)]">{quantity}</span>
                   <button type="button" onClick={() => setQuantity((value) => Math.min(currentStock, value + 1))} disabled={!isAvailable || quantity >= currentStock} className="grid place-items-center text-[var(--text)] hover:bg-[var(--surface)] disabled:opacity-35" aria-label="Povećaj količinu"><Plus size={14} /></button>
+                  </div>
                 </div>
-                <button type="button" disabled={!isAvailable} onClick={() => addItem(product.id, selectedVariant?.id ?? null, quantity)} className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-black text-white transition hover:bg-brand-600 disabled:opacity-45"><ShoppingCart size={18} /> Dodaj u korpu</button>
+                <button type="button" disabled={!isAvailable} onClick={() => addItem(product.id, selectedVariant?.id ?? null, quantity)} className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-black text-[var(--bg)] transition hover:bg-brand-600 disabled:opacity-45"><ShoppingCart size={18} /> Dodaj u korpu</button>
               </div>
             </div>
-          </div>
         </section>
       </Container>
 
-    </>
+      {product.description ? (
+        <Container className="pb-10 pt-10 sm:pb-12 lg:pb-14">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,620px)_minmax(380px,1fr)] lg:gap-8 xl:gap-10">
+            <section className="relative border border-[var(--border)] bg-transparent lg:col-start-2">
+              <div className="absolute -top-10 left-[-1px] flex h-10 min-w-[112px] items-center justify-center border border-b-0 border-brand-500 bg-[var(--bg)] px-6 after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:bg-brand-500">
+                <span className="inline-flex h-full w-full items-center justify-center text-sm font-black text-brand-500">Opis</span>
+              </div>
+              <div className="px-5 py-6 sm:px-7 sm:py-7">
+                <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{product.description}</p>
+              </div>
+            </section>
+          </div>
+        </Container>
+      ) : null}
+
+      {relatedProducts.length > 0 ? (
+        <section className="border-y border-[var(--border)] bg-[var(--surface-2)]/45 py-9 sm:py-11">
+          <Container>
+            <div className="mb-5 flex items-end justify-between gap-4">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[0.24em] text-brand-500">Još iz iste podkategorije</p>
+                <h2 className="font-brand mt-1 text-2xl leading-none text-[var(--text)] sm:text-3xl">Slični proizvodi</h2>
+              </div>
+              <Link to={relatedCategory ? categoryHref(relatedCategory) : "/proizvodi"} className="hidden items-center gap-2 text-xs font-bold text-brand-500 transition hover:text-brand-600 sm:inline-flex">
+                Pogledaj sve proizvode <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+
+            <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5 xl:grid-cols-6">
+              {relatedProducts.map((item) => (
+                <div key={item.id} className="w-[210px] flex-none snap-start sm:w-auto">
+                  <ProductCard
+                    id={item.id}
+                    name={item.name}
+                    sku={item.sku}
+                    price={item.price}
+                    href={item.href}
+                    images={item.images}
+                    coverLight={item.coverLight}
+                    coverDark={item.coverDark}
+                    available={item.available}
+                    stock={item.stock}
+                    variants={item.variants}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <Link to={relatedCategory ? categoryHref(relatedCategory) : "/proizvodi"} className="mt-5 inline-flex items-center gap-2 text-xs font-bold text-brand-500 transition hover:text-brand-600 sm:hidden">
+              Pogledaj sve proizvode <span aria-hidden="true">→</span>
+            </Link>
+          </Container>
+        </section>
+      ) : null}
+
+    </div>
   );
 }
 

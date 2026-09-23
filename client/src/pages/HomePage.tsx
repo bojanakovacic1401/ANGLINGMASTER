@@ -20,38 +20,33 @@ import kuvaneZitariceDark from "@/assets/categories/kuvane-zitarice-dark.png";
 import aromeAditiviLight from "@/assets/categories/arome-i-aditivi-light.png";
 import aromeAditiviDark from "@/assets/categories/arome-i-aditivi-dark.png";
 
-const representativeCategories: Array<{ title: string; description: string; href: string; backgroundLight?: string; backgroundDark?: string }> = [
+const representativeCategories: Array<{ title: string; href: string; backgroundLight?: string; backgroundDark?: string }> = [
   {
-    title: "Prihrana",
-    description: "Prihrana za method, feeder i šaranski ribolov.",
-    href: categoryHref("Prihrana"),
+    title: "Primama",
+    href: categoryHref("Primama"),
     backgroundLight: prihranaCategoryLight,
     backgroundDark: prihranaCategoryDark,
   },
   {
     title: "Wafters",
-    description: "Balansirani mamci za preciznu prezentaciju na hranilištu.",
     href: categoryHref("Wafters"),
     backgroundLight: waftersCategoryLight,
     backgroundDark: waftersCategoryDark,
   },
   {
     title: "Kuvane žitarice",
-    description: "Spremne kuvane žitarice za prihranu i mamčenje, idealne za brzo formiranje atraktivnog hranilišta.",
     href: categoryHref("Kuvane žitarice"),
     backgroundLight: kuvaneZitariceLight,
     backgroundDark: kuvaneZitariceDark,
   },
   {
     title: "Aditivi",
-    description: "Dodaci i pojačivači za prilagođavanje prihrane i mamaca uslovima na vodi.",
     href: categoryHref("Aditivi"),
     backgroundLight: additivesCategoryLight,
     backgroundDark: additivesCategoryDark,
   },
   {
     title: "Arome i aditivi",
-    description: "Tečne arome, pojačivači i aditivi za dodatnu atraktivnost prihrane i mamaca.",
     href: categoryHref("Arome i aditivi"),
     backgroundLight: aromeAditiviLight,
     backgroundDark: aromeAditiviDark,
@@ -145,7 +140,12 @@ export function HomePage() {
 
       <section className="-mt-px bg-[var(--home-hero-edge)] py-16 sm:py-20">
         <Container>
-          <SectionHeading eyebrow="Kategorije" title="Sve za uspešan ribolov" description="Od prihrane i mamaca do dodataka i opreme za tvoju sledeću sesiju na vodi." />
+          <SectionHeading
+            eyebrow="Kategorije"
+            title="Sve za uspešan ribolov"
+            description="Od prihrane i mamaca do dodataka i opreme za tvoju sledeću sesiju na vodi."
+            action={{ label: "Pogledaj sve kategorije", href: "/proizvodi" }}
+          />
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 lg:gap-5">
             {representativeCategories.map((category) => <CategoryCard key={category.title} {...category} />)}
           </div>
@@ -165,5 +165,20 @@ export function HomePage() {
 }
 
 type SectionHeadingProps = { eyebrow: string; title: string; description: string; action?: { label: string; href: string } };
-function SectionHeading({ eyebrow, title, description, action }: SectionHeadingProps) { return <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between"><div className="max-w-[760px]"><p className="text-xs font-extrabold uppercase tracking-[0.28em] text-brand-500">{eyebrow}</p><h2 className="font-brand mt-2 text-4xl leading-none tracking-tight text-[var(--text)] sm:text-5xl">{title}</h2><p className="mt-4 max-w-[680px] text-sm leading-7 text-[var(--text-muted)] sm:text-base">{description}</p></div>{action ? <Link to={action.href} className="inline-flex shrink-0 items-center gap-1.5 text-sm font-bold text-brand-500 transition hover:text-brand-600">{action.label}<ArrowRight size={16} /></Link> : null}</div>; }
+function SectionHeading({ eyebrow, title, description, action }: SectionHeadingProps) {
+  return (
+    <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div className="max-w-[760px]">
+        <p className="text-xs font-extrabold uppercase tracking-[0.28em] text-brand-500">{eyebrow}</p>
+        <h2 className="font-brand mt-2 text-[2.2rem] leading-[0.92] text-[var(--text)] sm:text-[2.75rem]">{title}</h2>
+        <p className="mt-0.5 max-w-[680px] text-sm leading-7 text-[var(--text-muted)] sm:text-base">{description}</p>
+      </div>
+      {action ? (
+        <Link to={action.href} className="inline-flex shrink-0 items-center gap-1.5 pb-0.5 text-sm font-bold text-brand-500 transition hover:text-brand-600">
+          {action.label}<ArrowRight size={16} />
+        </Link>
+      ) : null}
+    </div>
+  );
+}
 function EmptyCatalog() { return <div className="col-span-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center"><p className="font-brand text-2xl text-[var(--text)]">Ponuda se trenutno ažurira</p><p className="mt-2 text-sm text-[var(--text-muted)]">Proizvodi će uskoro ponovo biti dostupni.</p></div>; }

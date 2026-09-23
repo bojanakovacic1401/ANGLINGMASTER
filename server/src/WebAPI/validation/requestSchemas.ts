@@ -685,7 +685,7 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "stock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel"],
+        ["sku", "name", "price", "description", "shortDescription", "stock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel"],
         issues
     );
 
@@ -694,6 +694,10 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     requiredString("body", body, "price", issues, { pattern: MONEY_PATTERN });
     optionalString("body", body, "description", issues, {
         max: 20_000,
+        nullable: true
+    });
+    optionalString("body", body, "shortDescription", issues, {
+        max: 600,
         nullable: true
     });
     requiredInteger("body", body, "stock", issues, 0, 4_294_967_295);
@@ -717,7 +721,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel"],
+        ["sku", "name", "price", "description", "shortDescription", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel"],
         issues
     );
 
@@ -730,6 +734,10 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     optionalString("body", body, "price", issues, { pattern: MONEY_PATTERN });
     optionalString("body", body, "description", issues, {
         max: 20_000,
+        nullable: true
+    });
+    optionalString("body", body, "shortDescription", issues, {
+        max: 600,
         nullable: true
     });
     optionalInteger("body", body, "shippingWeightGrams", issues, 1, 31_500);
@@ -778,10 +786,11 @@ export const validateFinalizeImageRequest: RequestValidator = (req) => {
     const body = bodyObject(req, issues);
     if (!body) return issues;
 
-    rejectUnknownKeys("body", body, ["uploadToken", "altText", "sortOrder"], issues);
+    rejectUnknownKeys("body", body, ["uploadToken", "altText", "sortOrder", "theme"], issues);
     requiredString("body", body, "uploadToken", issues, { min: 20, max: 5000 });
     optionalString("body", body, "altText", issues, { max: 200 });
     optionalInteger("body", body, "sortOrder", issues, 0, 10_000);
+    optionalString("body", body, "theme", issues, { allowed: ["light", "dark", "shared"] });
 
     return issues;
 };

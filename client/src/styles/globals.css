@@ -228,6 +228,24 @@ a { color: inherit; text-decoration: none; }
   box-shadow: 0 0 22px rgba(255, 122, 26, 0.28), 0 10px 26px rgba(0, 0, 0, 0.12);
 }
 
+
+.home-section-title {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-style: italic;
+  font-weight: 500;
+}
+
+.product-card-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+}
+
+.product-card-media img {
+  display: block;
+}
+
 .product-card {
   transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
 }
@@ -912,4 +930,75 @@ html.dark select option:disabled {
 .admin-shell textarea,
 .admin-shell select {
   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+/* Keep product/cart artwork fully contained inside its card bounds. */
+.cart-product-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+
+.product-image-placeholder > img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+/* Product detail: orange honeycomb light framing the page edges without sitting behind content. */
+.product-detail-page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.product-detail-page > * {
+  position: relative;
+  z-index: 1;
+}
+.product-detail-page::before,
+.product-detail-page::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: clamp(110px, 12vw, 210px);
+  z-index: 0;
+  pointer-events: none;
+  background-image: url("../assets/patterns/honeycomb-orange-lines.png");
+  background-repeat: repeat;
+  background-size: 250px auto;
+  opacity: 0.16;
+  filter: drop-shadow(0 0 7px rgba(255, 122, 26, 0.24));
+}
+.product-detail-page::before {
+  left: -34px;
+  background-position: left top;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, rgba(0,0,0,.78) 42%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, rgba(0,0,0,.78) 42%, transparent 100%);
+}
+.product-detail-page::after {
+  right: -34px;
+  background-position: right 70px top 0;
+  -webkit-mask-image: linear-gradient(to left, #000 0%, rgba(0,0,0,.78) 42%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 0%, rgba(0,0,0,.78) 42%, transparent 100%);
+}
+.dark .product-detail-page::before,
+.dark .product-detail-page::after {
+  opacity: 0.34;
+  filter: drop-shadow(0 0 10px rgba(255, 122, 26, 0.38));
+}
+@media (max-width: 900px) {
+  .product-detail-page::before,
+  .product-detail-page::after {
+    width: 82px;
+    opacity: 0.10;
+    background-size: 190px auto;
+  }
+  .dark .product-detail-page::before,
+  .dark .product-detail-page::after {
+    opacity: 0.20;
+  }
 }

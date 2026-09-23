@@ -71,7 +71,8 @@ export class ProductImageController {
                 sortOrder:
                     req.body?.sortOrder === undefined
                         ? undefined
-                        : Number(req.body.sortOrder)
+                        : Number(req.body.sortOrder),
+                theme: req.body?.theme
             });
 
             res.status(201).json({ image });

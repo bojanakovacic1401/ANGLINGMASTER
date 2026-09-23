@@ -19,6 +19,7 @@ export type ApiProduct = {
   name: string;
   price: string;
   description: string | null;
+  shortDescription: string | null;
   image: string | null;
   stock: number;
   shippingWeightGrams: number;
@@ -37,6 +38,7 @@ export type ProductImage = {
   imageUrl: string;
   altText: string;
   sortOrder: number;
+  displayTheme?: "light" | "dark" | "shared";
   contentType?: string | null;
   sizeBytes?: number | null;
 };
@@ -60,6 +62,7 @@ export type ShopProduct = {
   name: string;
   price: number;
   description: string | null;
+  shortDescription: string | null;
   stock: number;
   shippingWeightGrams: number;
   category: string;
@@ -69,6 +72,8 @@ export type ShopProduct = {
   available: boolean;
   image: string | null;
   images: string[];
+  galleryLight: string[];
+  galleryDark: string[];
   coverLight: string | null;
   coverDark: string | null;
   href: string;
@@ -81,8 +86,29 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
   const sortedImages = sortedImageRecords.map((image) => image.imageUrl).filter(Boolean);
   const fallbackImages = product.image ? [product.image] : [];
   const uniqueImages = Array.from(new Set([...sortedImages, ...fallbackImages]));
-  const coverLight = sortedImageRecords.find((image) => image.sortOrder === 0)?.imageUrl ?? product.image ?? uniqueImages[0] ?? null;
-  const coverDark = sortedImageRecords.find((image) => image.sortOrder === 1)?.imageUrl ?? coverLight;
+  const imageTheme = (image: ProductImage) => image.displayTheme ?? "shared";
+  const coverLight = sortedImageRecords.find((image) => imageTheme(image) === "light" && image.sortOrder === 0)?.imageUrl
+    ?? sortedImageRecords.find((image) => image.sortOrder === 0)?.imageUrl
+    ?? product.image
+    ?? uniqueImages[0]
+    ?? null;
+  const coverDark = sortedImageRecords.find((image) => imageTheme(image) === "dark" && image.sortOrder === 1)?.imageUrl
+    ?? sortedImageRecords.find((image) => image.sortOrder === 1)?.imageUrl
+    ?? coverLight;
+  const sharedGallery = sortedImageRecords
+    .filter((image) => imageTheme(image) === "shared")
+    .map((image) => image.imageUrl)
+    .filter(Boolean);
+  const lightGallery = sortedImageRecords
+    .filter((image) => imageTheme(image) === "light" && image.imageUrl !== coverLight)
+    .map((image) => image.imageUrl)
+    .filter(Boolean);
+  const darkGallery = sortedImageRecords
+    .filter((image) => imageTheme(image) === "dark" && image.imageUrl !== coverDark)
+    .map((image) => image.imageUrl)
+    .filter(Boolean);
+  const galleryLight = Array.from(new Set([...lightGallery, ...sharedGallery]));
+  const galleryDark = Array.from(new Set([...darkGallery, ...sharedGallery]));
   const variants = (product.variants ?? [])
     .filter((variant) => variant.isActive)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
@@ -110,6 +136,7 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
     name: product.name,
     price: displayPrice,
     description: product.description,
+    shortDescription: product.shortDescription,
     stock: displayStock,
     shippingWeightGrams: product.shippingWeightGrams,
     category: categories[0] ?? product.category,
@@ -119,6 +146,8 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
     available: product.isActive && displayStock > 0,
     image: product.image,
     images: uniqueImages,
+    galleryLight,
+    galleryDark,
     coverLight,
     coverDark,
     href: `/proizvodi/${product.id}`,

@@ -165,14 +165,6 @@ export function AboutPage() {
       <section className="relative isolate min-h-[340px] overflow-hidden sm:min-h-[390px] lg:min-h-[440px]">
         <ThemeImage lightSrc={footerLight} darkSrc={footerDark} alt="Ribolovac na jezeru" className="absolute inset-0 h-full w-full object-cover object-center" />
         <div className="absolute inset-0 bg-gradient-to-l from-black/50 via-black/18 to-transparent dark:from-black/66 dark:via-black/28 dark:to-black/5" />
-        <Container className="relative flex min-h-[340px] items-center justify-end py-12 sm:min-h-[390px] lg:min-h-[440px]">
-          <div className="max-w-[520px] text-right text-white">
-            <p className="text-lg font-medium leading-8 text-white/82 sm:text-xl lg:text-2xl lg:leading-9">
-              Angling Master – iskustvo sa takmičarskih voda pretočeno u proizvode za svakog ribolovca.
-            </p>
-            <div className="ml-auto mt-5 h-px w-16 bg-brand-500/70" />
-          </div>
-        </Container>
       </section>
     </div>
   );

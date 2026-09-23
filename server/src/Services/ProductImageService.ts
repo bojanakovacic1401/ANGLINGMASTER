@@ -41,6 +41,7 @@ export type FinalizeImageUploadInput = {
     uploadToken: string;
     altText?: string;
     sortOrder?: number;
+    theme?: "light" | "dark" | "shared";
 };
 
 export class ProductImageService {
@@ -174,6 +175,7 @@ export class ProductImageService {
 
         const altText = this.normalizeAltText(input.altText);
         const sortOrder = this.normalizeSortOrder(input.sortOrder, currentCount);
+        const displayTheme = this.normalizeTheme(input.theme);
         if (!EXTENSIONS[claims.contentType]) {
             throw new HttpError(400, "Invalid image content type in upload token.");
         }
@@ -196,7 +198,8 @@ export class ProductImageService {
                 contentType: finalized.contentType,
                 sizeBytes: finalized.contentLength,
                 altText,
-                sortOrder
+                sortOrder,
+                displayTheme
             });
 
             await this.images.refreshProductCover(productId);
@@ -326,6 +329,13 @@ export class ProductImageService {
         } catch {
             throw new HttpError(400, "Upload token is invalid or expired.");
         }
+    }
+
+
+    private normalizeTheme(value: FinalizeImageUploadInput["theme"]): "light" | "dark" | "shared" {
+        if (value === undefined) return "shared";
+        if (value === "light" || value === "dark" || value === "shared") return value;
+        throw new HttpError(400, "Image theme must be light, dark or shared.");
     }
 
     private normalizeAltText(value: string | undefined): string {

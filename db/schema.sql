@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS product (
     product_name VARCHAR(120) NOT NULL,
     product_price DECIMAL(12,2) NOT NULL,
     product_description TEXT NULL,
+    product_short_description VARCHAR(600) NULL,
     product_image VARCHAR(500) NULL,
     stock INT UNSIGNED NOT NULL DEFAULT 0,
     shipping_weight_grams INT UNSIGNED NOT NULL DEFAULT 500,
@@ -234,6 +235,7 @@ CREATE TABLE IF NOT EXISTS product_images (
     size_bytes BIGINT UNSIGNED NOT NULL,
     alt_text VARCHAR(200) NOT NULL DEFAULT '',
     sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+    display_theme VARCHAR(10) NOT NULL DEFAULT 'shared',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 

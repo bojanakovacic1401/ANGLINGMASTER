@@ -42,14 +42,14 @@ export const amSourceImages: AmSourceImage[] = [
   {
     id: "full-corn",
     label: "AM Method Full Corn Primama",
-    productGroup: "Prihrana",
+    productGroup: "Primama",
     imageUrl: "https://anglingmaster.rs/wp-content/uploads/2025/03/484345308-583878324611148-2519243934249724136-n-265x265.jpg",
     sourceUrl: "https://anglingmaster.rs/product-category/primame-boili-i-peleti/angling-master/",
   },
   {
     id: "crushed-method",
     label: "AM Crushed Method Hrana",
-    productGroup: "Prihrana",
+    productGroup: "Primama",
     imageUrl: "https://anglingmaster.rs/wp-content/uploads/2025/03/Nenaslovljeni-dizajn-34-265x265.jpg",
     sourceUrl: "https://anglingmaster.rs/product-category/primame-boili-i-peleti/angling-master/",
   },

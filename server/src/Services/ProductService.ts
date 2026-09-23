@@ -36,6 +36,7 @@ export class ProductService {
             name,
             price,
             description: input.description?.trim() || null,
+            shortDescription: input.shortDescription?.trim() || null,
             image: null,
             stock: input.stock,
             shippingWeightGrams: input.shippingWeightGrams,
@@ -96,11 +97,13 @@ export class ProductService {
         }
 
         const description = input.description === undefined ? current.description : input.description?.trim() || null;
+        const shortDescription = input.shortDescription === undefined ? current.shortDescription : input.shortDescription?.trim() || null;
         const updated = await this.productRepository.updateDetails(id, {
             sku,
             name,
             price,
             description,
+            shortDescription,
             image: current.image,
             shippingWeightGrams,
             category,
