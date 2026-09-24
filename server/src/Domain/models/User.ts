@@ -14,7 +14,10 @@ export class User {
         public emailVerifiedAt: Date | null = null,
         public mfaEnabled: boolean = false,
         public mfaSecretEncrypted: string | null = null,
-        public createdAt: Date | null = null
+        public createdAt: Date | null = null,
+        public authVersion: number = 0,
+        public mfaSetupVersion: number = 0,
+        public mfaPendingSecretEncrypted: string | null = null
     ) {}
 }
 

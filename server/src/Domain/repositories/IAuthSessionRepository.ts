@@ -1,6 +1,7 @@
 export type AuthSession = {
     sessionId: string;
     userId: number;
+    authVersion: number;
     refreshTokenHash: string;
     ipAddress: string | null;
     userAgent: string | null;

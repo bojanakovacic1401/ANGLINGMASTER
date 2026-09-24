@@ -1,5 +1,5 @@
 import axios from "axios";
-import { api } from "@/services/api";
+import { api, changeSession } from "@/services/api";
 
 export type AuthUser = {
   id: number;
@@ -30,7 +30,7 @@ export type RegisterPayload = {
 };
 
 export async function login(payload: LoginPayload) {
-  const { data } = await api.post<{ user: AuthUser }>("/auth/login", payload);
+  const { data } = await changeSession(client => client.post<{ user: AuthUser }>("/auth/login", payload));
   return data.user;
 }
 
@@ -41,7 +41,7 @@ export async function getCurrentUser() {
 }
 
 export async function logout() {
-  await api.post("/auth/logout");
+  await changeSession(client => client.post("/auth/logout"));
 }
 
 export async function register(payload: RegisterPayload) {

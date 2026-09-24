@@ -20,8 +20,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test:security": "tsx --test --test-concurrency=1 tests/security.integration.test.ts",
+    "test:security": "node tests/run-integration.mjs",
     "test": "npm run test:security",
-    "start:test": "tsx src/index.ts"
+    "start:test": "node --import tsx src/index.ts"
   }
 }

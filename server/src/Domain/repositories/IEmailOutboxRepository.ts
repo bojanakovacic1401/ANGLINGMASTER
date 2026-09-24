@@ -30,7 +30,7 @@ export type EmailOutboxRecord = {
 export interface IEmailOutboxRepository {
     enqueue(input: CreateEmailOutboxInput): Promise<void>;
     claimNext(workerId: string): Promise<EmailOutboxRecord | null>;
-    markSent(id: number, providerMessageId: string | null): Promise<void>;
-    markForRetry(id: number, error: string, nextAttemptAt: Date): Promise<void>;
-    markFailed(id: number, error: string): Promise<void>;
+    markSent(id: number, providerMessageId: string | null, leaseToken: string): Promise<void>;
+    markForRetry(id: number, error: string, nextAttemptAt: Date, leaseToken: string): Promise<void>;
+    markFailed(id: number, error: string, leaseToken: string): Promise<void>;
 }

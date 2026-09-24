@@ -49,6 +49,8 @@ export interface IUserRepository {
     markEmailVerified(id: number): Promise<boolean>;
     deactivate(id: number): Promise<boolean>;
 
+    beginMfaSetup(expected: User, encryptedSecret: string): Promise<boolean>;
+    commitMfaChange(expected: User, enabled: boolean, encryptedSecret: string | null, codeHashes: string[], invalidateSessions?: boolean): Promise<boolean>;
     setMfa(
         id: number,
         enabled: boolean,

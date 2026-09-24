@@ -409,7 +409,7 @@ const adminLimiter = createRateLimiter(
 // ==========================
 
 app.use(requestContextMiddleware);
-app.use(globalLimiter);
+
 
 // ==========================
 // SECURITY HEADERS
@@ -487,7 +487,7 @@ app.use(
 
             res.setHeader(
                 "Access-Control-Expose-Headers",
-                "X-Request-Id"
+                "X-Request-Id, Retry-After, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset"
             );
 
             res.setHeader(
@@ -509,6 +509,9 @@ app.use(
 // LOCAL PRODUCT IMAGE STORAGE (development / single-server deployments)
 // ==========================
 
+app.use("/api", globalLimiter);
+const imageReadLimiter = createRateLimiter(60_000, 1200, { maxBuckets: env.RATE_LIMIT_MAX_BUCKETS });
+
 if (storageProvider instanceof LocalStorageProvider) {
     const localProductsDir = path.resolve(env.LOCAL_STORAGE_DIR, "products");
 
@@ -516,6 +519,7 @@ if (storageProvider instanceof LocalStorageProvider) {
     // exposed through express.static.
     app.use(
         "/uploads/products",
+        imageReadLimiter,
         express.static(localProductsDir, {
             fallthrough: true,
             immutable: true,

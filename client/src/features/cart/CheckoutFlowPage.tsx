@@ -1,14 +1,15 @@
 import { Banknote, CheckCircle2, PackageOpen, ShoppingBag, Trash2, Truck } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Input } from "@/components/ui/Input";
 import { useAuthStore } from "@/features/auth/auth.store";
+import { submitCheckout } from "./checkoutSubmission";
 import { useCartStore } from "./cart.store";
 import { useCheckoutStore } from "./checkout.store";
-import { checkoutErrorMessage, createOrder, type CreatedOrder } from "./order.service";
+import { checkoutErrorMessage, type CreatedOrder } from "./order.service";
 import { useCartProducts } from "./useCartProducts";
 import { CartItemRow } from "./components/CartItemRow";
 import { CheckoutChoice } from "./components/CheckoutChoice";
@@ -32,46 +33,22 @@ const cities = [
   "Vršac", "Zaječar", "Žabalj", "Žagubica", "Žitište", "Žitorađa", "Zrenjanin",
 ];
 
-const CHECKOUT_KEY_STORAGE = "angling-master-checkout-idempotency";
-const CHECKOUT_SIGNATURE_STORAGE = "angling-master-checkout-signature";
-
-async function getCheckoutSignature(payload: unknown) {
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest)).map((value) => value.toString(16).padStart(2, "0")).join("");
-}
-
-async function getOrCreateCheckoutKey(payload: unknown) {
-  const signature = await getCheckoutSignature(payload);
-  const existing = sessionStorage.getItem(CHECKOUT_KEY_STORAGE);
-  const existingSignature = sessionStorage.getItem(CHECKOUT_SIGNATURE_STORAGE);
-  if (existing && existing.length >= 16 && existingSignature === signature) return existing;
-  const created = `checkout-${crypto.randomUUID()}`;
-  sessionStorage.setItem(CHECKOUT_KEY_STORAGE, created);
-  sessionStorage.setItem(CHECKOUT_SIGNATURE_STORAGE, signature);
-  return created;
-}
-
-function clearCheckoutKey() {
-  sessionStorage.removeItem(CHECKOUT_KEY_STORAGE);
-  sessionStorage.removeItem(CHECKOUT_SIGNATURE_STORAGE);
-}
-
 export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) {
   const location = useLocation();
   const navigate = useNavigate();
   const isCheckoutRoute = location.pathname === "/porucivanje";
   const user = useAuthStore((state) => state.user);
   const items = useCartStore((state) => state.items);
-  const setQuantity = useCartStore((state) => state.setQuantity);
+  const adjustQuantity = useCartStore((state) => state.adjustQuantity);
   const removeItem = useCartStore((state) => state.removeItem);
   const clearCart = useCartStore((state) => state.clearCart);
-  const { products: cartProducts, loading: cartLoading, error: cartError } = useCartProducts(items);
+  const { products: cartProducts, loading: cartLoading, error: cartError, missingItems, retry: retryCart } = useCartProducts(items);
 
   const checkout = useCheckoutStore();
   const updateCheckout = useCheckoutStore((state) => state.update);
   const resetCheckout = useCheckoutStore((state) => state.reset);
   const [activeStep, setActiveStep] = useState(initialStep);
+  const submittingRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<CreatedOrder | null>(null);
@@ -87,13 +64,6 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
-  useEffect(() => {
-    if (cartLoading) return;
-    const resolvedKeys = new Set(cartProducts.map((item) => `${item.productId}:${item.variantId ?? "base"}`));
-    items.forEach((item) => {
-      if (!resolvedKeys.has(`${item.productId}:${item.variantId ?? "base"}`)) removeItem(item.productId, item.variantId);
-    });
-  }, [cartLoading, cartProducts, items, removeItem]);
 
   const itemCount = cartProducts.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = cartProducts.reduce((sum, item) => sum + item.lineTotal, 0);
@@ -107,18 +77,22 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   const hasStockProblem = useMemo(() => cartProducts.some((item) => item.quantity > item.availableStock || item.availableStock <= 0), [cartProducts]);
 
   const handleContinue = async () => {
+    if (submittingRef.current) return;
     setSubmitError(null);
     if (!isCheckoutRoute) {
       navigate("/porucivanje");
       return;
     }
 
+    if (cartLoading || cartError || missingItems.length) { setSubmitError("Sačekaj da se sve stavke korpe uspešno učitaju."); return; }
+    const expectedCart = useCartStore.getState();
     const validationError = validateCheckout(checkout, items.length, hasStockProblem, subtotal, totalWeightGrams);
     if (validationError) {
       setSubmitError(validationError);
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -138,12 +112,10 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
         countryCode: "RS" as const,
         termsAccepted: true as const,
       };
-      const created = await createOrder(payload, await getOrCreateCheckoutKey(payload));
+      const created = await submitCheckout(payload, user?.id ?? null, expectedCart);
 
-      sessionStorage.setItem("angling-master-last-order-reference", created.order.orderNumber);
-      clearCart();
+      try { sessionStorage.setItem("angling-master-last-order-reference", created.order.orderNumber); } catch { /* Order is already complete. */ }
       resetCheckout();
-      clearCheckoutKey();
       setActiveStep(4);
 
       if (user) {
@@ -154,6 +126,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     } catch (error) {
       setSubmitError(checkoutErrorMessage(error));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -201,6 +174,16 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
           </section>
         ) : cartLoading ? (
           <div className="grid min-h-[420px] place-items-center"><div className="h-10 w-10 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" /></div>
+        ) : cartError || missingItems.length > 0 ? (
+          <section className="checkout-panel p-7" role="alert">
+            <h2 className="font-brand text-2xl">Korpa je sačuvana</h2>
+            <p className="mt-3">{cartError ?? "Neke stavke više nisu dostupne. Ukloni ih pre nastavka poručivanja."}</p>
+            {missingItems.map(item => <div key={`${item.productId}:${item.variantId}`} className="mt-3 flex items-center gap-4">
+              <span>Proizvod #{item.productId}{item.variantId ? `, varijanta #${item.variantId}` : ""}</span>
+              <button type="button" onClick={() => removeItem(item.productId, item.variantId)} className="text-brand-500">Ukloni nedostupnu stavku</button>
+            </div>)}
+            <button type="button" onClick={retryCart} className="mt-5 rounded-lg bg-brand-500 px-5 py-3 font-bold">Pokušaj ponovo</button>
+          </section>
         ) : cartProducts.length === 0 ? (
           <div className="checkout-panel brand-pattern grid min-h-[420px] place-items-center p-8 text-center">
             <div><PackageOpen size={44} className="mx-auto text-brand-500" /><h2 className="font-brand mt-4 text-3xl text-[var(--text)]">Tvoja korpa je prazna</h2><p className="mt-2 text-sm text-[var(--text-muted)]">Dodaj proizvode iz ponude i vrati se ovde da završiš kupovinu.</p><Link to="/proizvodi" className="mt-6 inline-flex h-12 items-center rounded-xl bg-brand-500 px-6 text-sm font-bold text-white hover:bg-brand-600">Pogledaj proizvode</Link></div>
@@ -222,7 +205,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                       quantity={quantity}
                       unitPrice={unitPrice}
                       availableStock={availableStock}
-                      onQuantityChange={(next) => setQuantity(product.id, variantId, next)}
+                      onQuantityChange={(next) => adjustQuantity(product.id, variantId, next - quantity, availableStock)}
                       onRemove={() => removeItem(product.id, variantId)}
                     />
                   ))}

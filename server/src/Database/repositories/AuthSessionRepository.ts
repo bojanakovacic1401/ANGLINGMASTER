@@ -1,3 +1,4 @@
+import { HttpError } from "../../Middleware/errorMiddleware";
 import {
     Pool,
     ResultSetHeader,
@@ -13,6 +14,7 @@ import {
 type SessionRow = RowDataPacket & {
     session_id: string;
     user_id: number;
+    auth_version: number;
     refresh_token_hash: string;
     ip_address: string | null;
     user_agent: string | null;
@@ -36,34 +38,18 @@ export class AuthSessionRepository implements IAuthSessionRepository {
     public async create(
         session: AuthSession
     ): Promise<void> {
-        await this.db.query<ResultSetHeader>(
+        // The checked credential version must still be current at INSERT time.
+        const [result] = await this.db.query<ResultSetHeader>(
             `INSERT INTO user_sessions
-                (
-                    session_id,
-                    user_id,
-                    refresh_token_hash,
-                    ip_address,
-                    user_agent,
-                    expires_at,
-                    revoked_at,
-                    revoked_reason,
-                    created_at,
-                    last_used_at
-                )
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-                session.sessionId,
-                session.userId,
-                session.refreshTokenHash,
-                session.ipAddress,
-                session.userAgent,
-                session.expiresAt,
-                session.revokedAt,
-                session.revokedReason,
-                session.createdAt,
-                session.lastUsedAt
-            ]
-        );
+             (session_id, user_id, refresh_token_hash, ip_address, user_agent, expires_at,
+              revoked_at, revoked_reason, created_at, last_used_at, auth_version)
+             SELECT ?, u.user_id, ?, ?, ?, ?, ?, ?, ?, ?, u.auth_version
+             FROM users u WHERE u.user_id = ? AND u.auth_version = ?
+               AND u.is_active = TRUE AND u.email_verified_at IS NOT NULL`,
+            [session.sessionId, session.refreshTokenHash, session.ipAddress, session.userAgent,
+             session.expiresAt, session.revokedAt, session.revokedReason, session.createdAt,
+             session.lastUsedAt, session.userId, session.authVersion]);
+        if (result.affectedRows !== 1) throw new HttpError(401, "Account security settings changed. Sign in again.");
     }
 
     public async findByRefreshTokenHash(
@@ -213,9 +199,10 @@ export class AuthSessionRepository implements IAuthSessionRepository {
             `${this.sessionSelect()}
              WHERE user_id = ?
                AND revoked_at IS NULL
+               AND auth_version = (SELECT auth_version FROM users WHERE user_id = ?)
                AND expires_at > CURRENT_TIMESTAMP
              ORDER BY last_used_at DESC, created_at DESC`,
-            [userId]
+            [userId, userId]
         );
 
         return rows.map((row) => this.map(row));
@@ -281,6 +268,7 @@ export class AuthSessionRepository implements IAuthSessionRepository {
         return `SELECT
             session_id,
             user_id,
+            auth_version,
             refresh_token_hash,
             ip_address,
             user_agent,
@@ -296,6 +284,7 @@ export class AuthSessionRepository implements IAuthSessionRepository {
         return {
             sessionId: row.session_id,
             userId: row.user_id,
+            authVersion: Number(row.auth_version),
             refreshTokenHash: row.refresh_token_hash,
             ipAddress: row.ip_address,
             userAgent: row.user_agent,

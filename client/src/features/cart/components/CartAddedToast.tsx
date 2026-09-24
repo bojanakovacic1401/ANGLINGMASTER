@@ -1,4 +1,4 @@
-import { CheckCircle2, ShoppingBag, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ShoppingBag, X } from "lucide-react";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useCartStore } from "../cart.store";
@@ -9,7 +9,7 @@ export function CartAddedToast() {
 
   useEffect(() => {
     if (!notification) return;
-    const timeout = window.setTimeout(dismiss, 2600);
+    const timeout = window.setTimeout(dismiss, notification.error ? 7000 : 2600);
     return () => window.clearTimeout(timeout);
   }, [dismiss, notification]);
 
@@ -22,13 +22,13 @@ export function CartAddedToast() {
       aria-live="polite"
     >
       <div className="flex items-start gap-3">
-        <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-emerald-500/10 text-emerald-500">
-          <CheckCircle2 size={21} />
+        <span className={`grid h-10 w-10 flex-none place-items-center rounded-xl ${notification.error ? "bg-orange-500/10 text-orange-500" : "bg-emerald-500/10 text-emerald-500"}`}>
+          {notification.error ? <AlertCircle size={21} /> : <CheckCircle2 size={21} />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-black text-[var(--text)]">Dodato u korpu</p>
+          <p className="font-black text-[var(--text)]">{notification.error ? "Korpa nije izmenjena" : "Dodato u korpu"}</p>
           <p className="mt-1 text-sm leading-5 text-[var(--text-muted)]">
-            {notification.quantity > 1 ? `${notification.quantity} proizvoda je dodato u korpu.` : "Proizvod je dodat u korpu."}
+            {notification.error ?? (notification.quantity > 1 ? `${notification.quantity} proizvoda je dodato u korpu.` : "Proizvod je dodat u korpu.")}
           </p>
           <Link
             to="/korpa"

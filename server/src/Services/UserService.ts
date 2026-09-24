@@ -221,7 +221,7 @@ export class UserService {
         const session = rotation.session;
         const user = await this.users.findById(session.userId);
 
-        if (!user?.isActive || !user.emailVerifiedAt) {
+        if (!user?.isActive || !user.emailVerifiedAt || user.authVersion !== session.authVersion) {
             await this.sessions.revokeByIdForUser(
                 session.userId,
                 session.sessionId,
@@ -282,6 +282,7 @@ export class UserService {
         await this.sessions.create({
             sessionId,
             userId: user.id,
+            authVersion: user.authVersion,
             refreshTokenHash: this.hash(refreshToken),
             ipAddress: context.ipAddress ?? null,
             userAgent: context.userAgent ?? null,

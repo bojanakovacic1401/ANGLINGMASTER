@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { env } from "../config/env";
 import { HttpError } from "../Middleware/errorMiddleware";
@@ -189,56 +189,32 @@ export class ProductImageService {
             throw new HttpError(400, "Upload token does not belong to this product.");
         }
 
-        const currentCount = await this.images.count(productId);
-
-        if (currentCount >= env.PRODUCT_IMAGE_MAX_COUNT) {
-            throw new HttpError(
-                409,
-                `A product can have at most ${env.PRODUCT_IMAGE_MAX_COUNT} images.`
-            );
-        }
-
         const altText = this.normalizeAltText(input.altText);
-        const sortOrder = this.normalizeSortOrder(input.sortOrder, currentCount);
         const displayTheme = this.normalizeTheme(input.theme);
-        if (!EXTENSIONS[claims.contentType]) {
-            throw new HttpError(400, "Invalid image content type in upload token.");
-        }
-
-        // All public product images are decoded and re-encoded as metadata-free WebP.
-        const finalKey = `products/${productId}/${randomUUID()}.webp`;
-
-        const finalized = await this.storage.promoteProductImage({
-            tempKey: claims.tempKey,
-            finalKey,
-            expectedContentType: claims.contentType,
-            expectedContentLength: claims.contentLength
-        });
-
+        if (input.sortOrder !== undefined) this.normalizeSortOrder(input.sortOrder, 0);
+        if (!EXTENSIONS[claims.contentType]) throw new HttpError(400, "Invalid image content type in upload token.");
+        const uploadHash = createHash("sha256").update(input.uploadToken).digest("hex");
+        let promotedKey: string | null = null;
         try {
-            const image = await this.images.add({
-                productId,
-                storageKey: finalized.storageKey,
-                imageUrl: finalized.publicUrl,
-                contentType: finalized.contentType,
-                sizeBytes: finalized.contentLength,
-                altText,
-                sortOrder,
-                displayTheme
+            return await this.images.finalizeAtomic(productId, uploadHash, env.PRODUCT_IMAGE_MAX_COUNT, async count => {
+                const finalized = await this.storage.promoteProductImage({
+                    tempKey: claims.tempKey, finalKey: `products/${productId}/${randomUUID()}.webp`,
+                    expectedContentType: claims.contentType, expectedContentLength: claims.contentLength
+                });
+                promotedKey = finalized.storageKey;
+                return { productId, storageKey: finalized.storageKey, imageUrl: finalized.publicUrl,
+                    contentType: finalized.contentType, sizeBytes: finalized.contentLength,
+                    altText, sortOrder: this.normalizeSortOrder(input.sortOrder, count), displayTheme };
             });
-
-            await this.images.refreshProductCover(productId);
-            return image;
         } catch (error) {
-            try {
-                await this.storage.deleteObject(finalized.storageKey);
-            } catch (cleanupError) {
-                console.error(
-                    "Failed to clean up product image after database error",
-                    cleanupError
-                );
+            if (promotedKey) {
+                try {
+                    // A failed commit acknowledgement does not prove rollback.
+                    if (!await this.images.findByStorageKey(promotedKey)) await this.storage.deleteObject(promotedKey);
+                } catch (cleanupError) {
+                    console.error("Image cleanup deferred: durable reference could not be checked", cleanupError);
+                }
             }
-
             throw error;
         }
     }

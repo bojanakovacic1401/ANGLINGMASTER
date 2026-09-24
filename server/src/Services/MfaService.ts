@@ -39,18 +39,9 @@ export class MfaService {
 
         const secret = generateTotpSecret();
 
-        await this.users.setMfa(
-            user.id,
-            false,
-            encryptSecret(secret)
-        );
-
-        // Recovery codes are generated only after the TOTP code is confirmed.
-        // This avoids exposing valid recovery codes for an unfinished MFA setup.
-        await this.users.replaceRecoveryCodes(
-            user.id,
-            []
-        );
+        if (!await this.users.beginMfaSetup(user, encryptSecret(secret))) {
+            throw new HttpError(409, "MFA settings changed. Reload the account and try again.");
+        }
 
         return {
             secret,
@@ -82,7 +73,7 @@ export class MfaService {
             );
         }
 
-        if (!user.mfaSecretEncrypted) {
+        if (!user.mfaPendingSecretEncrypted) {
             throw new HttpError(
                 400,
                 "MFA setup has not been started."
@@ -94,7 +85,7 @@ export class MfaService {
         if (
             !normalizedCode ||
             !verifyTotp(
-                decryptSecret(user.mfaSecretEncrypted),
+                decryptSecret(user.mfaPendingSecretEncrypted),
                 normalizedCode
             )
         ) {
@@ -106,16 +97,9 @@ export class MfaService {
 
         const recoveryCodes = this.generateRecoveryCodes();
 
-        await this.users.replaceRecoveryCodes(
-            userId,
-            recoveryCodes.map((value) => sha256(value))
-        );
-
-        await this.users.setMfa(
-            userId,
-            true,
-            user.mfaSecretEncrypted
-        );
+        if (!await this.users.commitMfaChange(user, true, user.mfaPendingSecretEncrypted, recoveryCodes.map(value => sha256(value)))) {
+            throw new HttpError(409, "MFA setup changed. Start again with the current setup.");
+        }
 
         return recoveryCodes;
     }
@@ -138,16 +122,9 @@ export class MfaService {
             recoveryCode
         );
 
-        await this.users.setMfa(
-            user.id,
-            false,
-            null
-        );
-
-        await this.users.replaceRecoveryCodes(
-            user.id,
-            []
-        );
+        if (!await this.users.commitMfaChange(user, false, null, [])) {
+            throw new HttpError(409, "MFA settings changed. Reload and try again.");
+        }
     }
 
     public async regenerateRecoveryCodes(
@@ -170,10 +147,9 @@ export class MfaService {
 
         const recoveryCodes = this.generateRecoveryCodes();
 
-        await this.users.replaceRecoveryCodes(
-            user.id,
-            recoveryCodes.map((value) => sha256(value))
-        );
+        if (!await this.users.commitMfaChange(user, true, user.mfaSecretEncrypted, recoveryCodes.map(value => sha256(value)), false)) {
+            throw new HttpError(409, "MFA settings changed. Reload and try again.");
+        }
 
         return recoveryCodes;
     }

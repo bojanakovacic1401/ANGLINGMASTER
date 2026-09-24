@@ -25,6 +25,8 @@ type AdminStateRow = RowDataPacket & {
     role: UserRole;
     is_active: number | boolean;
     mfa_enabled: number | boolean;
+    user_auth_version: number;
+    session_auth_version: number;
     session_id: string | null;
     revoked_at: Date | null;
     expires_at: Date | null;
@@ -72,6 +74,7 @@ async function authenticateSession(req: Request, optional: boolean): Promise<voi
     // checkout into a guest checkout or authorize an unchecked session.
     const [rows] = await db.query<AdminStateRow[]>(
         `SELECT u.role, u.is_active, u.mfa_enabled,
+                u.auth_version AS user_auth_version, s.auth_version AS session_auth_version,
                 s.session_id, s.revoked_at, s.expires_at
          FROM users u
          LEFT JOIN user_sessions s
@@ -82,6 +85,7 @@ async function authenticateSession(req: Request, optional: boolean): Promise<voi
     const state = rows[0];
     if (
         !state || !Boolean(state.is_active) || !state.session_id ||
+        Number(state.user_auth_version) !== Number(state.session_auth_version) ||
         state.revoked_at || !state.expires_at ||
         state.expires_at.getTime() <= Date.now()
     ) {
@@ -167,6 +171,7 @@ export async function requireAdmin(
                 u.role,
                 u.is_active,
                 u.mfa_enabled,
+                u.auth_version AS user_auth_version, s.auth_version AS session_auth_version,
                 s.session_id,
                 s.revoked_at,
                 s.expires_at
@@ -190,6 +195,7 @@ export async function requireAdmin(
 
         if (
             !state.session_id ||
+            Number(state.user_auth_version) !== Number(state.session_auth_version) ||
             state.revoked_at ||
             !state.expires_at ||
             state.expires_at.getTime() <= Date.now()

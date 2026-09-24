@@ -39,6 +39,8 @@ export class EmailWorker {
                     break;
                 }
 
+                const leaseToken = job.lockedBy;
+                if (!leaseToken) throw new Error("Claimed email has no lease token.");
                 let message: EmailMessage;
 
                 try {
@@ -48,7 +50,7 @@ export class EmailWorker {
                 } catch (error) {
                     await this.outbox.markFailed(
                         job.id,
-                        this.errorMessage(error)
+                        this.errorMessage(error), leaseToken
                     );
                     processed += 1;
                     continue;
@@ -62,7 +64,7 @@ export class EmailWorker {
 
                     await this.outbox.markSent(
                         job.id,
-                        result.providerMessageId
+                        result.providerMessageId, leaseToken
                     );
                 } catch (error) {
                     const errorMessage = this.errorMessage(error);
@@ -72,13 +74,13 @@ export class EmailWorker {
                     if (!retryable || job.attempts >= job.maxAttempts) {
                         await this.outbox.markFailed(
                             job.id,
-                            errorMessage
+                            errorMessage, leaseToken
                         );
                     } else {
                         await this.outbox.markForRetry(
                             job.id,
                             errorMessage,
-                            this.nextAttemptAt(job.attempts)
+                            this.nextAttemptAt(job.attempts), leaseToken
                         );
                     }
                 }

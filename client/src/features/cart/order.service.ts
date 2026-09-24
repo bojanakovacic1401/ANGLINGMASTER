@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { type AxiosInstance } from "axios";
 import { api } from "@/services/api";
 
 export type CheckoutPayload = {
@@ -55,8 +55,8 @@ export type OrderItemRecord = {
 
 export type CreatedOrder = { order: OrderRecord; items: OrderItemRecord[] };
 
-export async function createOrder(payload: CheckoutPayload, idempotencyKey: string) {
-  const { data } = await api.post<CreatedOrder>("/orders", payload, {
+export async function createOrder(payload: CheckoutPayload, idempotencyKey: string, client: AxiosInstance = api) {
+  const { data } = await client.post<CreatedOrder>("/orders", payload, {
     headers: { "Idempotency-Key": idempotencyKey },
   });
   return data;
@@ -82,5 +82,5 @@ export function checkoutErrorMessage(error: unknown) {
     if (error.response?.status === 409) return "Stanje proizvoda se promenilo. Osveži korpu i pokušaj ponovo.";
     if (!error.response) return "Nije moguće povezati se sa serverom.";
   }
-  return "Porudžbina trenutno ne može da se kreira. Pokušaj ponovo.";
+  return error instanceof Error ? error.message : "Porudžbina trenutno ne može da se kreira. Pokušaj ponovo.";
 }

@@ -1,5 +1,7 @@
+import { HttpError } from "../../Middleware/errorMiddleware";
 import {
     Pool,
+    PoolConnection,
     ResultSetHeader,
     RowDataPacket
 } from "mysql2/promise";
@@ -69,6 +71,39 @@ export class ProductImageRepository implements IProductImageRepository {
         return created;
     }
 
+    public async findByStorageKey(storageKey: string): Promise<ProductImageRecord | null> {
+        const [rows] = await this.db.query<ImageRow[]>('SELECT * FROM product_images WHERE storage_key = ? LIMIT 1', [storageKey]);
+        return rows[0] ? this.mapRow(rows[0]) : null;
+    }
+
+    /** Serialize upload retries, count validation, insert and cover update. */
+    public async finalizeAtomic(productId: number, uploadHash: string, maxCount: number,
+        promote: (count: number) => Promise<CreateProductImageRecord>): Promise<ProductImageRecord> {
+        const connection = await this.db.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [products] = await connection.query<RowDataPacket[]>('SELECT product_id FROM product WHERE product_id = ? FOR UPDATE', [productId]);
+            if (!products.length) throw new HttpError(404, 'Product not found.');
+            const [existing] = await connection.query<ImageRow[]>('SELECT * FROM product_images WHERE upload_token_hash = ? AND product_id = ?', [uploadHash, productId]);
+            if (existing[0]) { await connection.commit(); return this.mapRow(existing[0]); }
+            const [counts] = await connection.query<CountRow[]>('SELECT COUNT(*) AS total FROM product_images WHERE product_id = ?', [productId]);
+            const count = Number(counts[0].total);
+            if (count >= maxCount) throw new HttpError(409, `A product can have at most ${maxCount} images.`);
+            const input = await promote(count);
+            const [insert] = await connection.query<ResultSetHeader>(
+                `INSERT INTO product_images(product_id, storage_key, image_url, content_type, size_bytes, alt_text, sort_order, display_theme, upload_token_hash)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [productId, input.storageKey, input.imageUrl, input.contentType, input.sizeBytes, input.altText, input.sortOrder, input.displayTheme, uploadHash]);
+            await this.refreshCover(connection, productId);
+            const [rows] = await connection.query<ImageRow[]>('SELECT * FROM product_images WHERE product_image_id = ?', [insert.insertId]);
+            if (!rows[0]) throw new Error('Finalized image could not be loaded.');
+            await connection.commit(); return this.mapRow(rows[0]);
+        } catch (error) {
+            try { await connection.rollback(); } catch { /* Preserve original error; commit outcome may be unknown. */ }
+            throw error;
+        } finally { connection.release(); }
+    }
+
     public async list(productId: number): Promise<ProductImageRecord[]> {
         const [rows] = await this.db.query<ImageRow[]>(
             `
@@ -118,6 +153,7 @@ export class ProductImageRepository implements IProductImageRepository {
                 updated_at
             FROM product_images
             WHERE product_id IN (${placeholders})
+              AND EXISTS (SELECT 1 FROM product p WHERE p.product_id = product_images.product_id AND p.is_active = TRUE)
             ORDER BY product_id ASC, sort_order ASC, product_image_id ASC
             `,
             uniqueIds
@@ -208,7 +244,11 @@ export class ProductImageRepository implements IProductImageRepository {
     }
 
     public async refreshProductCover(productId: number): Promise<void> {
-        await this.db.query(
+        await this.refreshCover(this.db, productId);
+    }
+
+    private async refreshCover(connection: Pool | PoolConnection, productId: number): Promise<void> {
+        await connection.query(
             `
             UPDATE product
             SET product_image = (

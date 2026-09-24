@@ -23,8 +23,8 @@ const DB_USER = process.env.TEST_DB_USER ?? "root";
 const DB_PASSWORD = process.env.TEST_DB_PASSWORD ?? "";
 const DB_NAME = process.env.TEST_DB_NAME ?? "AnglingMaster_security_test";
 
-if (!/^[A-Za-z0-9_]+$/.test(DB_NAME)) {
-    throw new Error("TEST_DB_NAME may contain only letters, digits and underscores.");
+if (!/^[A-Za-z0-9_]+_security_test$/.test(DB_NAME)) {
+    throw new Error("TEST_DB_NAME must contain only letters, digits and underscores and end in _security_test.");
 }
 
 const JWT_SECRET = randomBytes(64).toString("hex");
@@ -110,13 +110,8 @@ async function setupDatabase(): Promise<void> {
 }
 
 async function startApi(): Promise<void> {
-    const isWindows = process.platform === "win32";
-    const command = isWindows
-        ? process.env.ComSpec ?? "cmd.exe"
-        : "npm";
-    const args = isWindows
-        ? ["/d", "/s", "/c", "npm run start:test"]
-        : ["run", "start:test"];
+    const command = process.execPath;
+    const args = ['--import', 'tsx', 'src/index.ts'];
 
     serverProcess = spawn(
         command,
@@ -629,7 +624,7 @@ securityTest("admin downgrade and session revocation take effect immediately", a
     const downgraded = await request("/api/admin/dashboard", {
         token: admin.accessToken
     });
-    assert.equal(downgraded.response.status, 403);
+    assert.equal(downgraded.response.status, 401);
 
     await db.execute(`UPDATE users SET role = 'admin' WHERE user_id = ?`, [admin.userId]);
     await db.execute(

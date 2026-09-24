@@ -24,6 +24,8 @@ export type CreateProductImageRecord = {
 };
 
 export interface IProductImageRepository {
+    findByStorageKey(storageKey: string): Promise<ProductImageRecord | null>;
+    finalizeAtomic(productId: number, uploadHash: string, maxCount: number, promote: (count: number) => Promise<CreateProductImageRecord>): Promise<ProductImageRecord>;
     add(input: CreateProductImageRecord): Promise<ProductImageRecord>;
     list(productId: number): Promise<ProductImageRecord[]>;
     listMany(productIds: number[]): Promise<ProductImageRecord[]>;

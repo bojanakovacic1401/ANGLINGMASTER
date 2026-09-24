@@ -24,6 +24,9 @@ type UserRow = RowDataPacket & {
     mfa_enabled: number | boolean;
     mfa_secret_encrypted: string | null;
     created_at: Date;
+    auth_version: number;
+    mfa_setup_version: number;
+    mfa_pending_secret_encrypted: string | null;
 };
 
 export class UserRepository implements IUserRepository {
@@ -45,6 +48,7 @@ export class UserRepository implements IUserRepository {
             email_verified_at,
             mfa_enabled,
             mfa_secret_encrypted,
+            auth_version, mfa_setup_version, mfa_pending_secret_encrypted,
             created_at
         FROM users`;
     }
@@ -63,7 +67,8 @@ export class UserRepository implements IUserRepository {
             row.email_verified_at,
             Boolean(row.mfa_enabled),
             row.mfa_secret_encrypted,
-            row.created_at
+            row.created_at,
+            Number(row.auth_version), Number(row.mfa_setup_version), row.mfa_pending_secret_encrypted
         );
     }
 
@@ -212,7 +217,7 @@ export class UserRepository implements IUserRepository {
     ): Promise<boolean> {
         const [result] = await this.db.query<ResultSetHeader>(
             `UPDATE users
-             SET password_hash = ?
+             SET password_hash = ?, auth_version = auth_version + 1
              WHERE user_id = ?
                AND is_active = TRUE`,
             [passwordHash, id]
@@ -252,6 +257,38 @@ export class UserRepository implements IUserRepository {
         return result.affectedRows === 1;
     }
 
+    public async beginMfaSetup(expected: User, encryptedSecret: string): Promise<boolean> {
+        const [result] = await this.db.query<ResultSetHeader>(
+            `UPDATE users SET mfa_pending_secret_encrypted = ?, mfa_setup_version = mfa_setup_version + 1
+             WHERE user_id = ? AND is_active = TRUE AND mfa_enabled = FALSE
+               AND auth_version = ? AND mfa_setup_version = ?`,
+            [encryptedSecret, expected.id, expected.authVersion, expected.mfaSetupVersion]);
+        return result.affectedRows === 1;
+    }
+
+    /** Active MFA and its recovery codes are committed as a single versioned state. */
+    public async commitMfaChange(expected: User, enabled: boolean, encryptedSecret: string | null, codeHashes: string[], invalidateSessions = true): Promise<boolean> {
+        const connection = await this.db.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [rows] = await connection.query<UserRow[]>(`${this.base()} WHERE user_id = ? FOR UPDATE`, [expected.id]);
+            const current = rows[0];
+            if (!current || !current.is_active || Number(current.auth_version) !== expected.authVersion ||
+                Number(current.mfa_setup_version) !== expected.mfaSetupVersion || Boolean(current.mfa_enabled) !== expected.mfaEnabled ||
+                current.mfa_secret_encrypted !== expected.mfaSecretEncrypted || current.mfa_pending_secret_encrypted !== expected.mfaPendingSecretEncrypted) {
+                await connection.rollback(); return false;
+            }
+            await connection.query(
+                `UPDATE users SET mfa_enabled = ?, mfa_secret_encrypted = ?, mfa_pending_secret_encrypted = NULL,
+                 mfa_setup_version = mfa_setup_version + 1, auth_version = auth_version + ? WHERE user_id = ?`,
+                [enabled, encryptedSecret, invalidateSessions ? 1 : 0, expected.id]);
+            await connection.query('DELETE FROM mfa_recovery_codes WHERE user_id = ?', [expected.id]);
+            for (const hash of codeHashes) await connection.query('INSERT INTO mfa_recovery_codes(user_id, code_hash) VALUES (?, ?)', [expected.id, hash]);
+            await connection.commit(); return true;
+        } catch (error) { await connection.rollback(); throw error; }
+        finally { connection.release(); }
+    }
+
     public async setMfa(
         id: number,
         enabled: boolean,
@@ -260,7 +297,8 @@ export class UserRepository implements IUserRepository {
         const [result] = await this.db.query<ResultSetHeader>(
             `UPDATE users
              SET mfa_enabled = ?,
-                 mfa_secret_encrypted = ?
+                 mfa_secret_encrypted = ?, mfa_pending_secret_encrypted = NULL,
+                 auth_version = auth_version + 1, mfa_setup_version = mfa_setup_version + 1
              WHERE user_id = ?
                AND is_active = TRUE`,
             [

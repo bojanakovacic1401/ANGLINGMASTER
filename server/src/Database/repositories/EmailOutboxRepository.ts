@@ -66,12 +66,19 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
     }
 
     public async claimNext(
-        workerId: string = randomUUID()
+        _workerId: string = randomUUID()
     ): Promise<EmailOutboxRecord | null> {
+        const leaseToken = randomUUID();
         const connection = await this.db.getConnection();
 
         try {
             await connection.beginTransaction();
+            await connection.query(
+                `UPDATE email_outbox SET status = 'failed', locked_at = NULL, locked_by = NULL,
+                 last_error = 'Delivery interrupted on the last attempt. Verify provider delivery before retrying.'
+                 WHERE attempts >= max_attempts AND
+                   (status = 'pending' OR (status = 'processing' AND (locked_at IS NULL OR locked_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE))))`);
+
 
             const [rows] = await connection.query<EmailOutboxRow[]>(
                 `
@@ -98,7 +105,7 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
                         status = ?
                         OR (
                             status = ?
-                            AND locked_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE)
+                            AND (locked_at IS NULL OR locked_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE))
                         )
                     )
                     AND next_attempt_at <= CURRENT_TIMESTAMP
@@ -134,7 +141,7 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
                 [
                     EmailOutboxStatus.PROCESSING,
                     attempts,
-                    workerId,
+                    leaseToken,
                     row.email_outbox_id
                 ]
             );
@@ -146,7 +153,7 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
                 status: EmailOutboxStatus.PROCESSING,
                 attempts,
                 locked_at: new Date(),
-                locked_by: workerId,
+                locked_by: leaseToken,
                 last_error: null
             });
         } catch (error) {
@@ -159,7 +166,8 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
 
     public async markSent(
         id: number,
-        providerMessageId: string | null
+        providerMessageId: string | null,
+        leaseToken: string
     ): Promise<void> {
         await this.db.query<ResultSetHeader>(
             `
@@ -170,12 +178,12 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
                 locked_at = NULL,
                 locked_by = NULL,
                 last_error = NULL
-            WHERE email_outbox_id = ?
+            WHERE email_outbox_id = ? AND status = 'processing' AND locked_by = ?
             `,
             [
                 EmailOutboxStatus.SENT,
                 providerMessageId,
-                id
+                id, leaseToken
             ]
         );
     }
@@ -183,7 +191,8 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
     public async markForRetry(
         id: number,
         error: string,
-        nextAttemptAt: Date
+        nextAttemptAt: Date,
+        leaseToken: string
     ): Promise<void> {
         await this.db.query<ResultSetHeader>(
             `
@@ -193,20 +202,21 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
                 locked_at = NULL,
                 locked_by = NULL,
                 last_error = ?
-            WHERE email_outbox_id = ?
+            WHERE email_outbox_id = ? AND status = 'processing' AND locked_by = ?
             `,
             [
                 EmailOutboxStatus.PENDING,
                 nextAttemptAt,
                 error.slice(0, 500),
-                id
+                id, leaseToken
             ]
         );
     }
 
     public async markFailed(
         id: number,
-        error: string
+        error: string,
+        leaseToken: string
     ): Promise<void> {
         await this.db.query<ResultSetHeader>(
             `
@@ -215,12 +225,12 @@ export class EmailOutboxRepository implements IEmailOutboxRepository {
                 locked_at = NULL,
                 locked_by = NULL,
                 last_error = ?
-            WHERE email_outbox_id = ?
+            WHERE email_outbox_id = ? AND status = 'processing' AND locked_by = ?
             `,
             [
                 EmailOutboxStatus.FAILED,
                 error.slice(0, 500),
-                id
+                id, leaseToken
             ]
         );
     }

@@ -1,50 +1,33 @@
 import { useEffect, useMemo, useState } from "react";
-import { getProductsByIds } from "@/features/products/product.service";
+import { getProductsByIds, productErrorMessage } from "@/features/products/product.service";
 import type { ShopProduct, ShopProductVariant } from "@/features/products/products.data";
 import type { CartLine } from "./cart.store";
-
-export type ResolvedCartLine = CartLine & {
-  product: ShopProduct;
-  variant: ShopProductVariant | null;
-  unitPrice: number;
-  availableStock: number;
-  lineTotal: number;
-};
-
+export type ResolvedCartLine = CartLine & { product: ShopProduct; variant: ShopProductVariant | null; unitPrice: number; availableStock: number; lineTotal: number };
 export function useCartProducts(items: CartLine[]) {
   const [products, setProducts] = useState<ShopProduct[]>([]);
-  const [loading, setLoading] = useState(items.length > 0);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const idsKey = items.map((item) => item.productId).sort((a, b) => a - b).join(",");
-
+  const [attempt, setAttempt] = useState(0);
+  const idsKey = [...new Set(items.map(item => item.productId))].sort((a, b) => a - b).join(",");
+  const requestKey = `${idsKey}:${attempt}`;
   useEffect(() => {
-    let active = true;
-    if (!items.length) {
-      setProducts([]);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    setLoading(true);
+    const controller = new AbortController();
     setError(null);
-    getProductsByIds(items.map((item) => item.productId))
-      .then((result) => { if (active) setProducts(result); })
-      .catch(() => { if (active) setError("Nije moguće učitati proizvode iz korpe."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const resolved = useMemo<ResolvedCartLine[]>(() => {
-    return items.flatMap((item) => {
-      const product = products.find((candidate) => candidate.id === item.productId);
-      if (!product) return [];
-      const variant = item.variantId == null ? null : product.variants.find((candidate) => candidate.id === item.variantId) ?? null;
-      if (item.variantId != null && !variant) return [];
-      const unitPrice = variant?.price ?? product.price;
-      const availableStock = variant?.stock ?? product.stock;
-      return [{ ...item, product, variant, unitPrice, availableStock, lineTotal: unitPrice * item.quantity }];
-    });
-  }, [items, products]);
-
-  return { products: resolved, loading, error };
+    if (!idsKey) { setProducts([]); setLoadedKey(requestKey); return; }
+    void getProductsByIds(idsKey.split(",").map(Number), controller.signal)
+      .then(result => { if (!controller.signal.aborted) setProducts(result); })
+      .catch(reason => { if (!controller.signal.aborted) setError(productErrorMessage(reason)); })
+      .finally(() => { if (!controller.signal.aborted) setLoadedKey(requestKey); });
+    return () => controller.abort();
+  }, [idsKey, requestKey]);
+  const resolved = useMemo<ResolvedCartLine[]>(() => items.flatMap(item => {
+    const product = products.find(p => p.id === item.productId); if (!product) return [];
+    const variant = item.variantId === null ? null : product.variants.find(v => v.id === item.variantId) ?? null;
+    if (item.variantId !== null && !variant) return [];
+    const unitPrice = variant?.price ?? product.price;
+    return [{ ...item, product, variant, unitPrice, availableStock: variant?.stock ?? product.stock, lineTotal: unitPrice * item.quantity }];
+  }), [items, products]);
+  const loading = items.length > 0 && loadedKey !== requestKey;
+  const missingItems = loading || error ? [] : items.filter(item => !resolved.some(p => p.productId === item.productId && p.variantId === item.variantId));
+  return { products: resolved, loading, error, missingItems, retry: () => setAttempt(x => x + 1) };
 }

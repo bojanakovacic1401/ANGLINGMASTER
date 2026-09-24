@@ -40,6 +40,7 @@ export function ProductDetailsPage() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     if (!Number.isInteger(productId) || productId <= 0) {
       setLoading(false);
       setProduct(null);
@@ -48,7 +49,7 @@ export function ProductDetailsPage() {
     }
     setLoading(true);
     setError(null);
-    getProduct(productId)
+    getProduct(productId, controller.signal)
       .then((result) => {
         if (!active) return;
         setProduct(result);
@@ -59,7 +60,7 @@ export function ProductDetailsPage() {
       })
       .catch((reason) => active && setError(productErrorMessage(reason)))
       .finally(() => active && setLoading(false));
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [productId]);
 
   useEffect(() => {
@@ -78,19 +79,20 @@ export function ProductDetailsPage() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     if (!product || !relatedCategory) {
       setRelatedProducts([]);
-      return () => { active = false; };
+      return () => { active = false; controller.abort(); };
     }
 
-    listProductsByCategory(relatedCategory)
+    listProductsByCategory(relatedCategory, controller.signal)
       .then((products) => {
         if (!active) return;
         setRelatedProducts(products.filter((item) => item.id !== product.id).slice(0, 6));
       })
       .catch(() => active && setRelatedProducts([]));
 
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [product?.id, relatedCategory]);
 
   const gallery = useMemo(() => {
