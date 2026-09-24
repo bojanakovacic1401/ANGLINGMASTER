@@ -634,10 +634,15 @@ app.get(
 app.use("/api/contact", createContactRoutes(emailService));
 app.use("/api/wishlist", createWishlistRoutes(new WishlistRepository(db)));
 
+// Brute-force limits belong only on credential-entry routes.
+// Session probes (/me), refresh and logout are intentionally excluded:
+// the UI probes /me on focus/cross-tab changes, and counting those requests as
+// login attempts can incorrectly lock out an already authenticated admin.
+app.use("/api/auth/login", authIpLimiter, authAccountLimiter);
+app.use("/api/auth/register", authIpLimiter, authAccountLimiter);
+
 app.use(
     "/api/auth",
-    authIpLimiter,
-    authAccountLimiter,
     createAuthRoutes(authController)
 );
 

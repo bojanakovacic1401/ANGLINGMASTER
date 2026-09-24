@@ -4,13 +4,20 @@ import { ArrowRight, Mail, MapPin, Phone, Store } from "lucide-react";
 import { ContactForm } from "@/features/contact/ContactForm";
 import { Container } from "@/components/layout/Container";
 import { PageHero } from "@/components/layout/PageHero";
-import genericHero from "@/assets/lifestyle/auth.webp";
+import contactHeroDark from "@/assets/lifestyle/contact-hero-dark.png";
+import contactHeroLight from "@/assets/lifestyle/contact-hero-light.png";
 
 const mapQuery = encodeURIComponent("Petefi Šandora 2, Bogojevo, Srbija");
 export function ContactPage() {
   const [showMap, setShowMap] = useState(false);
   return <div className="contact-page">
-    <PageHero eyebrow="Tu smo za vas" title="Kontaktirajte nas" description="Imate pitanje? Naš tim je tu da vam pomogne." backgroundImage={genericHero} />
+    <PageHero
+      eyebrow="Tu smo za vas"
+      title="Kontaktirajte nas"
+      description="Imate pitanje? Naš tim je tu da vam pomogne."
+      backgroundImageLight={contactHeroLight}
+      backgroundImageDark={contactHeroDark}
+    />
     <Container className="contact-content">
       <div className="contact-info-grid">
         <ContactItem icon={<Phone />} label="Telefon — Bogojevo" value="069/30-222-35" href="tel:+381693022235" />
