@@ -19,7 +19,7 @@ export function OrderSummary({ subtotal, shipping, onContinue, actionLabel, load
       <div className="my-4 h-px bg-[var(--border)]" />
       <dl className="space-y-3 text-sm">
         <div className="flex items-center justify-between gap-4"><dt className="text-[var(--text-muted)]">Ukupno proizvodi</dt><dd className="font-bold text-[var(--text)]">{formatPrice(subtotal)}</dd></div>
-        <div className="flex items-center justify-between gap-4"><dt className="text-[var(--text-muted)]">Dostava</dt><dd className="font-bold text-[var(--text)]">{shippingUnavailable ? "Nije dostupno" : shipping === 0 ? "0 RSD" : formatPrice(shipping)}</dd></div>
+        <div className="flex items-center justify-between gap-4"><dt className="text-[var(--text-muted)]">Dostava</dt><dd className="font-bold text-[var(--text)]">{shippingUnavailable ? "Nije dostupno" : shipping === 0 ? "Besplatno" : formatPrice(shipping)}</dd></div>
       </dl>
       <div className="my-5 h-px bg-[var(--border)]" />
       <div className="flex items-end justify-between gap-4"><span className="text-base font-black text-[var(--text)]">Ukupno za plaćanje</span><span className="text-2xl font-black text-brand-500 sm:text-3xl">{formatPrice(total)}</span></div>

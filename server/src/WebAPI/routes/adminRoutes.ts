@@ -11,6 +11,7 @@ import {
     validateAdminOrderListRequest,
     validateAdminPaymentListRequest,
     validateAdminProductActiveRequest,
+    validateAdminProductIdRequest,
     validateAdminProductListRequest,
     validateAdminRefundListRequest,
     validateAdminShipmentListRequest,
@@ -76,6 +77,18 @@ export function createAdminRoutes(
         "/products",
         validateRequest(validateAdminProductListRequest),
         controller.products
+    );
+
+    router.get(
+        "/products/:productId",
+        validateRequest(validateAdminProductIdRequest),
+        controller.product
+    );
+
+    router.get(
+        "/products/:productId/images",
+        validateRequest(validateAdminProductIdRequest),
+        controller.productImages
     );
 
     router.patch(

@@ -723,7 +723,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "shortDescription", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
+        ["sku", "name", "price", "description", "shortDescription", "stock", "expectedStock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
         issues
     );
 
@@ -742,6 +742,10 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
         max: 600,
         nullable: true
     });
+    optionalInteger("body", body, "stock", issues, 0, 4_294_967_295);
+    optionalInteger("body", body, "expectedStock", issues, 0, 4_294_967_295);
+    if (body.stock !== undefined && body.expectedStock === undefined) issues.push(issue("body", "expectedStock", "Expected stock is required when changing product stock."));
+    if (body.stock === undefined && body.expectedStock !== undefined) issues.push(issue("body", "expectedStock", "Expected stock can only be sent with a stock change."));
     optionalInteger("body", body, "shippingWeightGrams", issues, 1, 31_500);
     optionalString("body", body, "category", issues, { min: 1, max: 80 });
     optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
@@ -761,8 +765,9 @@ export const validateUpdateStockRequest: RequestValidator = (req) => {
     const body = bodyObject(req, issues);
     if (!body) return issues;
 
-    rejectUnknownKeys("body", body, ["stock"], issues);
+    rejectUnknownKeys("body", body, ["stock", "expectedStock"], issues);
     requiredInteger("body", body, "stock", issues, 0, 4_294_967_295);
+    requiredInteger("body", body, "expectedStock", issues, 0, 4_294_967_295);
 
     return issues;
 };
@@ -774,11 +779,12 @@ export const validateUploadIntentRequest: RequestValidator = (req) => {
     const body = bodyObject(req, issues);
     if (!body) return issues;
 
-    rejectUnknownKeys("body", body, ["contentType", "contentLength"], issues);
+    rejectUnknownKeys("body", body, ["contentType", "contentLength", "replaceImageId"], issues);
     requiredString("body", body, "contentType", issues, {
         allowed: ["image/jpeg", "image/png", "image/webp"]
     });
     requiredInteger("body", body, "contentLength", issues, 1, 100_000_000);
+    optionalInteger("body", body, "replaceImageId", issues, 1, Number.MAX_SAFE_INTEGER);
 
     return issues;
 };
@@ -836,12 +842,15 @@ function validateVariantBody(req: Request, partial: boolean): ValidationIssue[] 
     if (partial) positiveRouteId(req, "variantId", issues);
     const body = bodyObject(req, issues);
     if (!body) return issues;
-    rejectUnknownKeys("body", body, ["sku", "aroma", "size", "packageLabel", "price", "stock", "sortOrder", "isActive"], issues);
+    rejectUnknownKeys("body", body, ["sku", "aroma", "size", "packageLabel", "price", "stock", "expectedStock", "sortOrder", "isActive"], issues);
     if (partial && Object.keys(body).length === 0) issues.push(issue("body", "", "At least one variant field is required."));
     if (partial) {
         optionalString("body", body, "sku", issues, { pattern: SKU_PATTERN });
         optionalString("body", body, "price", issues, { pattern: MONEY_PATTERN });
         optionalInteger("body", body, "stock", issues, 0, 4_294_967_295);
+        optionalInteger("body", body, "expectedStock", issues, 0, 4_294_967_295);
+        if (body.stock !== undefined && body.expectedStock === undefined) issues.push(issue("body", "expectedStock", "Expected stock is required when changing variant stock."));
+        if (body.stock === undefined && body.expectedStock !== undefined) issues.push(issue("body", "expectedStock", "Expected stock can only be sent with a stock change."));
     } else {
         requiredString("body", body, "sku", issues, { pattern: SKU_PATTERN });
         requiredString("body", body, "price", issues, { pattern: MONEY_PATTERN });
@@ -1846,6 +1855,12 @@ export const validateAdminProductListRequest: RequestValidator = (req) => {
         10_000
     );
 
+    return issues;
+};
+
+export const validateAdminProductIdRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "productId", issues);
     return issues;
 };
 

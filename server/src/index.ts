@@ -5,7 +5,11 @@ import express, {
 } from "express";
 import path from "path";
 
-import { db } from "./config/db";
+import {
+    assertDatabaseUtcSession,
+    db,
+    getDatabaseClockStatus
+} from "./config/db";
 import { env } from "./config/env";
 
 import { UserRepository } from "./Database/repositories/UserRepository";
@@ -326,7 +330,11 @@ const accountManagementController =
     new AccountManagementController(accountService);
 
 const adminController =
-    new AdminController(adminService);
+    new AdminController(
+        adminService,
+        productService,
+        productImageService
+    );
 
 const reconciliationController =
     new ReconciliationController(
@@ -611,10 +619,21 @@ app.get(
         next: NextFunction
     ) => {
         try {
-            await db.query("SELECT 1");
+            const databaseClock =
+                await getDatabaseClockStatus();
+
+            if (
+                databaseClock.sessionTimeZone !== "+00:00" ||
+                databaseClock.utcOffsetSeconds !== 0
+            ) {
+                throw new Error(
+                    "Database session clock is not UTC."
+                );
+            }
 
             res.status(200).json({
                 status: "ok",
+                databaseTimeZone: databaseClock.sessionTimeZone,
                 paymentProvider: paymentGateway.name,
                 fiscalProvider: fiscalProvider.name,
                 emailProvider: emailProvider.name,
@@ -716,48 +735,7 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 // ==========================
-// SERVER
-// ==========================
-
-const server = app.listen(
-    env.PORT,
-    () => {
-        console.log(
-            `AnglingMaster API listening on port ${env.PORT}`
-        );
-
-        console.log(
-            `Payment provider: ${paymentGateway.name}`
-        );
-
-        console.log(
-            `Fiscal provider: ${fiscalProvider.name}`
-        );
-
-        console.log(
-            `Email provider: ${emailProvider.name}`
-        );
-
-        console.log(
-            `Storage provider: ${storageProvider.name}`
-        );
-
-
-        console.log(
-            `Shipping provider: ${shippingProvider.name}`
-        );
-    }
-);
-
-// Slow-client / request-hanging protection. Keep these below typical proxy
-// timeouts so the application does not hold sockets indefinitely.
-server.requestTimeout = 30_000;
-server.headersTimeout = 35_000;
-server.keepAliveTimeout = 5_000;
-server.maxRequestsPerSocket = 1000;
-
-// ==========================
-// ORDER RESERVATION CLEANUP
+// BACKGROUND WORKERS
 // ==========================
 
 let reservationCleanupRunning = false;
@@ -790,20 +768,6 @@ async function runReservationCleanup(): Promise<void> {
     }
 }
 
-void runReservationCleanup();
-
-const reservationCleanupTimer =
-    setInterval(
-        () => void runReservationCleanup(),
-        env.RESERVATION_CLEANUP_INTERVAL_SECONDS * 1000
-    );
-
-reservationCleanupTimer.unref();
-
-// ==========================
-// FISCAL JOB WORKER
-// ==========================
-
 let fiscalWorkerRunning = false;
 
 const runFiscalWorker = async (): Promise<void> => {
@@ -825,17 +789,6 @@ const runFiscalWorker = async (): Promise<void> => {
     }
 };
 
-void runFiscalWorker();
-
-const fiscalWorkerTimer =
-    setInterval(() => void runFiscalWorker(), 15_000);
-
-fiscalWorkerTimer.unref();
-
-// ==========================
-// EMAIL OUTBOX WORKER
-// ==========================
-
 const runEmailWorker = (): void => {
     void emailWorker
         .processPending(20)
@@ -847,82 +800,158 @@ const runEmailWorker = (): void => {
         });
 };
 
-// Flush queued transactional email immediately after startup, then poll.
-runEmailWorker();
-
-const emailWorkerTimer =
-    setInterval(runEmailWorker, 5_000);
-
-emailWorkerTimer.unref();
-
 // ==========================
-// PAYMENT RECONCILIATION ALERTS
+// SERVER STARTUP
 // ==========================
 
-const reconciliationAlertTimer =
-    setInterval(() => {
-        void reconciliationService
-            .alertOpenJobs()
-            .catch((error) => {
+type ServerHandle = ReturnType<typeof app.listen>;
+
+let server: ServerHandle | null = null;
+let reservationCleanupTimer: NodeJS.Timeout | null = null;
+let fiscalWorkerTimer: NodeJS.Timeout | null = null;
+let emailWorkerTimer: NodeJS.Timeout | null = null;
+let reconciliationAlertTimer: NodeJS.Timeout | null = null;
+let accountTokenCleanupTimer: NodeJS.Timeout | null = null;
+
+async function startServer(): Promise<void> {
+    // Do not accept HTTP traffic until the DB clock invariant is proven.
+    const databaseClock = await assertDatabaseUtcSession();
+
+    console.log(
+        `Database session time zone: ${databaseClock.sessionTimeZone}`
+    );
+
+    server = app.listen(
+        env.PORT,
+        () => {
+            console.log(
+                `AnglingMaster API listening on port ${env.PORT}`
+            );
+
+            console.log(
+                `Payment provider: ${paymentGateway.name}`
+            );
+
+            console.log(
+                `Fiscal provider: ${fiscalProvider.name}`
+            );
+
+            console.log(
+                `Email provider: ${emailProvider.name}`
+            );
+
+            console.log(
+                `Storage provider: ${storageProvider.name}`
+            );
+
+            console.log(
+                `Shipping provider: ${shippingProvider.name}`
+            );
+        }
+    );
+
+    // Slow-client / request-hanging protection. Keep these below typical proxy
+    // timeouts so the application does not hold sockets indefinitely.
+    server.requestTimeout = 30_000;
+    server.headersTimeout = 35_000;
+    server.keepAliveTimeout = 5_000;
+    server.maxRequestsPerSocket = 1000;
+
+    void runReservationCleanup();
+    reservationCleanupTimer = setInterval(
+        () => void runReservationCleanup(),
+        env.RESERVATION_CLEANUP_INTERVAL_SECONDS * 1000
+    );
+    reservationCleanupTimer.unref();
+
+    void runFiscalWorker();
+    fiscalWorkerTimer = setInterval(
+        () => void runFiscalWorker(),
+        15_000
+    );
+    fiscalWorkerTimer.unref();
+
+    // Flush queued transactional email immediately after startup, then poll.
+    runEmailWorker();
+    emailWorkerTimer = setInterval(
+        runEmailWorker,
+        5_000
+    );
+    emailWorkerTimer.unref();
+
+    reconciliationAlertTimer = setInterval(
+        () => {
+            void reconciliationService
+                .alertOpenJobs()
+                .catch((error) => {
+                    console.error(
+                        "Payment reconciliation alert worker failed",
+                        error
+                    );
+                });
+        },
+        env.RECONCILIATION_ALERT_INTERVAL_SECONDS * 1000
+    );
+    reconciliationAlertTimer.unref();
+
+    accountTokenCleanupTimer = setInterval(
+        () => {
+            void Promise.all([
+                accountTokenRepository.cleanupExpired(),
+                emailChangeRepository.cleanupExpired(),
+                authSessionRepository.cleanupExpired()
+            ]).catch((error) => {
                 console.error(
-                    "Payment reconciliation alert worker failed",
+                    "Account/session cleanup failed",
                     error
                 );
             });
-    }, env.RECONCILIATION_ALERT_INTERVAL_SECONDS * 1000);
-
-reconciliationAlertTimer.unref();
-
-// ==========================
-// ACCOUNT TOKEN CLEANUP
-// ==========================
-
-const accountTokenCleanupTimer =
-    setInterval(() => {
-        void Promise.all([
-            accountTokenRepository.cleanupExpired(),
-            emailChangeRepository.cleanupExpired(),
-            authSessionRepository.cleanupExpired()
-        ]).catch((error) => {
-            console.error(
-                "Account/session cleanup failed",
-                error
-            );
-        });
-    }, 60 * 60 * 1000);
-
-accountTokenCleanupTimer.unref();
+        },
+        60 * 60 * 1000
+    );
+    accountTokenCleanupTimer.unref();
+}
 
 // ==========================
 // GRACEFUL SHUTDOWN
 // ==========================
 
+let shuttingDown = false;
+
 async function shutdown(
     signal: string
 ): Promise<void> {
+    if (shuttingDown) {
+        return;
+    }
+    shuttingDown = true;
+
     console.log(
         `${signal} received. Shutting down...`
     );
 
-    clearInterval(
-        reservationCleanupTimer
-    );
+    if (reservationCleanupTimer) clearInterval(reservationCleanupTimer);
+    if (fiscalWorkerTimer) clearInterval(fiscalWorkerTimer);
+    if (emailWorkerTimer) clearInterval(emailWorkerTimer);
+    if (reconciliationAlertTimer) clearInterval(reconciliationAlertTimer);
+    if (accountTokenCleanupTimer) clearInterval(accountTokenCleanupTimer);
 
-    clearInterval(
-        fiscalWorkerTimer
+    const forceExitTimer = setTimeout(
+        () => process.exit(1),
+        10_000
     );
+    forceExitTimer.unref();
 
-    clearInterval(
-        emailWorkerTimer
-    );
-
-    clearInterval(
-        reconciliationAlertTimer
-    );
-
-    clearInterval(
-        accountTokenCleanupTimer
-    );
+    if (!server) {
+        try {
+            await db.end();
+            process.exit(0);
+        } catch (error) {
+            console.error(error);
+            process.exit(1);
+        }
+        return;
+    }
 
     server.close(
         async () => {
@@ -935,11 +964,6 @@ async function shutdown(
             }
         }
     );
-
-    setTimeout(
-        () => process.exit(1),
-        10_000
-    ).unref();
 }
 
 process.on(
@@ -951,3 +975,16 @@ process.on(
     "SIGINT",
     () => void shutdown("SIGINT")
 );
+
+void startServer().catch(async (error) => {
+    console.error(
+        "AnglingMaster API startup failed.",
+        error
+    );
+
+    try {
+        await db.end();
+    } finally {
+        process.exit(1);
+    }
+});

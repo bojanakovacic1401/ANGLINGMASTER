@@ -393,7 +393,8 @@ async function modules() {
       MfaService:(await import('../src/Services/MfaService')).MfaService,
       ProductImageRepository:(await import('../src/Database/repositories/ProductImageRepository')).ProductImageRepository,
       ProductImageService:(await import('../src/Services/ProductImageService')).ProductImageService,
-      EmailOutboxRepository:(await import('../src/Database/repositories/EmailOutboxRepository')).EmailOutboxRepository};
+      EmailOutboxRepository:(await import('../src/Database/repositories/EmailOutboxRepository')).EmailOutboxRepository,
+      FiscalService:(await import('../src/Services/FiscalService')).FiscalService};
 }
 function deferred(){let resolve!:()=>void;const promise=new Promise<void>(r=>{resolve=r});return {promise,resolve};}
 function override<T extends object>(target:T,key:string,method:any):T {return new Proxy(target,{get(obj,prop){if(prop===key)return method;const value=(obj as any)[prop];return typeof value==='function'?value.bind(obj):value;}});}
@@ -468,6 +469,41 @@ securityTest('concurrent image finalization enforces the cap and repeated tokens
   const retry=await service.finalizeUpload(productId,{uploadToken:winner});assert.ok(objects.has(retry.storageKey!));assert.equal(promotions,1);
  } finally {await m.pool.end();}
 });
+securityTest('cover replacement keeps the old image until the new image commits and works at the image cap',async()=>{
+ const m=await modules();
+ try {
+  const productId=await createProduct(1),repo=new m.ProductImageRepository(m.pool);
+  const oldCover=await repo.add({productId,storageKey:'replace-old-cover',imageUrl:'https://example.invalid/replace-old.webp',contentType:'image/webp',sizeBytes:20,altText:'Old cover',sortOrder:0,displayTheme:'light'});
+  for(let i=1;i<10;i++)await repo.add({productId,storageKey:'replace-seed-'+i,imageUrl:'https://example.invalid/replace-'+i+'.webp',contentType:'image/webp',sizeBytes:20,altText:'seed',sortOrder:i,displayTheme:'shared'});
+  const objects=new Set<string>(['replace-old-cover']);
+  let rejectPromotion=true;let tempIndex=0;
+  const storage={
+   name:'local',
+   createProductImageUpload:async()=>({uploadUrl:'https://upload.invalid',fields:{},tempKey:'tmp/replace-'+(++tempIndex),expiresAt:new Date(Date.now()+60_000)}),
+   promoteProductImage:async({finalKey}:any)=>{if(rejectPromotion)throw new Error('Injected upload failure');objects.add(finalKey);return {storageKey:finalKey,publicUrl:'https://example.invalid/'+finalKey,contentType:'image/webp',contentLength:20}},
+   deleteObject:async(key:string)=>{objects.delete(key)}
+  };
+  const service=new m.ProductImageService({findById:async()=>({id:productId})} as any,repo,storage as any);
+
+  await assert.rejects(()=>service.createUploadIntent(productId,{contentType:'image/png',contentLength:20}),/at most/);
+
+  const failedIntent=await service.createUploadIntent(productId,{contentType:'image/png',contentLength:20,replaceImageId:oldCover.id});
+  await assert.rejects(()=>service.finalizeUpload(productId,{uploadToken:failedIntent.uploadToken,sortOrder:0,theme:'light'}),/Injected upload failure/);
+  assert.equal(await repo.count(productId),10);
+  assert.ok(await repo.findById(oldCover.id));
+  assert.ok(objects.has('replace-old-cover'));
+
+  rejectPromotion=false;
+  const successfulIntent=await service.createUploadIntent(productId,{contentType:'image/png',contentLength:20,replaceImageId:oldCover.id});
+  const replacement=await service.finalizeUpload(productId,{uploadToken:successfulIntent.uploadToken,sortOrder:0,theme:'light'});
+  assert.equal(await repo.count(productId),10);
+  assert.equal(await repo.findById(oldCover.id),null);
+  assert.equal(replacement.sortOrder,0);
+  assert.equal(replacement.displayTheme,'light');
+  assert.ok(replacement.storageKey && objects.has(replacement.storageKey));
+  assert.equal(objects.has('replace-old-cover'),false);
+ } finally {await m.pool.end();}
+});
 securityTest('cover failure rolls back the image row; uncertain commit never deletes a referenced image',async()=>{
  const m=await modules();
  try {
@@ -511,6 +547,72 @@ securityTest('email exhausted lease is failed and a stale worker cannot overwrit
   const [sent]=await db.query<RowDataPacket[]>('SELECT status,provider_message_id FROM email_outbox WHERE email_outbox_id=?',[insert.insertId]);assert.equal(sent[0].status,'sent');assert.equal(sent[0].provider_message_id,'correct-provider-id');
  } finally {await m.pool.end();}
 });
+securityTest('stale fiscal workers cannot finish or reschedule jobs owned by a newer lease',async()=>{
+ const m=await modules();
+ try {
+  const identity=await createIdentity(),productId=await createProduct(5);
+  const created=await createOrder(identity,productId,'cash');
+  assert.equal(created.status,201,JSON.stringify(created.json));
+  const orderId=Number(created.json.order.id);assert.ok(orderId>0);
+  const service=new m.FiscalService(m.pool,{} as any,{} as any,{} as any,{} as any,{} as any) as any;
+
+  const saleOld=randomUUID(),saleNew=randomUUID(),saleKey='lease-sale-'+randomUUID();
+  const [saleInsert]=await db.query<ResultSetHeader>(`INSERT INTO fiscal_jobs(order_id,job_type,idempotency_key,status,attempts,max_attempts,next_attempt_at,locked_at,locked_by) VALUES(?,'sale',?,'processing',0,8,DATE_ADD(NOW(),INTERVAL 1 HOUR),NOW(),?)`,[orderId,saleKey,saleOld]);
+  await db.query('UPDATE fiscal_jobs SET locked_by=?,locked_at=NOW() WHERE fiscal_job_id=?',[saleNew,saleInsert.insertId]);
+  assert.equal(await service.markSaleJobDone(saleInsert.insertId,saleOld),false);
+  assert.equal(await service.rescheduleFailedSaleJob({fiscal_job_id:saleInsert.insertId,order_id:orderId,job_type:'sale',idempotency_key:saleKey,attempts:0,max_attempts:8,leaseToken:saleOld},new Error('stale sale worker')),false);
+  let [rows]=await db.query<RowDataPacket[]>('SELECT status,attempts,locked_by,last_error FROM fiscal_jobs WHERE fiscal_job_id=?',[saleInsert.insertId]);
+  assert.equal(rows[0].status,'processing');assert.equal(rows[0].attempts,0);assert.equal(rows[0].locked_by,saleNew);assert.equal(rows[0].last_error,null);
+  assert.equal(await service.markSaleJobDone(saleInsert.insertId,saleNew),true);
+  [rows]=await db.query<RowDataPacket[]>('SELECT status,locked_by,completed_at FROM fiscal_jobs WHERE fiscal_job_id=?',[saleInsert.insertId]);
+  assert.equal(rows[0].status,'done');assert.equal(rows[0].locked_by,null);assert.ok(rows[0].completed_at);
+
+  const paymentKey='lease-payment-'+randomUUID();
+  const [payment]=await db.query<ResultSetHeader>(`INSERT INTO payments(order_id,provider,idempotency_key,amount,currency,status) VALUES(?,'mock',?,100.00,'RSD','paid')`,[orderId,paymentKey]);
+  const refundKey='lease-refund-'+randomUUID(),requestId=randomUUID();
+  const [refund]=await db.query<ResultSetHeader>(`INSERT INTO refunds(payment_id,idempotency_key,provider_request_id,operation,execution_mode,fiscalization_required,items_amount,shipping_amount,amount,currency,status) VALUES(?, ?, ?, 'return','automatic',TRUE,100.00,0,100.00,'RSD','succeeded')`,[payment.insertId,refundKey,requestId]);
+  const refundOld=randomUUID(),refundNew=randomUUID(),refundJobKey='lease-refund-job-'+randomUUID();
+  const [refundJob]=await db.query<ResultSetHeader>(`INSERT INTO fiscal_refund_jobs(order_id,refund_id,idempotency_key,status,attempts,max_attempts,next_attempt_at,locked_at,locked_by) VALUES(?,?,?,'processing',0,8,DATE_ADD(NOW(),INTERVAL 1 HOUR),NOW(),?)`,[orderId,refund.insertId,refundJobKey,refundOld]);
+  await db.query('UPDATE fiscal_refund_jobs SET locked_by=?,locked_at=NOW() WHERE fiscal_refund_job_id=?',[refundNew,refundJob.insertId]);
+  assert.equal(await service.markRefundJobDone(refundJob.insertId,refundOld),false);
+  assert.equal(await service.rescheduleFailedRefundJob({fiscal_refund_job_id:refundJob.insertId,order_id:orderId,refund_id:refund.insertId,idempotency_key:refundJobKey,attempts:0,max_attempts:8,leaseToken:refundOld},new Error('stale refund worker')),false);
+  [rows]=await db.query<RowDataPacket[]>('SELECT status,attempts,locked_by,last_error FROM fiscal_refund_jobs WHERE fiscal_refund_job_id=?',[refundJob.insertId]);
+  assert.equal(rows[0].status,'processing');assert.equal(rows[0].attempts,0);assert.equal(rows[0].locked_by,refundNew);assert.equal(rows[0].last_error,null);
+  assert.equal(await service.rescheduleFailedRefundJob({fiscal_refund_job_id:refundJob.insertId,order_id:orderId,refund_id:refund.insertId,idempotency_key:refundJobKey,attempts:0,max_attempts:8,leaseToken:refundNew},new Error('current refund worker')),true);
+  [rows]=await db.query<RowDataPacket[]>('SELECT status,attempts,locked_by,last_error FROM fiscal_refund_jobs WHERE fiscal_refund_job_id=?',[refundJob.insertId]);
+  assert.equal(rows[0].status,'pending');assert.equal(rows[0].attempts,1);assert.equal(rows[0].locked_by,null);assert.match(String(rows[0].last_error),/current refund worker/);
+ } finally {await m.pool.end();}
+});
+securityTest('free shipping starts at exactly 5,000 RSD without bypassing carrier limits',async()=>{
+ const { calculatePostaCcCodShippingMinor }=await import('../src/Services/PostaCcShipping');
+ assert.equal(calculatePostaCcCodShippingMinor(499_999n,2_000),57_273n);
+ assert.equal(calculatePostaCcCodShippingMinor(500_000n,2_000),0n);
+ assert.equal(calculatePostaCcCodShippingMinor(500_001n,2_000),0n);
+ assert.throws(()=>calculatePostaCcCodShippingMinor(500_000n,31_501),/31\.5 kg/);
+ assert.throws(()=>calculatePostaCcCodShippingMinor(5_000_001n,2_000),/50,000 RSD/);
+});
+
+securityTest('cash delivery order persists zero shipping at the 5,000 RSD threshold',async()=>{
+ const identity=await createIdentity(),freeProductId=await createProduct(10),paidProductId=await createProduct(10);
+ const delivery=(productId:number,quantity:number)=>({
+  ...checkoutBody(productId,'cash',quantity),
+  shippingMethod:'delivery',
+  addressLine:'Test 12',
+  city:'Novi Sad',
+  postalCode:'21000'
+ });
+ const free=await createOrder(identity,freeProductId,'cash',delivery(freeProductId,5));
+ assert.equal(free.status,201,JSON.stringify(free.json));
+ assert.equal(free.json.order.subtotal,'5000.00');
+ assert.equal(free.json.order.shippingCost,'0.00');
+ assert.equal(free.json.order.totalAmount,'5000.00');
+ const paid=await createOrder(identity,paidProductId,'cash',delivery(paidProductId,4));
+ assert.equal(paid.status,201,JSON.stringify(paid.json));
+ assert.equal(paid.json.order.subtotal,'4000.00');
+ assert.ok(Number(paid.json.order.shippingCost)>0);
+ assert.ok(Number(paid.json.order.totalAmount)>4000);
+});
+
 securityTest('two requests sharing a checkout intent create one order and consume stock once',async()=>{
  const identity=await createIdentity(),productId=await createProduct(10),key='checkout-'+randomUUID();
  const results=await Promise.all([1,2].map(()=>request('/api/orders',{method:'POST',token:identity.accessToken,headers:{'idempotency-key':key},body:checkoutBody(productId,'cash')})));

@@ -1,0 +1,396 @@
+diff --git a/client/src/features/admin/admin.service.ts b/client/src/features/admin/admin.service.ts
+index 6446157..ec566b6 100644
+--- a/client/src/features/admin/admin.service.ts
++++ b/client/src/features/admin/admin.service.ts
+@@ -426,12 +426,14 @@ export async function uploadProductImage(
+   altText = "",
+   sortOrder?: number,
+   theme: "light" | "dark" | "shared" | "featured" = "shared",
++  replaceImageId?: number,
+ ) {
+   const { data } = await api.post<{
+     upload: { uploadUrl: string; fields: Record<string, string>; uploadToken: string };
+   }>(`/products/${productId}/images/upload-intent`, {
+     contentType: file.type,
+     contentLength: file.size,
++    ...(replaceImageId === undefined ? {} : { replaceImageId }),
+   });
+ 
+   if (data.upload.fields.__localRawUpload === "true") {
+diff --git a/client/src/features/admin/pages/AdminProductsPage.tsx b/client/src/features/admin/pages/AdminProductsPage.tsx
+index 27c0c03..e8998e3 100644
+--- a/client/src/features/admin/pages/AdminProductsPage.tsx
++++ b/client/src/features/admin/pages/AdminProductsPage.tsx
+@@ -346,12 +346,18 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
+     try {
+       if (forcedSortOrder !== undefined) {
+         const existingCover = images.find((image) => image.sortOrder === forcedSortOrder && image.displayTheme === displayTheme);
+-        if (existingCover) {
+-          await deleteProductImage(targetProductId, existingCover.id);
+-          setImages((current) => current.filter((image) => image.id !== existingCover.id));
+-        }
+-        const image = await uploadProductImage(targetProductId, selected[0], form.name || product?.name || "", forcedSortOrder, displayTheme);
+-        setImages((current) => [...current.filter((item) => !(item.sortOrder === forcedSortOrder && item.displayTheme === displayTheme)), image].sort((a, b) => a.sortOrder - b.sortOrder));
++        const image = await uploadProductImage(
++          targetProductId,
++          selected[0],
++          form.name || product?.name || "",
++          forcedSortOrder,
++          displayTheme,
++          existingCover?.id,
++        );
++        setImages((current) => [
++          ...current.filter((item) => item.id !== existingCover?.id && !(item.sortOrder === forcedSortOrder && item.displayTheme === displayTheme)),
++          image,
++        ].sort((a, b) => a.sortOrder - b.sortOrder));
+       } else {
+         for (const item of staged) {
+           const image = await uploadProductImage(targetProductId, item.file, form.name || product?.name || "", item.sortOrder, item.displayTheme);
+diff --git a/server/src/Database/repositories/ProductImageRepository.ts b/server/src/Database/repositories/ProductImageRepository.ts
+index e4b1759..ebaf49a 100644
+--- a/server/src/Database/repositories/ProductImageRepository.ts
++++ b/server/src/Database/repositories/ProductImageRepository.ts
+@@ -7,6 +7,8 @@ import {
+ } from "mysql2/promise";
+ import {
+     CreateProductImageRecord,
++    FinalizeProductImageContext,
++    FinalizeProductImageResult,
+     IProductImageRepository,
+     ProductImageRecord
+ } from "../../Domain/repositories/IProductImageRepository";
+@@ -76,32 +78,85 @@ export class ProductImageRepository implements IProductImageRepository {
+         return rows[0] ? this.mapRow(rows[0]) : null;
+     }
+ 
+-    /** Serialize upload retries, count validation, insert and cover update. */
+-    public async finalizeAtomic(productId: number, uploadHash: string, maxCount: number,
+-        promote: (count: number) => Promise<CreateProductImageRecord>): Promise<ProductImageRecord> {
++    /** Serialize upload retries, count validation, optional replacement, insert and cover update. */
++    public async finalizeAtomic(
++        productId: number,
++        uploadHash: string,
++        maxCount: number,
++        replaceImageId: number | undefined,
++        promote: (context: FinalizeProductImageContext) => Promise<CreateProductImageRecord>
++    ): Promise<FinalizeProductImageResult> {
+         const connection = await this.db.getConnection();
+         try {
+             await connection.beginTransaction();
+-            const [products] = await connection.query<RowDataPacket[]>('SELECT product_id FROM product WHERE product_id = ? FOR UPDATE', [productId]);
++            const [products] = await connection.query<RowDataPacket[]>(
++                'SELECT product_id FROM product WHERE product_id = ? FOR UPDATE',
++                [productId]
++            );
+             if (!products.length) throw new HttpError(404, 'Product not found.');
+-            const [existing] = await connection.query<ImageRow[]>('SELECT * FROM product_images WHERE upload_token_hash = ? AND product_id = ?', [uploadHash, productId]);
+-            if (existing[0]) { await connection.commit(); return this.mapRow(existing[0]); }
+-            const [counts] = await connection.query<CountRow[]>('SELECT COUNT(*) AS total FROM product_images WHERE product_id = ?', [productId]);
++
++            const [existing] = await connection.query<ImageRow[]>(
++                'SELECT * FROM product_images WHERE upload_token_hash = ? AND product_id = ?',
++                [uploadHash, productId]
++            );
++            if (existing[0]) {
++                await connection.commit();
++                return { image: this.mapRow(existing[0]), replaced: null };
++            }
++
++            let replacingRow: ImageRow | null = null;
++            if (replaceImageId !== undefined) {
++                const [replacementRows] = await connection.query<ImageRow[]>(
++                    'SELECT * FROM product_images WHERE product_image_id = ? AND product_id = ? FOR UPDATE',
++                    [replaceImageId, productId]
++                );
++                replacingRow = replacementRows[0] ?? null;
++                if (!replacingRow) {
++                    throw new HttpError(409, 'The image being replaced changed or no longer exists. Reload the product and try again.');
++                }
++            }
++
++            const [counts] = await connection.query<CountRow[]>(
++                'SELECT COUNT(*) AS total FROM product_images WHERE product_id = ?',
++                [productId]
++            );
+             const count = Number(counts[0].total);
+-            if (count >= maxCount) throw new HttpError(409, `A product can have at most ${maxCount} images.`);
+-            const input = await promote(count);
++            if (count >= maxCount && !replacingRow) {
++                throw new HttpError(409, `A product can have at most ${maxCount} images.`);
++            }
++
++            const replacing = replacingRow ? this.mapRow(replacingRow) : null;
++            const input = await promote({ count, replacing });
+             const [insert] = await connection.query<ResultSetHeader>(
+                 `INSERT INTO product_images(product_id, storage_key, image_url, content_type, size_bytes, alt_text, sort_order, display_theme, upload_token_hash)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+-                [productId, input.storageKey, input.imageUrl, input.contentType, input.sizeBytes, input.altText, input.sortOrder, input.displayTheme, uploadHash]);
++                [productId, input.storageKey, input.imageUrl, input.contentType, input.sizeBytes, input.altText, input.sortOrder, input.displayTheme, uploadHash]
++            );
++
++            if (replacingRow) {
++                const [removed] = await connection.query<ResultSetHeader>(
++                    'DELETE FROM product_images WHERE product_image_id = ? AND product_id = ?',
++                    [replacingRow.product_image_id, productId]
++                );
++                if (removed.affectedRows !== 1) {
++                    throw new HttpError(409, 'The image being replaced changed. Reload the product and try again.');
++                }
++            }
++
+             await this.refreshCover(connection, productId);
+-            const [rows] = await connection.query<ImageRow[]>('SELECT * FROM product_images WHERE product_image_id = ?', [insert.insertId]);
++            const [rows] = await connection.query<ImageRow[]>(
++                'SELECT * FROM product_images WHERE product_image_id = ?',
++                [insert.insertId]
++            );
+             if (!rows[0]) throw new Error('Finalized image could not be loaded.');
+-            await connection.commit(); return this.mapRow(rows[0]);
++            await connection.commit();
++            return { image: this.mapRow(rows[0]), replaced: replacing };
+         } catch (error) {
+             try { await connection.rollback(); } catch { /* Preserve original error; commit outcome may be unknown. */ }
+             throw error;
+-        } finally { connection.release(); }
++        } finally {
++            connection.release();
++        }
+     }
+ 
+     public async list(productId: number): Promise<ProductImageRecord[]> {
+diff --git a/server/src/Domain/repositories/IProductImageRepository.ts b/server/src/Domain/repositories/IProductImageRepository.ts
+index 99223e9..92f25ee 100644
+--- a/server/src/Domain/repositories/IProductImageRepository.ts
++++ b/server/src/Domain/repositories/IProductImageRepository.ts
+@@ -23,9 +23,25 @@ export type CreateProductImageRecord = {
+     displayTheme: "light" | "dark" | "shared" | "featured";
+ };
+ 
++export type FinalizeProductImageContext = {
++    count: number;
++    replacing: ProductImageRecord | null;
++};
++
++export type FinalizeProductImageResult = {
++    image: ProductImageRecord;
++    replaced: ProductImageRecord | null;
++};
++
+ export interface IProductImageRepository {
+     findByStorageKey(storageKey: string): Promise<ProductImageRecord | null>;
+-    finalizeAtomic(productId: number, uploadHash: string, maxCount: number, promote: (count: number) => Promise<CreateProductImageRecord>): Promise<ProductImageRecord>;
++    finalizeAtomic(
++        productId: number,
++        uploadHash: string,
++        maxCount: number,
++        replaceImageId: number | undefined,
++        promote: (context: FinalizeProductImageContext) => Promise<CreateProductImageRecord>
++    ): Promise<FinalizeProductImageResult>;
+     add(input: CreateProductImageRecord): Promise<ProductImageRecord>;
+     list(productId: number): Promise<ProductImageRecord[]>;
+     listMany(productIds: number[]): Promise<ProductImageRecord[]>;
+diff --git a/server/src/Services/ProductImageService.ts b/server/src/Services/ProductImageService.ts
+index a254c01..0b7a010 100644
+--- a/server/src/Services/ProductImageService.ts
++++ b/server/src/Services/ProductImageService.ts
+@@ -30,11 +30,13 @@ type ImageUploadClaims = JwtPayload & {
+     tempKey: string;
+     contentType: string;
+     contentLength: number;
++    replaceImageId?: number;
+ };
+ 
+ export type CreateImageUploadInput = {
+     contentType: string;
+     contentLength: number;
++    replaceImageId?: number;
+ };
+ 
+ export type FinalizeImageUploadInput = {
+@@ -133,9 +135,19 @@ export class ProductImageService {
+             );
+         }
+ 
++        let replaceImageId: number | undefined;
++        if (input.replaceImageId !== undefined) {
++            replaceImageId = Number(input.replaceImageId);
++            this.validateId(replaceImageId, "replacement image id");
++            const replacement = await this.images.findById(replaceImageId);
++            if (!replacement || replacement.productId !== productId) {
++                throw new HttpError(404, "Replacement product image not found.");
++            }
++        }
++
+         const currentCount = await this.images.count(productId);
+ 
+-        if (currentCount >= env.PRODUCT_IMAGE_MAX_COUNT) {
++        if (currentCount >= env.PRODUCT_IMAGE_MAX_COUNT && replaceImageId === undefined) {
+             throw new HttpError(
+                 409,
+                 `A product can have at most ${env.PRODUCT_IMAGE_MAX_COUNT} images.`
+@@ -154,7 +166,8 @@ export class ProductImageService {
+                 productId,
+                 tempKey: upload.tempKey,
+                 contentType,
+-                contentLength
++                contentLength,
++                ...(replaceImageId === undefined ? {} : { replaceImageId })
+             },
+             env.JWT_SECRET,
+             {
+@@ -192,23 +205,51 @@ export class ProductImageService {
+             throw new HttpError(400, "Upload token does not belong to this product.");
+         }
+ 
+-        const altText = this.normalizeAltText(input.altText);
+-        const displayTheme = this.normalizeTheme(input.theme);
++        const requestedAltText = input.altText === undefined ? undefined : this.normalizeAltText(input.altText);
++        const requestedTheme = input.theme === undefined ? undefined : this.normalizeTheme(input.theme);
+         if (input.sortOrder !== undefined) this.normalizeSortOrder(input.sortOrder, 0);
+         if (!EXTENSIONS[claims.contentType]) throw new HttpError(400, "Invalid image content type in upload token.");
+         const uploadHash = createHash("sha256").update(input.uploadToken).digest("hex");
+         let promotedKey: string | null = null;
+         try {
+-            return await this.images.finalizeAtomic(productId, uploadHash, env.PRODUCT_IMAGE_MAX_COUNT, async count => {
+-                const finalized = await this.storage.promoteProductImage({
+-                    tempKey: claims.tempKey, finalKey: `products/${productId}/${randomUUID()}.webp`,
+-                    expectedContentType: claims.contentType, expectedContentLength: claims.contentLength
+-                });
+-                promotedKey = finalized.storageKey;
+-                return { productId, storageKey: finalized.storageKey, imageUrl: finalized.publicUrl,
+-                    contentType: finalized.contentType, sizeBytes: finalized.contentLength,
+-                    altText, sortOrder: this.normalizeSortOrder(input.sortOrder, count), displayTheme };
+-            });
++            const finalizedResult = await this.images.finalizeAtomic(
++                productId,
++                uploadHash,
++                env.PRODUCT_IMAGE_MAX_COUNT,
++                claims.replaceImageId,
++                async ({ count, replacing }) => {
++                    const finalized = await this.storage.promoteProductImage({
++                        tempKey: claims.tempKey,
++                        finalKey: `products/${productId}/${randomUUID()}.webp`,
++                        expectedContentType: claims.contentType,
++                        expectedContentLength: claims.contentLength
++                    });
++                    promotedKey = finalized.storageKey;
++                    return {
++                        productId,
++                        storageKey: finalized.storageKey,
++                        imageUrl: finalized.publicUrl,
++                        contentType: finalized.contentType,
++                        sizeBytes: finalized.contentLength,
++                        altText: requestedAltText ?? replacing?.altText ?? "",
++                        sortOrder: this.normalizeSortOrder(input.sortOrder, replacing?.sortOrder ?? count),
++                        displayTheme: requestedTheme ?? replacing?.displayTheme ?? "shared"
++                    };
++                }
++            );
++
++            const replacedStorageKey = finalizedResult.replaced?.storageKey;
++            if (replacedStorageKey && this.storage.name !== "disabled") {
++                try {
++                    await this.storage.deleteObject(replacedStorageKey);
++                } catch (cleanupError) {
++                    // The database already references the new image. An orphaned old
++                    // object is safer than rolling the replacement back at this point.
++                    console.error("Failed to delete replaced product image from storage", cleanupError);
++                }
++            }
++
++            return finalizedResult.image;
+         } catch (error) {
+             if (promotedKey) {
+                 try {
+@@ -324,7 +365,9 @@ export class ProductImageService {
+                 !Number.isInteger(decoded.productId) ||
+                 typeof decoded.tempKey !== "string" ||
+                 !ALLOWED_CONTENT_TYPES.has(String(decoded.contentType)) ||
+-                !Number.isInteger(decoded.contentLength)
++                !Number.isInteger(decoded.contentLength) ||
++                (decoded.replaceImageId !== undefined &&
++                    (!Number.isInteger(decoded.replaceImageId) || Number(decoded.replaceImageId) <= 0))
+             ) {
+                 throw new Error("Invalid upload token claims.");
+             }
+diff --git a/server/src/WebAPI/controllers/ProductImageController.ts b/server/src/WebAPI/controllers/ProductImageController.ts
+index 1a95521..07c0b1e 100644
+--- a/server/src/WebAPI/controllers/ProductImageController.ts
++++ b/server/src/WebAPI/controllers/ProductImageController.ts
+@@ -78,7 +78,11 @@ export class ProductImageController {
+                 productId,
+                 {
+                     contentType: req.body?.contentType,
+-                    contentLength: Number(req.body?.contentLength)
++                    contentLength: Number(req.body?.contentLength),
++                    replaceImageId:
++                        req.body?.replaceImageId === undefined
++                            ? undefined
++                            : Number(req.body.replaceImageId)
+                 }
+             );
+ 
+diff --git a/server/src/WebAPI/validation/requestSchemas.ts b/server/src/WebAPI/validation/requestSchemas.ts
+index 14ee2d5..37bb7f8 100644
+--- a/server/src/WebAPI/validation/requestSchemas.ts
++++ b/server/src/WebAPI/validation/requestSchemas.ts
+@@ -779,11 +779,12 @@ export const validateUploadIntentRequest: RequestValidator = (req) => {
+     const body = bodyObject(req, issues);
+     if (!body) return issues;
+ 
+-    rejectUnknownKeys("body", body, ["contentType", "contentLength"], issues);
++    rejectUnknownKeys("body", body, ["contentType", "contentLength", "replaceImageId"], issues);
+     requiredString("body", body, "contentType", issues, {
+         allowed: ["image/jpeg", "image/png", "image/webp"]
+     });
+     requiredInteger("body", body, "contentLength", issues, 1, 100_000_000);
++    optionalInteger("body", body, "replaceImageId", issues, 1, Number.MAX_SAFE_INTEGER);
+ 
+     return issues;
+ };
+diff --git a/server/tests/concurrency.integration.test.ts b/server/tests/concurrency.integration.test.ts
+index c08d72b..db8b113 100644
+--- a/server/tests/concurrency.integration.test.ts
++++ b/server/tests/concurrency.integration.test.ts
+@@ -468,6 +468,41 @@ securityTest('concurrent image finalization enforces the cap and repeated tokens
+   const retry=await service.finalizeUpload(productId,{uploadToken:winner});assert.ok(objects.has(retry.storageKey!));assert.equal(promotions,1);
+  } finally {await m.pool.end();}
+ });
++securityTest('cover replacement keeps the old image until the new image commits and works at the image cap',async()=>{
++ const m=await modules();
++ try {
++  const productId=await createProduct(1),repo=new m.ProductImageRepository(m.pool);
++  const oldCover=await repo.add({productId,storageKey:'replace-old-cover',imageUrl:'https://example.invalid/replace-old.webp',contentType:'image/webp',sizeBytes:20,altText:'Old cover',sortOrder:0,displayTheme:'light'});
++  for(let i=1;i<10;i++)await repo.add({productId,storageKey:'replace-seed-'+i,imageUrl:'https://example.invalid/replace-'+i+'.webp',contentType:'image/webp',sizeBytes:20,altText:'seed',sortOrder:i,displayTheme:'shared'});
++  const objects=new Set<string>(['replace-old-cover']);
++  let rejectPromotion=true;let tempIndex=0;
++  const storage={
++   name:'local',
++   createProductImageUpload:async()=>({uploadUrl:'https://upload.invalid',fields:{},tempKey:'tmp/replace-'+(++tempIndex),expiresAt:new Date(Date.now()+60_000)}),
++   promoteProductImage:async({finalKey}:any)=>{if(rejectPromotion)throw new Error('Injected upload failure');objects.add(finalKey);return {storageKey:finalKey,publicUrl:'https://example.invalid/'+finalKey,contentType:'image/webp',contentLength:20}},
++   deleteObject:async(key:string)=>{objects.delete(key)}
++  };
++  const service=new m.ProductImageService({findById:async()=>({id:productId})} as any,repo,storage as any);
++
++  await assert.rejects(()=>service.createUploadIntent(productId,{contentType:'image/png',contentLength:20}),/at most/);
++
++  const failedIntent=await service.createUploadIntent(productId,{contentType:'image/png',contentLength:20,replaceImageId:oldCover.id});
++  await assert.rejects(()=>service.finalizeUpload(productId,{uploadToken:failedIntent.uploadToken,sortOrder:0,theme:'light'}),/Injected upload failure/);
++  assert.equal(await repo.count(productId),10);
++  assert.ok(await repo.findById(oldCover.id));
++  assert.ok(objects.has('replace-old-cover'));
++
++  rejectPromotion=false;
++  const successfulIntent=await service.createUploadIntent(productId,{contentType:'image/png',contentLength:20,replaceImageId:oldCover.id});
++  const replacement=await service.finalizeUpload(productId,{uploadToken:successfulIntent.uploadToken,sortOrder:0,theme:'light'});
++  assert.equal(await repo.count(productId),10);
++  assert.equal(await repo.findById(oldCover.id),null);
++  assert.equal(replacement.sortOrder,0);
++  assert.equal(replacement.displayTheme,'light');
++  assert.ok(replacement.storageKey && objects.has(replacement.storageKey));
++  assert.equal(objects.has('replace-old-cover'),false);
++ } finally {await m.pool.end();}
++});
+ securityTest('cover failure rolls back the image row; uncertain commit never deletes a referenced image',async()=>{
+  const m=await modules();
+  try {

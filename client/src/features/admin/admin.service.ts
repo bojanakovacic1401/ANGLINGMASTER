@@ -248,13 +248,21 @@ export type ProductVariantPayload = {
   sortOrder?: number;
 };
 
+export type ProductVariantUpdatePayload = Partial<ProductVariantPayload> & {
+  isActive?: boolean;
+  expectedStock?: number;
+};
+
 export async function getAdminDashboard(signal?: AbortSignal) {
   const { data } = await api.get<{ metrics: AdminDashboardMetrics }>("/admin/dashboard", { signal });
   return data.metrics;
 }
 
-export async function getAdminProducts(params?: Record<string, string | number | boolean | undefined>) {
-  const { data } = await api.get<Paginated<{ products: AdminProduct[] }>>("/admin/products", { params });
+export async function getAdminProducts(
+  params?: Record<string, string | number | boolean | undefined>,
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<Paginated<{ products: AdminProduct[] }>>("/admin/products", { params, signal });
   return data;
 }
 
@@ -361,7 +369,7 @@ export async function getAdminAuditLogs(params?: Record<string, string | number 
 }
 
 export async function getProductById(id: number) {
-  const { data } = await api.get<{ product: AdminProduct & { description: string | null; shortDescription: string | null } }>(`/products/${id}`);
+  const { data } = await api.get<{ product: AdminProduct & { description: string | null; shortDescription: string | null } }>(`/admin/products/${id}`);
   return data.product;
 }
 
@@ -370,13 +378,13 @@ export async function createProduct(payload: ProductPayload) {
   return data.product;
 }
 
-export async function updateProduct(id: number, payload: Partial<Omit<ProductPayload, "stock">>) {
+export async function updateProduct(id: number, payload: Partial<ProductPayload> & { expectedStock?: number }) {
   const { data } = await api.patch<{ product: AdminProduct }>(`/products/${id}`, payload);
   return data.product;
 }
 
-export async function updateProductStock(id: number, stock: number) {
-  await api.patch(`/products/${id}/stock`, { stock });
+export async function updateProductStock(id: number, stock: number, expectedStock: number) {
+  await api.patch(`/products/${id}/stock`, { stock, expectedStock });
 }
 
 
@@ -398,7 +406,7 @@ export async function createProductVariant(productId: number, payload: ProductVa
   return data.variant;
 }
 
-export async function updateProductVariant(productId: number, variantId: number, payload: Partial<ProductVariantPayload> & { isActive?: boolean }) {
+export async function updateProductVariant(productId: number, variantId: number, payload: ProductVariantUpdatePayload) {
   const { data } = await api.patch<{ product: AdminProduct }>(`/products/${productId}/variants/${variantId}`, payload);
   return data.product;
 }
@@ -408,7 +416,7 @@ export async function deactivateProductVariant(productId: number, variantId: num
 }
 
 export async function getProductImages(productId: number) {
-  const { data } = await api.get<{ images: ProductImageRecord[] }>(`/products/${productId}/images`);
+  const { data } = await api.get<{ images: ProductImageRecord[] }>(`/admin/products/${productId}/images`);
   return data.images;
 }
 
@@ -418,12 +426,14 @@ export async function uploadProductImage(
   altText = "",
   sortOrder?: number,
   theme: "light" | "dark" | "shared" | "featured" = "shared",
+  replaceImageId?: number,
 ) {
   const { data } = await api.post<{
     upload: { uploadUrl: string; fields: Record<string, string>; uploadToken: string };
   }>(`/products/${productId}/images/upload-intent`, {
     contentType: file.type,
     contentLength: file.size,
+    ...(replaceImageId === undefined ? {} : { replaceImageId }),
   });
 
   if (data.upload.fields.__localRawUpload === "true") {

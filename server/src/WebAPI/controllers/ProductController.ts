@@ -88,7 +88,8 @@ export class ProductController {
             const id = Number(singleParam(req.params.id, "product id"));
             await this.productService.updateStock(
                 id,
-                Number(req.body.stock)
+                Number(req.body.stock),
+                Number(req.body.expectedStock)
             );
             res.status(204).send();
         } catch (error) {

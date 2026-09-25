@@ -1,4 +1,4 @@
-import { Boxes, ImagePlus, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-react";
+import { Boxes, ChevronLeft, ChevronRight, ImagePlus, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   adminErrorMessage,
@@ -7,30 +7,38 @@ import {
   deactivateProductVariant,
   deleteProductImage,
   deleteProductPermanently,
+  getAdminDashboard,
   getAdminProducts,
   getProductById,
   getProductImages,
   setProductActive,
   updateProduct,
-  updateProductStock,
   updateProductVariant,
   uploadProductImage,
+  type AdminDashboardMetrics,
   type AdminProduct,
   type AdminProductVariant,
   type ProductImageRecord,
+  type ProductVariantUpdatePayload,
 } from "@/features/admin/admin.service";
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
 
 const emptyForm = { sku: "", name: "", price: "", shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A", isFeatured: false, featuredSortOrder: 0 };
-type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean };
+type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean; originalStock?: number };
 type ImageTheme = "light" | "dark" | "shared" | "featured";
 type PendingImage = { id: string; file: File; previewUrl: string; sortOrder: number; displayTheme: ImageTheme };
 const emptyVariant = (): VariantDraft => ({ id: -Date.now(), sku: "", aroma: null, size: null, packageLabel: null, price: "", stock: 0, sortOrder: 0, isNew: true });
 
 export function AdminProductsPage() {
   const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [stockState, setStockState] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [metrics, setMetrics] = useState<AdminDashboardMetrics["products"] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<AdminProduct | null | "new">(null);
@@ -38,23 +46,56 @@ export function AdminProductsPage() {
   const [deletingProductId, setDeletingProductId] = useState<number | null>(null);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
     setError("");
     getAdminProducts({
-      page: 1,
-      pageSize: 100,
-      ...(search.trim() ? { search: search.trim() } : {}),
+      page,
+      pageSize,
+      ...(search ? { search } : {}),
       ...(stockState !== "all" ? { stockState } : {}),
-    })
-      .then((data) => setProducts(data.products))
-      .catch((e) => setError(adminErrorMessage(e)))
-      .finally(() => setLoading(false));
-  }, [refreshKey, search, stockState]);
+    }, controller.signal)
+      .then((data) => {
+        if (page > data.totalPages) {
+          setPage(data.totalPages);
+          return;
+        }
+
+        setProducts(data.products);
+        setTotal(data.total);
+        setTotalPages(data.totalPages);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(adminErrorMessage(e));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [refreshKey, search, stockState, page, pageSize]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAdminDashboard(controller.signal)
+      .then((data) => setMetrics(data.products))
+      .catch(() => undefined);
+
+    return () => controller.abort();
+  }, [refreshKey]);
 
   const categories = useMemo(() => Array.from(new Set(products.flatMap((item) => item.categories?.length ? item.categories : [item.category]).filter(Boolean))).sort(), [products]);
-  const activeCount = useMemo(() => products.filter((item) => item.isActive).length, [products]);
-  const lowStockCount = useMemo(() => products.filter((item) => item.isActive && item.stock > 0 && item.stock <= 5).length, [products]);
-  const outOfStockCount = useMemo(() => products.filter((item) => item.isActive && item.stock <= 0).length, [products]);
+  const visibleStart = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const visibleEnd = Math.min(page * pageSize, total);
 
   return <>
     <AdminPageHeader
@@ -65,17 +106,18 @@ export function AdminProductsPage() {
     />
 
     <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCard label="Prikazani proizvodi" value={products.length} note={`${categories.length} kategorija`} icon={Boxes} />
-      <MetricCard label="Aktivni" value={activeCount} note="Vidljivi u prodavnici" icon={Boxes} accent="positive" />
-      <MetricCard label="Niska zaliha" value={lowStockCount} note="5 ili manje komada" icon={PackageX} accent={lowStockCount > 0 ? "warning" : "neutral"} />
-      <MetricCard label="Bez zalihe" value={outOfStockCount} note="Traži dopunu lagera" icon={PackageX} accent={outOfStockCount > 0 ? "warning" : "neutral"} />
+      <MetricCard label="Ukupno proizvoda" value={metrics?.total ?? total} note={search || stockState !== "all" ? `${total} odgovara filteru` : "Ceo katalog"} icon={Boxes} />
+      <MetricCard label="Aktivni" value={metrics?.active ?? "—"} note="Vidljivi u prodavnici" icon={Boxes} accent="positive" />
+      <MetricCard label="Niska zaliha" value={metrics?.lowStock ?? "—"} note="5 ili manje komada" icon={PackageX} accent={metrics && metrics.lowStock > 0 ? "warning" : "neutral"} />
+      <MetricCard label="Bez zalihe" value={metrics?.outOfStock ?? "—"} note="Traži dopunu lagera" icon={PackageX} accent={metrics && metrics.outOfStock > 0 ? "warning" : "neutral"} />
     </div>
 
     <AdminPanel className="mb-5 overflow-hidden">
       <AdminPanelHeader title="Filter kataloga" description="Pretraži naziv ili SKU i suzi prikaz prema stanju zalihe." />
-      <div className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_220px_auto]">
-        <label className="flex h-10 items-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 transition focus-within:border-brand-500/50"><Search size={15} className="text-[var(--admin-muted)]" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Pretraži naziv ili SKU..." className="min-w-0 flex-1 bg-transparent text-sm text-[var(--admin-text)] outline-none placeholder:text-[var(--admin-faint)]" /></label>
-        <select value={stockState} onChange={(e) => setStockState(e.target.value)} className="h-10 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-xs font-bold text-[var(--admin-text)] outline-none focus:border-brand-500/50"><option value="all">Sve zalihe</option><option value="in_stock">Na stanju</option><option value="low_stock">Niska zaliha</option><option value="out_of_stock">Bez zalihe</option></select>
+      <div className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_220px_130px_auto]">
+        <label className="flex h-10 items-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 transition focus-within:border-brand-500/50"><Search size={15} className="text-[var(--admin-muted)]" /><input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Pretraži naziv ili SKU..." className="min-w-0 flex-1 bg-transparent text-sm text-[var(--admin-text)] outline-none placeholder:text-[var(--admin-faint)]" /></label>
+        <select value={stockState} onChange={(e) => { setStockState(e.target.value); setPage(1); }} className="h-10 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-xs font-bold text-[var(--admin-text)] outline-none focus:border-brand-500/50"><option value="all">Sve zalihe</option><option value="in_stock">Na stanju</option><option value="low_stock">Niska zaliha</option><option value="out_of_stock">Bez zalihe</option></select>
+        <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} className="h-10 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-xs font-bold text-[var(--admin-text)] outline-none focus:border-brand-500/50" aria-label="Broj proizvoda po strani"><option value={25}>25 / str.</option><option value={50}>50 / str.</option><option value={100}>100 / str.</option></select>
         <button type="button" onClick={() => setRefreshKey((v) => v + 1)} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-4 text-xs font-black text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400"><RefreshCw size={14} /> Osveži</button>
       </div>
     </AdminPanel>
@@ -84,7 +126,7 @@ export function AdminProductsPage() {
     {loading ? <AdminLoading /> : null}
     {!loading && !error ? (
       <AdminPanel className="overflow-hidden">
-        <AdminPanelHeader title={`Katalog · ${products.length}`} description="Aktivacija, izmene i trajno brisanje proizvoda." />
+        <AdminPanelHeader title={`Katalog · ${total}`} description={total > 0 ? `Prikaz ${visibleStart}–${visibleEnd} od ${total} proizvoda.` : "Aktivacija, izmene i trajno brisanje proizvoda."} />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[920px] text-left text-sm">
             <thead className="border-b border-[var(--admin-border)] bg-[var(--admin-subtle)] text-[9px] font-black uppercase tracking-[0.14em] text-[var(--admin-muted)]"><tr><th className="px-5 py-3.5">Proizvod</th><th className="px-4 py-3.5">Kategorija</th><th className="px-4 py-3.5">Cena</th><th className="px-4 py-3.5">Lager</th><th className="px-4 py-3.5">Početna</th><th className="px-4 py-3.5">Status</th><th className="px-5 py-3.5 text-right">Akcije</th></tr></thead>
@@ -96,13 +138,23 @@ export function AdminProductsPage() {
                   <td className="px-4 py-3.5 font-black text-[var(--admin-text)]">{formatProductMoney(product.price)}</td>
                   <td className="px-4 py-3.5"><span className={`font-black ${product.stock <= 0 ? "text-rose-700 dark:text-rose-300" : product.stock <= 5 ? "text-amber-700 dark:text-amber-200" : "text-[var(--admin-text)]"}`}>{product.stock}</span></td>
                   <td className="px-4 py-3.5">{product.isFeatured ? <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-500/30 bg-brand-500/10 px-2.5 py-1 text-[10px] font-black text-brand-400"><Star size={12} fill="currentColor" /> #{product.featuredSortOrder}</span> : <span className="text-xs text-[var(--admin-faint)]">—</span>}</td><td className="px-4 py-3.5"><AdminStatus value={product.isActive} /></td>
-                  <td className="px-5 py-3.5"><div className="flex justify-end gap-2"><button type="button" onClick={() => setEditing(product)} className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400" title="Izmeni proizvod"><Pencil size={14} /></button><button type="button" onClick={async () => { try { await setProductActive(product.id, !product.isActive); setRefreshKey((v) => v + 1); } catch (e) { setError(adminErrorMessage(e)); } }} className="h-8 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-[10px] font-black uppercase tracking-[0.08em] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400">{product.isActive ? "Deaktiviraj" : "Aktiviraj"}</button><button type="button" disabled={deletingProductId === product.id} onClick={async () => { const confirmed = window.confirm(`Trajno obrisati proizvod "${product.name}"?\n\nOvo se ne može poništiti.`); if (!confirmed) return; try { setDeletingProductId(product.id); setError(""); await deleteProductPermanently(product.id); setProducts((current) => current.filter((item) => item.id !== product.id)); } catch (e) { setError(adminErrorMessage(e)); } finally { setDeletingProductId(null); } }} className="grid h-8 w-8 place-items-center rounded-lg border border-rose-400/20 bg-rose-400/[0.035] text-rose-300 transition hover:bg-rose-400/[0.1] disabled:cursor-wait disabled:opacity-45" title="Trajno obriši proizvod" aria-label={`Trajno obriši ${product.name}`}><Trash2 size={14} /></button></div></td>
+                  <td className="px-5 py-3.5"><div className="flex justify-end gap-2"><button type="button" onClick={() => setEditing(product)} className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400" title="Izmeni proizvod"><Pencil size={14} /></button><button type="button" onClick={async () => { try { await setProductActive(product.id, !product.isActive); setRefreshKey((v) => v + 1); } catch (e) { setError(adminErrorMessage(e)); } }} className="h-8 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-[10px] font-black uppercase tracking-[0.08em] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400">{product.isActive ? "Deaktiviraj" : "Aktiviraj"}</button><button type="button" disabled={deletingProductId === product.id} onClick={async () => { const confirmed = window.confirm(`Trajno obrisati proizvod "${product.name}"?\n\nOvo se ne može poništiti.`); if (!confirmed) return; try { setDeletingProductId(product.id); setError(""); await deleteProductPermanently(product.id); setRefreshKey((v) => v + 1); } catch (e) { setError(adminErrorMessage(e)); } finally { setDeletingProductId(null); } }} className="grid h-8 w-8 place-items-center rounded-lg border border-rose-400/20 bg-rose-400/[0.035] text-rose-300 transition hover:bg-rose-400/[0.1] disabled:cursor-wait disabled:opacity-45" title="Trajno obriši proizvod" aria-label={`Trajno obriši ${product.name}`}><Trash2 size={14} /></button></div></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         {products.length === 0 ? <p className="p-10 text-center text-sm font-bold text-[var(--admin-muted)]">Nema proizvoda za izabrane filtere.</p> : null}
+        {total > 0 ? (
+          <div className="flex flex-col gap-3 border-t border-[var(--admin-border)] bg-[var(--admin-subtle)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs font-bold text-[var(--admin-muted)]">Prikazano {visibleStart}–{visibleEnd} od {total}</p>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page <= 1} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3 text-xs font-black text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400 disabled:cursor-not-allowed disabled:opacity-40"><ChevronLeft size={15} /> Prethodna</button>
+              <span className="min-w-[92px] text-center text-xs font-black text-[var(--admin-text)]">{page} / {totalPages}</span>
+              <button type="button" onClick={() => setPage((current) => Math.min(totalPages, current + 1))} disabled={page >= totalPages} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3 text-xs font-black text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400 disabled:cursor-not-allowed disabled:opacity-40">Sledeća <ChevronRight size={15} /></button>
+            </div>
+          </div>
+        ) : null}
       </AdminPanel>
     ) : null}
 
@@ -123,16 +175,18 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
   const [images, setImages] = useState<ProductImageRecord[]>([]);
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
   const [createdProductId, setCreatedProductId] = useState<number | null>(null);
+  const [originalStock, setOriginalStock] = useState<number | null>(null);
   const [loading, setLoading] = useState(Boolean(product));
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setLoading(false); return; }
+    if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setOriginalStock(null); setLoading(false); return; }
     Promise.all([getProductById(product.id), getProductImages(product.id)])
       .then(([details, productImages]) => {
         setForm({ sku: details.sku, name: details.name, price: details.price, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A", isFeatured: details.isFeatured ?? false, featuredSortOrder: details.featuredSortOrder ?? 0 });
+        setOriginalStock(details.stock);
         setVariants((details.variants ?? []).map((variant) => ({
           id: variant.id,
           sku: variant.sku,
@@ -141,6 +195,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           packageLabel: variant.packageLabel,
           price: variant.price,
           stock: variant.stock,
+          originalStock: variant.stock,
           sortOrder: variant.sortOrder,
           isNew: false,
         })));
@@ -179,7 +234,8 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
         targetProductId = created.id;
         setCreatedProductId(created.id);
       } else {
-        await updateProduct(targetProductId, {
+        const nextStock = Number(form.stock);
+        const productPayload: Parameters<typeof updateProduct>[1] = {
           sku: form.sku,
           name: form.name,
           price: form.price,
@@ -191,27 +247,46 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           fiscalTaxLabel: form.fiscalTaxLabel,
           isFeatured: form.isFeatured,
           featuredSortOrder: Number(form.featuredSortOrder),
-        });
-        await updateProductStock(targetProductId, Number(form.stock));
+        };
+        if (originalStock !== null && nextStock !== originalStock) {
+          productPayload.stock = nextStock;
+          productPayload.expectedStock = originalStock;
+        }
+        await updateProduct(targetProductId, productPayload);
+        if (productPayload.stock !== undefined) setOriginalStock(nextStock);
       }
 
       for (const [index, variant] of variants.entries()) {
-        const payload = {
+        if (variant.isNew) {
+          if (!variant.sku.trim()) continue;
+          const createdVariant = await createProductVariant(targetProductId, {
+            sku: variant.sku,
+            aroma: variant.aroma,
+            size: variant.size,
+            packageLabel: variant.packageLabel,
+            price: variant.price || form.price,
+            stock: Number(variant.stock),
+            sortOrder: index,
+          });
+          updateVariantLocal(variant.id, { id: createdVariant.id, stock: createdVariant.stock, originalStock: createdVariant.stock, isNew: false });
+          continue;
+        }
+
+        const payload: ProductVariantUpdatePayload = {
           sku: variant.sku,
           aroma: variant.aroma,
           size: variant.size,
           packageLabel: variant.packageLabel,
           price: variant.price || form.price,
-          stock: Number(variant.stock),
           sortOrder: index,
         };
-        if (variant.isNew) {
-          if (!variant.sku.trim()) continue;
-          const createdVariant = await createProductVariant(targetProductId, payload);
-          updateVariantLocal(variant.id, { id: createdVariant.id, isNew: false });
-        } else {
-          await updateProductVariant(targetProductId, variant.id, payload);
+        const nextVariantStock = Number(variant.stock);
+        if (variant.originalStock !== undefined && nextVariantStock !== variant.originalStock) {
+          payload.stock = nextVariantStock;
+          payload.expectedStock = variant.originalStock;
         }
+        await updateProductVariant(targetProductId, variant.id, payload);
+        if (payload.stock !== undefined) updateVariantLocal(variant.id, { originalStock: nextVariantStock });
       }
 
       if (pendingImages.length) {
@@ -271,12 +346,18 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     try {
       if (forcedSortOrder !== undefined) {
         const existingCover = images.find((image) => image.sortOrder === forcedSortOrder && image.displayTheme === displayTheme);
-        if (existingCover) {
-          await deleteProductImage(targetProductId, existingCover.id);
-          setImages((current) => current.filter((image) => image.id !== existingCover.id));
-        }
-        const image = await uploadProductImage(targetProductId, selected[0], form.name || product?.name || "", forcedSortOrder, displayTheme);
-        setImages((current) => [...current.filter((item) => !(item.sortOrder === forcedSortOrder && item.displayTheme === displayTheme)), image].sort((a, b) => a.sortOrder - b.sortOrder));
+        const image = await uploadProductImage(
+          targetProductId,
+          selected[0],
+          form.name || product?.name || "",
+          forcedSortOrder,
+          displayTheme,
+          existingCover?.id,
+        );
+        setImages((current) => [
+          ...current.filter((item) => item.id !== existingCover?.id && !(item.sortOrder === forcedSortOrder && item.displayTheme === displayTheme)),
+          image,
+        ].sort((a, b) => a.sortOrder - b.sortOrder));
       } else {
         for (const item of staged) {
           const image = await uploadProductImage(targetProductId, item.file, form.name || product?.name || "", item.sortOrder, item.displayTheme);

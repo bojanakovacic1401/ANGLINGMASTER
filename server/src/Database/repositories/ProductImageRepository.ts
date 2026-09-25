@@ -7,6 +7,8 @@ import {
 } from "mysql2/promise";
 import {
     CreateProductImageRecord,
+    FinalizeProductImageContext,
+    FinalizeProductImageResult,
     IProductImageRepository,
     ProductImageRecord
 } from "../../Domain/repositories/IProductImageRepository";
@@ -76,32 +78,85 @@ export class ProductImageRepository implements IProductImageRepository {
         return rows[0] ? this.mapRow(rows[0]) : null;
     }
 
-    /** Serialize upload retries, count validation, insert and cover update. */
-    public async finalizeAtomic(productId: number, uploadHash: string, maxCount: number,
-        promote: (count: number) => Promise<CreateProductImageRecord>): Promise<ProductImageRecord> {
+    /** Serialize upload retries, count validation, optional replacement, insert and cover update. */
+    public async finalizeAtomic(
+        productId: number,
+        uploadHash: string,
+        maxCount: number,
+        replaceImageId: number | undefined,
+        promote: (context: FinalizeProductImageContext) => Promise<CreateProductImageRecord>
+    ): Promise<FinalizeProductImageResult> {
         const connection = await this.db.getConnection();
         try {
             await connection.beginTransaction();
-            const [products] = await connection.query<RowDataPacket[]>('SELECT product_id FROM product WHERE product_id = ? FOR UPDATE', [productId]);
+            const [products] = await connection.query<RowDataPacket[]>(
+                'SELECT product_id FROM product WHERE product_id = ? FOR UPDATE',
+                [productId]
+            );
             if (!products.length) throw new HttpError(404, 'Product not found.');
-            const [existing] = await connection.query<ImageRow[]>('SELECT * FROM product_images WHERE upload_token_hash = ? AND product_id = ?', [uploadHash, productId]);
-            if (existing[0]) { await connection.commit(); return this.mapRow(existing[0]); }
-            const [counts] = await connection.query<CountRow[]>('SELECT COUNT(*) AS total FROM product_images WHERE product_id = ?', [productId]);
+
+            const [existing] = await connection.query<ImageRow[]>(
+                'SELECT * FROM product_images WHERE upload_token_hash = ? AND product_id = ?',
+                [uploadHash, productId]
+            );
+            if (existing[0]) {
+                await connection.commit();
+                return { image: this.mapRow(existing[0]), replaced: null };
+            }
+
+            let replacingRow: ImageRow | null = null;
+            if (replaceImageId !== undefined) {
+                const [replacementRows] = await connection.query<ImageRow[]>(
+                    'SELECT * FROM product_images WHERE product_image_id = ? AND product_id = ? FOR UPDATE',
+                    [replaceImageId, productId]
+                );
+                replacingRow = replacementRows[0] ?? null;
+                if (!replacingRow) {
+                    throw new HttpError(409, 'The image being replaced changed or no longer exists. Reload the product and try again.');
+                }
+            }
+
+            const [counts] = await connection.query<CountRow[]>(
+                'SELECT COUNT(*) AS total FROM product_images WHERE product_id = ?',
+                [productId]
+            );
             const count = Number(counts[0].total);
-            if (count >= maxCount) throw new HttpError(409, `A product can have at most ${maxCount} images.`);
-            const input = await promote(count);
+            if (count >= maxCount && !replacingRow) {
+                throw new HttpError(409, `A product can have at most ${maxCount} images.`);
+            }
+
+            const replacing = replacingRow ? this.mapRow(replacingRow) : null;
+            const input = await promote({ count, replacing });
             const [insert] = await connection.query<ResultSetHeader>(
                 `INSERT INTO product_images(product_id, storage_key, image_url, content_type, size_bytes, alt_text, sort_order, display_theme, upload_token_hash)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [productId, input.storageKey, input.imageUrl, input.contentType, input.sizeBytes, input.altText, input.sortOrder, input.displayTheme, uploadHash]);
+                [productId, input.storageKey, input.imageUrl, input.contentType, input.sizeBytes, input.altText, input.sortOrder, input.displayTheme, uploadHash]
+            );
+
+            if (replacingRow) {
+                const [removed] = await connection.query<ResultSetHeader>(
+                    'DELETE FROM product_images WHERE product_image_id = ? AND product_id = ?',
+                    [replacingRow.product_image_id, productId]
+                );
+                if (removed.affectedRows !== 1) {
+                    throw new HttpError(409, 'The image being replaced changed. Reload the product and try again.');
+                }
+            }
+
             await this.refreshCover(connection, productId);
-            const [rows] = await connection.query<ImageRow[]>('SELECT * FROM product_images WHERE product_image_id = ?', [insert.insertId]);
+            const [rows] = await connection.query<ImageRow[]>(
+                'SELECT * FROM product_images WHERE product_image_id = ?',
+                [insert.insertId]
+            );
             if (!rows[0]) throw new Error('Finalized image could not be loaded.');
-            await connection.commit(); return this.mapRow(rows[0]);
+            await connection.commit();
+            return { image: this.mapRow(rows[0]), replaced: replacing };
         } catch (error) {
             try { await connection.rollback(); } catch { /* Preserve original error; commit outcome may be unknown. */ }
             throw error;
-        } finally { connection.release(); }
+        } finally {
+            connection.release();
+        }
     }
 
     public async list(productId: number): Promise<ProductImageRecord[]> {

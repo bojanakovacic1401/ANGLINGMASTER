@@ -1,0 +1,226 @@
+diff --git a/client/src/features/admin/admin.service.ts b/client/src/features/admin/admin.service.ts
+index 489ebc6..6446157 100644
+--- a/client/src/features/admin/admin.service.ts
++++ b/client/src/features/admin/admin.service.ts
+@@ -369,7 +369,7 @@ export async function getAdminAuditLogs(params?: Record<string, string | number
+ }
+ 
+ export async function getProductById(id: number) {
+-  const { data } = await api.get<{ product: AdminProduct & { description: string | null; shortDescription: string | null } }>(`/products/${id}`);
++  const { data } = await api.get<{ product: AdminProduct & { description: string | null; shortDescription: string | null } }>(`/admin/products/${id}`);
+   return data.product;
+ }
+ 
+@@ -416,7 +416,7 @@ export async function deactivateProductVariant(productId: number, variantId: num
+ }
+ 
+ export async function getProductImages(productId: number) {
+-  const { data } = await api.get<{ images: ProductImageRecord[] }>(`/products/${productId}/images`);
++  const { data } = await api.get<{ images: ProductImageRecord[] }>(`/admin/products/${productId}/images`);
+   return data.images;
+ }
+ 
+diff --git a/server/src/Services/ProductImageService.ts b/server/src/Services/ProductImageService.ts
+index 8444ab9..a254c01 100644
+--- a/server/src/Services/ProductImageService.ts
++++ b/server/src/Services/ProductImageService.ts
+@@ -51,10 +51,13 @@ export class ProductImageService {
+         private storage: IStorageProvider
+     ) {}
+ 
+-    public async list(productId: number): Promise<ProductImageRecord[]> {
++    public async list(
++        productId: number,
++        includeInactive = false
++    ): Promise<ProductImageRecord[]> {
+         this.validateId(productId, "product id");
+ 
+-        const product = await this.products.findById(productId, false);
++        const product = await this.products.findById(productId, includeInactive);
+ 
+         if (!product) {
+             throw new HttpError(404, "Product not found.");
+diff --git a/server/src/WebAPI/controllers/AdminController.ts b/server/src/WebAPI/controllers/AdminController.ts
+index 0d3d322..c08db91 100644
+--- a/server/src/WebAPI/controllers/AdminController.ts
++++ b/server/src/WebAPI/controllers/AdminController.ts
+@@ -17,10 +17,14 @@ import { ShipmentStatus } from "../../Domain/enums/Shipping";
+ import { UserRole } from "../../Domain/enums/UserRole";
+ import { HttpError } from "../../Middleware/errorMiddleware";
+ import { AdminService } from "../../Services/AdminService";
++import { ProductService } from "../../Services/ProductService";
++import { ProductImageService } from "../../Services/ProductImageService";
+ 
+ export class AdminController {
+     public constructor(
+-        private adminService: AdminService
++        private adminService: AdminService,
++        private productService: ProductService,
++        private productImageService: ProductImageService
+     ) {}
+ 
+     public dashboard = async (
+@@ -192,6 +196,40 @@ export class AdminController {
+         }
+     };
+ 
++    public product = async (
++        req: Request,
++        res: Response,
++        next: NextFunction
++    ): Promise<void> => {
++        try {
++            const product = await this.productService.getById(
++                Number(req.params.productId),
++                true
++            );
++
++            res.status(200).json({ product });
++        } catch (error) {
++            next(error);
++        }
++    };
++
++    public productImages = async (
++        req: Request,
++        res: Response,
++        next: NextFunction
++    ): Promise<void> => {
++        try {
++            const images = await this.productImageService.list(
++                Number(req.params.productId),
++                true
++            );
++
++            res.status(200).json({ images });
++        } catch (error) {
++            next(error);
++        }
++    };
++
+     public setProductActive = async (
+         req: Request,
+         res: Response,
+diff --git a/server/src/WebAPI/routes/adminRoutes.ts b/server/src/WebAPI/routes/adminRoutes.ts
+index 6ea0350..7091420 100644
+--- a/server/src/WebAPI/routes/adminRoutes.ts
++++ b/server/src/WebAPI/routes/adminRoutes.ts
+@@ -11,6 +11,7 @@ import {
+     validateAdminOrderListRequest,
+     validateAdminPaymentListRequest,
+     validateAdminProductActiveRequest,
++    validateAdminProductIdRequest,
+     validateAdminProductListRequest,
+     validateAdminRefundListRequest,
+     validateAdminShipmentListRequest,
+@@ -78,6 +79,18 @@ export function createAdminRoutes(
+         controller.products
+     );
+ 
++    router.get(
++        "/products/:productId",
++        validateRequest(validateAdminProductIdRequest),
++        controller.product
++    );
++
++    router.get(
++        "/products/:productId/images",
++        validateRequest(validateAdminProductIdRequest),
++        controller.productImages
++    );
++
+     router.patch(
+         "/products/:productId/active",
+         validateRequest(validateAdminProductActiveRequest),
+diff --git a/server/src/WebAPI/validation/requestSchemas.ts b/server/src/WebAPI/validation/requestSchemas.ts
+index bce97ef..14ee2d5 100644
+--- a/server/src/WebAPI/validation/requestSchemas.ts
++++ b/server/src/WebAPI/validation/requestSchemas.ts
+@@ -1857,6 +1857,12 @@ export const validateAdminProductListRequest: RequestValidator = (req) => {
+     return issues;
+ };
+ 
++export const validateAdminProductIdRequest: RequestValidator = (req) => {
++    const issues: ValidationIssue[] = [];
++    positiveRouteId(req, "productId", issues);
++    return issues;
++};
++
+ export const validateAdminProductActiveRequest: RequestValidator = (req) => {
+     const issues: ValidationIssue[] = [];
+     positiveRouteId(req, "productId", issues);
+diff --git a/server/src/index.ts b/server/src/index.ts
+index 6593b7f..c49ff0b 100644
+--- a/server/src/index.ts
++++ b/server/src/index.ts
+@@ -330,7 +330,11 @@ const accountManagementController =
+     new AccountManagementController(accountService);
+ 
+ const adminController =
+-    new AdminController(adminService);
++    new AdminController(
++        adminService,
++        productService,
++        productImageService
++    );
+ 
+ const reconciliationController =
+     new ReconciliationController(
+diff --git a/server/tests/security-fixes.integration.test.ts b/server/tests/security-fixes.integration.test.ts
+index 509bd63..5ac9028 100644
+--- a/server/tests/security-fixes.integration.test.ts
++++ b/server/tests/security-fixes.integration.test.ts
+@@ -401,6 +401,53 @@ securityTest("valid owners and MFA admins retain access; other customers do not"
+         assert.equal((await request(path, {token: other.accessToken})).response.status, 404, path);
+     }
+ });
++securityTest("inactive products remain hidden publicly but are editable through admin detail routes", async () => {
++    const productId = await createProduct(7);
++    const admin = await createIdentity("admin");
++    const customer = await createIdentity();
++
++    await db.execute(
++        "UPDATE product SET is_active = FALSE WHERE product_id = ?",
++        [productId]
++    );
++
++    assert.equal(
++        (await request(`/api/products/${productId}`)).response.status,
++        404
++    );
++    assert.equal(
++        (await request(`/api/products/${productId}/images`)).response.status,
++        404
++    );
++
++    for (const path of [
++        `/api/admin/products/${productId}`,
++        `/api/admin/products/${productId}/images`
++    ]) {
++        assert.equal(
++            (await request(path, { token: customer.accessToken })).response.status,
++            403,
++            path
++        );
++        assert.equal(
++            (await request(path, { token: admin.accessToken })).response.status,
++            200,
++            path
++        );
++    }
++
++    const detail = await request(`/api/admin/products/${productId}`, {
++        token: admin.accessToken
++    });
++    assert.equal(detail.json.product.id, productId);
++    assert.equal(detail.json.product.isActive, false);
++
++    const images = await request(`/api/admin/products/${productId}/images`, {
++        token: admin.accessToken
++    });
++    assert.deepEqual(images.json.images, []);
++});
++
+ securityTest("eight simultaneous guest checkouts admit exactly three temporary reservations", async () => {
+     const productId = await createProduct(30), body = guestBody(productId);
+     const results = await Promise.all(Array.from({length: 8}, () => guestCheckout(body)));

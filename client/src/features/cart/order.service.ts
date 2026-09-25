@@ -64,8 +64,8 @@ export async function createOrder(payload: CheckoutPayload, idempotencyKey: stri
 
 export type UserOrderSummary = { total: number; active: number; delivered: number };
 
-export async function getMyOrders(page = 1, pageSize = 30, signal?: AbortSignal) {
-  const { data } = await api.get<{ orders: OrderRecord[]; page: number; pageSize: number; summary?: UserOrderSummary; accountId?: number }>("/orders/my", {
+export async function getMyOrders(page = 1, pageSize = 30, signal?: AbortSignal, client: AxiosInstance = api) {
+  const { data } = await client.get<{ orders: OrderRecord[]; page: number; pageSize: number; summary?: UserOrderSummary; accountId?: number }>("/orders/my", {
     params: { page, pageSize },
     signal,
   });

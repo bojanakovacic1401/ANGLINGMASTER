@@ -5,6 +5,7 @@ import { Container } from "@/components/layout/Container";
 import { PageHero } from "@/components/layout/PageHero";
 import { useAuthStore } from "@/features/auth/auth.store";
 import { checkoutErrorMessage, getMyOrders, type OrderRecord } from "@/features/cart/order.service";
+import { withSessionScope } from "@/services/api";
 import { formatPrice } from "@/utils/formatPrice";
 
 const statusLabels: Record<string, string> = {
@@ -36,17 +37,46 @@ export function OrdersPage() {
   const focusedOrderReference = searchParams.get("order")?.trim() || createdReference;
 
   useEffect(() => {
-    if (!user) {
+    const accountId = user?.id;
+    if (!accountId) {
+      setOrders([]);
+      setError(null);
+      setLoading(true);
       navigate("/prijava", { replace: true, state: { from: "/nalog/porudzbine" } });
       return;
     }
+
+    const controller = new AbortController();
     let active = true;
-    getMyOrders(1, 30)
-      .then((result) => active && setOrders(result.orders))
-      .catch((reason) => active && setError(checkoutErrorMessage(reason)))
-      .finally(() => active && setLoading(false));
-    return () => { active = false; };
-  }, [navigate, user]);
+
+    // Never leave the previous account's orders on screen while the new
+    // account is being checked/fetched. The request itself is also bound to
+    // the expected authenticated account under the cross-tab auth lock.
+    setOrders([]);
+    setError(null);
+    setLoading(true);
+
+    void withSessionScope(accountId, (client) => getMyOrders(1, 30, controller.signal, client))
+      .then((result) => {
+        if (!active || controller.signal.aborted || useAuthStore.getState().user?.id !== accountId) return;
+        if ((result.accountId !== undefined && result.accountId !== accountId) || result.orders.some((order) => order.userId !== accountId)) {
+          throw new Error("Nalog je promenjen u drugom tabu. Osveži stranicu i pokušaj ponovo.");
+        }
+        setOrders(result.orders);
+      })
+      .catch((reason) => {
+        if (!active || controller.signal.aborted || useAuthStore.getState().user?.id !== accountId) return;
+        setError(checkoutErrorMessage(reason));
+      })
+      .finally(() => {
+        if (active && !controller.signal.aborted && useAuthStore.getState().user?.id === accountId) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [navigate, user?.id]);
 
   return (
     <>

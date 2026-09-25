@@ -1,0 +1,631 @@
+--- a/client/src/features/admin/admin.service.ts
++++ b/client/src/features/admin/admin.service.ts
+@@ -248,6 +248,11 @@
+   sortOrder?: number;
+ };
+ 
++export type ProductVariantUpdatePayload = Partial<ProductVariantPayload> & {
++  isActive?: boolean;
++  expectedStock?: number;
++};
++
+ export async function getAdminDashboard(signal?: AbortSignal) {
+   const { data } = await api.get<{ metrics: AdminDashboardMetrics }>("/admin/dashboard", { signal });
+   return data.metrics;
+@@ -370,13 +375,13 @@
+   return data.product;
+ }
+ 
+-export async function updateProduct(id: number, payload: Partial<Omit<ProductPayload, "stock">>) {
++export async function updateProduct(id: number, payload: Partial<ProductPayload> & { expectedStock?: number }) {
+   const { data } = await api.patch<{ product: AdminProduct }>(`/products/${id}`, payload);
+   return data.product;
+ }
+ 
+-export async function updateProductStock(id: number, stock: number) {
+-  await api.patch(`/products/${id}/stock`, { stock });
++export async function updateProductStock(id: number, stock: number, expectedStock: number) {
++  await api.patch(`/products/${id}/stock`, { stock, expectedStock });
+ }
+ 
+ 
+@@ -398,7 +403,7 @@
+   return data.variant;
+ }
+ 
+-export async function updateProductVariant(productId: number, variantId: number, payload: Partial<ProductVariantPayload> & { isActive?: boolean }) {
++export async function updateProductVariant(productId: number, variantId: number, payload: ProductVariantUpdatePayload) {
+   const { data } = await api.patch<{ product: AdminProduct }>(`/products/${productId}/variants/${variantId}`, payload);
+   return data.product;
+ }
+--- a/client/src/features/admin/pages/AdminProductsPage.tsx
++++ b/client/src/features/admin/pages/AdminProductsPage.tsx
+@@ -12,17 +12,17 @@
+   getProductImages,
+   setProductActive,
+   updateProduct,
+-  updateProductStock,
+   updateProductVariant,
+   uploadProductImage,
+   type AdminProduct,
+   type AdminProductVariant,
+   type ProductImageRecord,
++  type ProductVariantUpdatePayload,
+ } from "@/features/admin/admin.service";
+ import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
+ 
+ const emptyForm = { sku: "", name: "", price: "", shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A", isFeatured: false, featuredSortOrder: 0 };
+-type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean };
++type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean; originalStock?: number };
+ type ImageTheme = "light" | "dark" | "shared" | "featured";
+ type PendingImage = { id: string; file: File; previewUrl: string; sortOrder: number; displayTheme: ImageTheme };
+ const emptyVariant = (): VariantDraft => ({ id: -Date.now(), sku: "", aroma: null, size: null, packageLabel: null, price: "", stock: 0, sortOrder: 0, isNew: true });
+@@ -123,16 +123,18 @@
+   const [images, setImages] = useState<ProductImageRecord[]>([]);
+   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
+   const [createdProductId, setCreatedProductId] = useState<number | null>(null);
++  const [originalStock, setOriginalStock] = useState<number | null>(null);
+   const [loading, setLoading] = useState(Boolean(product));
+   const [saving, setSaving] = useState(false);
+   const [uploading, setUploading] = useState(false);
+   const [error, setError] = useState("");
+ 
+   useEffect(() => {
+-    if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setLoading(false); return; }
++    if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setOriginalStock(null); setLoading(false); return; }
+     Promise.all([getProductById(product.id), getProductImages(product.id)])
+       .then(([details, productImages]) => {
+         setForm({ sku: details.sku, name: details.name, price: details.price, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A", isFeatured: details.isFeatured ?? false, featuredSortOrder: details.featuredSortOrder ?? 0 });
++        setOriginalStock(details.stock);
+         setVariants((details.variants ?? []).map((variant) => ({
+           id: variant.id,
+           sku: variant.sku,
+@@ -141,6 +143,7 @@
+           packageLabel: variant.packageLabel,
+           price: variant.price,
+           stock: variant.stock,
++          originalStock: variant.stock,
+           sortOrder: variant.sortOrder,
+           isNew: false,
+         })));
+@@ -179,7 +182,8 @@
+         targetProductId = created.id;
+         setCreatedProductId(created.id);
+       } else {
+-        await updateProduct(targetProductId, {
++        const nextStock = Number(form.stock);
++        const productPayload: Parameters<typeof updateProduct>[1] = {
+           sku: form.sku,
+           name: form.name,
+           price: form.price,
+@@ -191,27 +195,46 @@
+           fiscalTaxLabel: form.fiscalTaxLabel,
+           isFeatured: form.isFeatured,
+           featuredSortOrder: Number(form.featuredSortOrder),
+-        });
+-        await updateProductStock(targetProductId, Number(form.stock));
++        };
++        if (originalStock !== null && nextStock !== originalStock) {
++          productPayload.stock = nextStock;
++          productPayload.expectedStock = originalStock;
++        }
++        await updateProduct(targetProductId, productPayload);
++        if (productPayload.stock !== undefined) setOriginalStock(nextStock);
+       }
+ 
+       for (const [index, variant] of variants.entries()) {
+-        const payload = {
++        if (variant.isNew) {
++          if (!variant.sku.trim()) continue;
++          const createdVariant = await createProductVariant(targetProductId, {
++            sku: variant.sku,
++            aroma: variant.aroma,
++            size: variant.size,
++            packageLabel: variant.packageLabel,
++            price: variant.price || form.price,
++            stock: Number(variant.stock),
++            sortOrder: index,
++          });
++          updateVariantLocal(variant.id, { id: createdVariant.id, stock: createdVariant.stock, originalStock: createdVariant.stock, isNew: false });
++          continue;
++        }
++
++        const payload: ProductVariantUpdatePayload = {
+           sku: variant.sku,
+           aroma: variant.aroma,
+           size: variant.size,
+           packageLabel: variant.packageLabel,
+           price: variant.price || form.price,
+-          stock: Number(variant.stock),
+           sortOrder: index,
+         };
+-        if (variant.isNew) {
+-          if (!variant.sku.trim()) continue;
+-          const createdVariant = await createProductVariant(targetProductId, payload);
+-          updateVariantLocal(variant.id, { id: createdVariant.id, isNew: false });
+-        } else {
+-          await updateProductVariant(targetProductId, variant.id, payload);
++        const nextVariantStock = Number(variant.stock);
++        if (variant.originalStock !== undefined && nextVariantStock !== variant.originalStock) {
++          payload.stock = nextVariantStock;
++          payload.expectedStock = variant.originalStock;
+         }
++        await updateProductVariant(targetProductId, variant.id, payload);
++        if (payload.stock !== undefined) updateVariantLocal(variant.id, { originalStock: nextVariantStock });
+       }
+ 
+       if (pendingImages.length) {
+--- a/server/src/Database/repositories/ProductRepository.ts
++++ b/server/src/Database/repositories/ProductRepository.ts
+@@ -3,6 +3,7 @@
+     CreateProductInput,
+     CreateProductVariantInput,
+     IProductRepository,
++    StockAwareUpdateResult,
+     UpdateProductDetailsInput,
+     UpdateProductVariantInput
+ } from "../../Domain/repositories/IProductRepository";
+@@ -119,23 +120,45 @@
+         return this.hydrate(rows.map((row) => this.mapRowToProduct(row)), false);
+     }
+ 
+-    public async updateDetails(id: number, product: UpdateProductDetailsInput): Promise<boolean> {
++    public async updateDetails(id: number, product: UpdateProductDetailsInput): Promise<StockAwareUpdateResult> {
+         const connection = await this.db.getConnection();
+         try {
+             await connection.beginTransaction();
+-            const [result] = await connection.query<ResultSetHeader>(
++            const [rows] = await connection.query<(RowDataPacket & { stock: number })[]>(
++                `SELECT stock FROM product WHERE product_id = ? LIMIT 1 FOR UPDATE`,
++                [id]
++            );
++            if (!rows.length) {
++                await connection.rollback();
++                return "not_found";
++            }
++            if (product.stock !== undefined && Number(rows[0].stock) !== product.expectedStock) {
++                await connection.rollback();
++                return "stock_conflict";
++            }
++
++            const stockAssignment = product.stock === undefined ? "" : ", stock = ?";
++            const values: Array<string | number | boolean | null> = [
++                product.sku, product.name, product.price, product.description, product.shortDescription,
++                product.image, product.shippingWeightGrams, product.category, product.fiscalTaxLabel,
++                product.isFeatured, product.featuredSortOrder
++            ];
++            if (product.stock !== undefined) values.push(product.stock);
++            values.push(id);
++
++            await connection.query<ResultSetHeader>(
+                 `UPDATE product
+                  SET sku = ?, product_name = ?, product_price = ?, product_description = ?, product_short_description = ?,
+                      product_image = ?, shipping_weight_grams = ?, product_category = ?, fiscal_tax_label = ?,
+-                     is_featured = ?, featured_sort_order = ?
++                     is_featured = ?, featured_sort_order = ?${stockAssignment}
+                  WHERE product_id = ?`,
+-                [product.sku, product.name, product.price, product.description, product.shortDescription, product.image, product.shippingWeightGrams, product.category, product.fiscalTaxLabel, product.isFeatured, product.featuredSortOrder, id]
++                values
+             );
+             if (product.categories?.length) {
+                 await this.setCategoriesWithConnection(connection, id, product.categories);
+             }
+             await connection.commit();
+-            return result.affectedRows > 0;
++            return "updated";
+         } catch (error) {
+             await connection.rollback();
+             throw error;
+@@ -144,12 +167,39 @@
+         }
+     }
+ 
+-    public async updateStock(id: number, stock: number): Promise<boolean> {
+-        const [result] = await this.db.query<ResultSetHeader>(
+-            `UPDATE product SET stock = ? WHERE product_id = ? AND is_active = TRUE`,
+-            [stock, id]
+-        );
+-        return result.affectedRows > 0;
++    public async updateStock(id: number, stock: number, expectedStock: number): Promise<StockAwareUpdateResult> {
++        const connection = await this.db.getConnection();
++        try {
++            await connection.beginTransaction();
++            const [rows] = await connection.query<(RowDataPacket & { stock: number })[]>(
++                `SELECT stock
++                 FROM product
++                 WHERE product_id = ? AND is_active = TRUE
++                 LIMIT 1
++                 FOR UPDATE`,
++                [id]
++            );
++            if (!rows.length) {
++                await connection.rollback();
++                return "not_found";
++            }
++            if (Number(rows[0].stock) !== expectedStock) {
++                await connection.rollback();
++                return "stock_conflict";
++            }
++
++            await connection.query<ResultSetHeader>(
++                `UPDATE product SET stock = ? WHERE product_id = ?`,
++                [stock, id]
++            );
++            await connection.commit();
++            return "updated";
++        } catch (error) {
++            await connection.rollback();
++            throw error;
++        } finally {
++            connection.release();
++        }
+     }
+ 
+     public async setCategories(id: number, categories: string[]): Promise<void> {
+@@ -196,34 +246,57 @@
+         return this.mapVariant(rows[0]);
+     }
+ 
+-    public async updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<boolean> {
+-        const [existing] = await this.db.query<VariantRow[]>(
+-            `SELECT variant_id, product_id, sku, aroma, size_label, package_label, price, stock,
+-                    is_active, sort_order, created_at, updated_at
+-             FROM product_variants WHERE variant_id = ? AND product_id = ? LIMIT 1`,
+-            [variantId, productId]
+-        );
+-        if (!existing.length) return false;
+-        const current = existing[0];
+-        const [result] = await this.db.query<ResultSetHeader>(
+-            `UPDATE product_variants
+-             SET sku = ?, aroma = ?, size_label = ?, package_label = ?, price = ?, stock = ?,
+-                 is_active = ?, sort_order = ?
+-             WHERE variant_id = ? AND product_id = ?`,
+-            [
+-                variant.sku ?? current.sku,
+-                variant.aroma === undefined ? current.aroma : variant.aroma,
+-                variant.size === undefined ? current.size_label : variant.size,
+-                variant.packageLabel === undefined ? current.package_label : variant.packageLabel,
+-                variant.price ?? current.price,
+-                variant.stock ?? current.stock,
+-                variant.isActive === undefined ? Boolean(current.is_active) : variant.isActive,
+-                variant.sortOrder ?? current.sort_order,
+-                variantId,
+-                productId
+-            ]
+-        );
+-        return result.affectedRows > 0;
++    public async updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<StockAwareUpdateResult> {
++        const connection = await this.db.getConnection();
++        try {
++            await connection.beginTransaction();
++            const [rows] = await connection.query<(RowDataPacket & { stock: number })[]>(
++                `SELECT stock
++                 FROM product_variants
++                 WHERE variant_id = ? AND product_id = ?
++                 LIMIT 1
++                 FOR UPDATE`,
++                [variantId, productId]
++            );
++            if (!rows.length) {
++                await connection.rollback();
++                return "not_found";
++            }
++            if (variant.stock !== undefined && Number(rows[0].stock) !== variant.expectedStock) {
++                await connection.rollback();
++                return "stock_conflict";
++            }
++
++            const assignments: string[] = [];
++            const values: Array<string | number | boolean | null> = [];
++            const add = (column: string, value: string | number | boolean | null): void => {
++                assignments.push(`${column} = ?`);
++                values.push(value);
++            };
++
++            if (variant.sku !== undefined) add("sku", variant.sku);
++            if (variant.aroma !== undefined) add("aroma", variant.aroma);
++            if (variant.size !== undefined) add("size_label", variant.size);
++            if (variant.packageLabel !== undefined) add("package_label", variant.packageLabel);
++            if (variant.price !== undefined) add("price", variant.price);
++            if (variant.stock !== undefined) add("stock", variant.stock);
++            if (variant.isActive !== undefined) add("is_active", variant.isActive);
++            if (variant.sortOrder !== undefined) add("sort_order", variant.sortOrder);
++
++            if (assignments.length) {
++                await connection.query<ResultSetHeader>(
++                    `UPDATE product_variants SET ${assignments.join(", ")} WHERE variant_id = ? AND product_id = ?`,
++                    [...values, variantId, productId]
++                );
++            }
++            await connection.commit();
++            return "updated";
++        } catch (error) {
++            await connection.rollback();
++            throw error;
++        } finally {
++            connection.release();
++        }
+     }
+ 
+     public async deactivateVariant(productId: number, variantId: number): Promise<boolean> {
+--- a/server/src/Domain/repositories/IProductRepository.ts
++++ b/server/src/Domain/repositories/IProductRepository.ts
+@@ -30,6 +30,8 @@
+     fiscalTaxLabel: string;
+     isFeatured: boolean;
+     featuredSortOrder: number;
++    stock?: number;
++    expectedStock?: number;
+ };
+ 
+ export type CreateProductVariantInput = {
+@@ -45,18 +47,21 @@
+ 
+ export type UpdateProductVariantInput = Partial<CreateProductVariantInput> & {
+     isActive?: boolean;
++    expectedStock?: number;
+ };
+ 
++export type StockAwareUpdateResult = "updated" | "not_found" | "stock_conflict";
++
+ export interface IProductRepository {
+     create(product: CreateProductInput): Promise<Product>;
+     findById(id: number, includeInactive?: boolean): Promise<Product | null>;
+     findByCategory(category: string): Promise<Product[]>;
+     findAll(limit?: number, offset?: number): Promise<Product[]>;
+-    updateDetails(id: number, product: UpdateProductDetailsInput): Promise<boolean>;
+-    updateStock(id: number, stock: number): Promise<boolean>;
++    updateDetails(id: number, product: UpdateProductDetailsInput): Promise<StockAwareUpdateResult>;
++    updateStock(id: number, stock: number, expectedStock: number): Promise<StockAwareUpdateResult>;
+     setCategories(id: number, categories: string[]): Promise<void>;
+     createVariant(productId: number, variant: CreateProductVariantInput): Promise<ProductVariant>;
+-    updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<boolean>;
++    updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<StockAwareUpdateResult>;
+     deactivateVariant(productId: number, variantId: number): Promise<boolean>;
+     search(searchTerm: string, limit?: number): Promise<Product[]>;
+     deactivate(id: number): Promise<boolean>;
+--- a/server/src/Services/ProductService.ts
++++ b/server/src/Services/ProductService.ts
+@@ -75,7 +75,7 @@
+ 
+     public async updateDetails(
+         id: number,
+-        input: Partial<Omit<CreateProductInput, "stock">>
++        input: Partial<Omit<CreateProductInput, "stock">> & { stock?: number; expectedStock?: number }
+     ): Promise<Product> {
+         this.validateId(id);
+         const current = await this.productRepository.findById(id, true);
+@@ -104,7 +104,18 @@
+ 
+         const description = input.description === undefined ? current.description : input.description?.trim() || null;
+         const shortDescription = input.shortDescription === undefined ? current.shortDescription : input.shortDescription?.trim() || null;
+-        const updated = await this.productRepository.updateDetails(id, {
++        let stock: number | undefined;
++        let expectedStock: number | undefined;
++        if (input.stock !== undefined) {
++            stock = Number(input.stock);
++            expectedStock = Number(input.expectedStock);
++            if (!Number.isInteger(stock) || stock < 0) throw new HttpError(400, "Invalid stock.");
++            if (!Number.isInteger(expectedStock) || expectedStock < 0) throw new HttpError(400, "Invalid expected stock.");
++        } else if (input.expectedStock !== undefined) {
++            throw new HttpError(400, "Expected stock requires a stock change.");
++        }
++
++        const result = await this.productRepository.updateDetails(id, {
+             sku,
+             name,
+             price,
+@@ -116,17 +127,26 @@
+             categories,
+             fiscalTaxLabel,
+             isFeatured,
+-            featuredSortOrder
++            featuredSortOrder,
++            stock,
++            expectedStock
+         });
+-        if (!updated) throw new HttpError(404, "Product not found.");
++        if (result === "not_found") throw new HttpError(404, "Product not found.");
++        if (result === "stock_conflict") {
++            throw new HttpError(409, "Lager se promenio od otvaranja editora. Osveži proizvod i ponovi izmenu zalihe.");
++        }
+         return this.getById(id, true);
+     }
+ 
+-    public async updateStock(id: number, stock: number): Promise<void> {
++    public async updateStock(id: number, stock: number, expectedStock: number): Promise<void> {
+         this.validateId(id);
+         if (!Number.isInteger(stock) || stock < 0) throw new HttpError(400, "Invalid stock.");
+-        const updated = await this.productRepository.updateStock(id, stock);
+-        if (!updated) throw new HttpError(404, "Product not found.");
++        if (!Number.isInteger(expectedStock) || expectedStock < 0) throw new HttpError(400, "Invalid expected stock.");
++        const result = await this.productRepository.updateStock(id, stock, expectedStock);
++        if (result === "not_found") throw new HttpError(404, "Product not found.");
++        if (result === "stock_conflict") {
++            throw new HttpError(409, "Lager se promenio od otvaranja editora. Osveži proizvod i ponovi izmenu zalihe.");
++        }
+     }
+ 
+     public async setCategories(id: number, categories: string[]): Promise<Product> {
+@@ -148,8 +168,11 @@
+         this.validateId(id);
+         this.validateId(variantId);
+         const normalized = this.normalizeVariant(input, true);
+-        const updated = await this.productRepository.updateVariant(id, variantId, normalized);
+-        if (!updated) throw new HttpError(404, "Product variant not found.");
++        const result = await this.productRepository.updateVariant(id, variantId, normalized);
++        if (result === "not_found") throw new HttpError(404, "Product variant not found.");
++        if (result === "stock_conflict") {
++            throw new HttpError(409, "Lager varijante se promenio od otvaranja editora. Osveži proizvod i ponovi izmenu zalihe.");
++        }
+         return this.getById(id, true);
+     }
+ 
+@@ -214,6 +237,14 @@
+             const stock = Number(input.stock);
+             if (!Number.isInteger(stock) || stock < 0) throw new HttpError(400, "Invalid variant stock.");
+             output.stock = stock;
++            if (partial) {
++                const rawExpectedStock = "expectedStock" in input ? input.expectedStock : undefined;
++                const expectedStock = Number(rawExpectedStock);
++                if (!Number.isInteger(expectedStock) || expectedStock < 0) throw new HttpError(400, "Invalid expected variant stock.");
++                output.expectedStock = expectedStock;
++            }
++        } else if (partial && "expectedStock" in input && input.expectedStock !== undefined) {
++            throw new HttpError(400, "Expected variant stock requires a stock change.");
+         }
+         if (input.sortOrder !== undefined) {
+             if (!Number.isInteger(input.sortOrder) || input.sortOrder < 0 || input.sortOrder > 10_000) throw new HttpError(400, "Invalid variant sort order.");
+--- a/server/src/WebAPI/controllers/ProductController.ts
++++ b/server/src/WebAPI/controllers/ProductController.ts
+@@ -88,7 +88,8 @@
+             const id = Number(singleParam(req.params.id, "product id"));
+             await this.productService.updateStock(
+                 id,
+-                Number(req.body.stock)
++                Number(req.body.stock),
++                Number(req.body.expectedStock)
+             );
+             res.status(204).send();
+         } catch (error) {
+--- a/server/src/WebAPI/validation/requestSchemas.ts
++++ b/server/src/WebAPI/validation/requestSchemas.ts
+@@ -723,7 +723,7 @@
+     rejectUnknownKeys(
+         "body",
+         body,
+-        ["sku", "name", "price", "description", "shortDescription", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
++        ["sku", "name", "price", "description", "shortDescription", "stock", "expectedStock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
+         issues
+     );
+ 
+@@ -742,6 +742,10 @@
+         max: 600,
+         nullable: true
+     });
++    optionalInteger("body", body, "stock", issues, 0, 4_294_967_295);
++    optionalInteger("body", body, "expectedStock", issues, 0, 4_294_967_295);
++    if (body.stock !== undefined && body.expectedStock === undefined) issues.push(issue("body", "expectedStock", "Expected stock is required when changing product stock."));
++    if (body.stock === undefined && body.expectedStock !== undefined) issues.push(issue("body", "expectedStock", "Expected stock can only be sent with a stock change."));
+     optionalInteger("body", body, "shippingWeightGrams", issues, 1, 31_500);
+     optionalString("body", body, "category", issues, { min: 1, max: 80 });
+     optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
+@@ -761,8 +765,9 @@
+     const body = bodyObject(req, issues);
+     if (!body) return issues;
+ 
+-    rejectUnknownKeys("body", body, ["stock"], issues);
++    rejectUnknownKeys("body", body, ["stock", "expectedStock"], issues);
+     requiredInteger("body", body, "stock", issues, 0, 4_294_967_295);
++    requiredInteger("body", body, "expectedStock", issues, 0, 4_294_967_295);
+ 
+     return issues;
+ };
+@@ -836,12 +841,15 @@
+     if (partial) positiveRouteId(req, "variantId", issues);
+     const body = bodyObject(req, issues);
+     if (!body) return issues;
+-    rejectUnknownKeys("body", body, ["sku", "aroma", "size", "packageLabel", "price", "stock", "sortOrder", "isActive"], issues);
++    rejectUnknownKeys("body", body, ["sku", "aroma", "size", "packageLabel", "price", "stock", "expectedStock", "sortOrder", "isActive"], issues);
+     if (partial && Object.keys(body).length === 0) issues.push(issue("body", "", "At least one variant field is required."));
+     if (partial) {
+         optionalString("body", body, "sku", issues, { pattern: SKU_PATTERN });
+         optionalString("body", body, "price", issues, { pattern: MONEY_PATTERN });
+         optionalInteger("body", body, "stock", issues, 0, 4_294_967_295);
++        optionalInteger("body", body, "expectedStock", issues, 0, 4_294_967_295);
++        if (body.stock !== undefined && body.expectedStock === undefined) issues.push(issue("body", "expectedStock", "Expected stock is required when changing variant stock."));
++        if (body.stock === undefined && body.expectedStock !== undefined) issues.push(issue("body", "expectedStock", "Expected stock can only be sent with a stock change."));
+     } else {
+         requiredString("body", body, "sku", issues, { pattern: SKU_PATTERN });
+         requiredString("body", body, "price", issues, { pattern: MONEY_PATTERN });
+--- a/server/tests/security.integration.test.ts
++++ b/server/tests/security.integration.test.ts
+@@ -639,3 +639,88 @@
+     });
+     assert.equal(revoked.response.status, 401);
+ });
++
++securityTest("admin product save rejects stale stock and does not restore sold quantity", async () => {
++    const admin = await createIdentity("admin", true);
++    const productId = await createProduct(10);
++    const [before] = await db.execute<(RowDataPacket & { product_name: string })[]>(
++        `SELECT product_name FROM product WHERE product_id = ?`,
++        [productId]
++    );
++
++    // The editor originally loaded 10, then a checkout consumed two units.
++    await db.execute(`UPDATE product SET stock = 8 WHERE product_id = ?`, [productId]);
++
++    const stale = await request(`/api/products/${productId}`, {
++        method: "PATCH",
++        token: admin.accessToken,
++        body: { name: "Stale editor name", stock: 12, expectedStock: 10 }
++    });
++    assert.equal(stale.response.status, 409, JSON.stringify(stale.json));
++
++    const [afterConflict] = await db.execute<(RowDataPacket & { stock: number; product_name: string })[]>(
++        `SELECT stock, product_name FROM product WHERE product_id = ?`,
++        [productId]
++    );
++    assert.equal(Number(afterConflict[0].stock), 8);
++    assert.equal(afterConflict[0].product_name, before[0].product_name);
++
++    const fresh = await request(`/api/products/${productId}`, {
++        method: "PATCH",
++        token: admin.accessToken,
++        body: { name: "Fresh editor name", stock: 12, expectedStock: 8 }
++    });
++    assert.equal(fresh.response.status, 200, JSON.stringify(fresh.json));
++
++    const [afterFreshUpdate] = await db.execute<(RowDataPacket & { stock: number; product_name: string })[]>(
++        `SELECT stock, product_name FROM product WHERE product_id = ?`,
++        [productId]
++    );
++    assert.equal(Number(afterFreshUpdate[0].stock), 12);
++    assert.equal(afterFreshUpdate[0].product_name, "Fresh editor name");
++});
++
++securityTest("variant metadata save preserves concurrent stock and stale stock edits return 409", async () => {
++    const admin = await createIdentity("admin", true);
++    const productId = await createProduct(20);
++    const label = nextLabel("variant");
++    const [created] = await db.execute<ResultSetHeader>(
++        `INSERT INTO product_variants
++            (product_id, sku, aroma, size_label, package_label, price, stock, is_active, sort_order)
++         VALUES (?, ?, 'test', '8mm', '50g', '1000.00', 10, TRUE, 0)`,
++        [productId, label.slice(0, 80)]
++    );
++    const variantId = created.insertId;
++
++    // Simulate stock consumption after the editor loaded the variant at 10.
++    await db.execute(`UPDATE product_variants SET stock = 8 WHERE variant_id = ?`, [variantId]);
++
++    const metadataOnly = await request(`/api/products/${productId}/variants/${variantId}`, {
++        method: "PATCH",
++        token: admin.accessToken,
++        body: { price: "1100.00" }
++    });
++    assert.equal(metadataOnly.response.status, 200, JSON.stringify(metadataOnly.json));
++
++    const [afterMetadata] = await db.execute<(RowDataPacket & { stock: number; price: string })[]>(
++        `SELECT stock, price FROM product_variants WHERE variant_id = ?`,
++        [variantId]
++    );
++    assert.equal(Number(afterMetadata[0].stock), 8);
++    assert.equal(String(afterMetadata[0].price), "1100.00");
++
++    // A second stock change makes the editor's expected value stale.
++    await db.execute(`UPDATE product_variants SET stock = 7 WHERE variant_id = ?`, [variantId]);
++    const staleStock = await request(`/api/products/${productId}/variants/${variantId}`, {
++        method: "PATCH",
++        token: admin.accessToken,
++        body: { stock: 12, expectedStock: 8 }
++    });
++    assert.equal(staleStock.response.status, 409, JSON.stringify(staleStock.json));
++
++    const [afterConflict] = await db.execute<(RowDataPacket & { stock: number })[]>(
++        `SELECT stock FROM product_variants WHERE variant_id = ?`,
++        [variantId]
++    );
++    assert.equal(Number(afterConflict[0].stock), 7);
++});

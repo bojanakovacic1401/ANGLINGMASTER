@@ -1,5 +1,6 @@
 export const POSTA_CC_MAX_WEIGHT_GRAMS = 31_500;
 export const POSTA_CC_MAX_VALUE_RSD = 50_000;
+export const POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD = 5_000;
 
 function onePercentCeilRsd(valueRsd: number) {
   return Math.ceil(valueRsd) / 100;
@@ -17,6 +18,7 @@ function baseCodPackageRsd(weightGrams: number) {
 export function calculatePostaCcCodShipping(subtotalRsd: number, weightGrams: number) {
   if (subtotalRsd <= 0) return 0;
   if (weightGrams < 1 || weightGrams > POSTA_CC_MAX_WEIGHT_GRAMS || subtotalRsd > POSTA_CC_MAX_VALUE_RSD) return null;
+  if (subtotalRsd >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD) return 0;
 
   const base = baseCodPackageRsd(weightGrams);
   const declaredValueFee = subtotalRsd <= 6_500 ? 65 : onePercentCeilRsd(subtotalRsd);

@@ -23,9 +23,25 @@ export type CreateProductImageRecord = {
     displayTheme: "light" | "dark" | "shared" | "featured";
 };
 
+export type FinalizeProductImageContext = {
+    count: number;
+    replacing: ProductImageRecord | null;
+};
+
+export type FinalizeProductImageResult = {
+    image: ProductImageRecord;
+    replaced: ProductImageRecord | null;
+};
+
 export interface IProductImageRepository {
     findByStorageKey(storageKey: string): Promise<ProductImageRecord | null>;
-    finalizeAtomic(productId: number, uploadHash: string, maxCount: number, promote: (count: number) => Promise<CreateProductImageRecord>): Promise<ProductImageRecord>;
+    finalizeAtomic(
+        productId: number,
+        uploadHash: string,
+        maxCount: number,
+        replaceImageId: number | undefined,
+        promote: (context: FinalizeProductImageContext) => Promise<CreateProductImageRecord>
+    ): Promise<FinalizeProductImageResult>;
     add(input: CreateProductImageRecord): Promise<ProductImageRecord>;
     list(productId: number): Promise<ProductImageRecord[]>;
     listMany(productIds: number[]): Promise<ProductImageRecord[]>;

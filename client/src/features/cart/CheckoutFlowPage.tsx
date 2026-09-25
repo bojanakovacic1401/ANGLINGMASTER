@@ -1,5 +1,5 @@
 import { Banknote, CheckCircle2, PackageOpen, ShoppingBag, Trash2, Truck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
@@ -15,7 +15,7 @@ import { CartItemRow } from "./components/CartItemRow";
 import { CheckoutChoice } from "./components/CheckoutChoice";
 import { CheckoutSteps } from "./components/CheckoutSteps";
 import { OrderSummary } from "./components/OrderSummary";
-import { calculatePostaCcCodShipping, POSTA_CC_MAX_VALUE_RSD, POSTA_CC_MAX_WEIGHT_GRAMS } from "./postaCcShipping";
+import { calculatePostaCcCodShipping, POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD, POSTA_CC_MAX_VALUE_RSD, POSTA_CC_MAX_WEIGHT_GRAMS } from "./postaCcShipping";
 import checkoutHeroDark from "@/assets/lifestyle/cart-hero-dark.png";
 import checkoutHeroLight from "@/assets/lifestyle/cart-hero-light.png";
 
@@ -45,24 +45,34 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   const { products: cartProducts, loading: cartLoading, error: cartError, missingItems, retry: retryCart } = useCartProducts(items);
 
   const checkout = useCheckoutStore();
-  const updateCheckout = useCheckoutStore((state) => state.update);
+  const bindCheckoutAccount = useCheckoutStore((state) => state.bindAccount);
   const resetCheckout = useCheckoutStore((state) => state.reset);
   const [activeStep, setActiveStep] = useState(initialStep);
   const submittingRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<CreatedOrder | null>(null);
+  const renderedAccountRef = useRef<number | null | undefined>(undefined);
 
-  useEffect(() => {
-    if (!user) return;
-    updateCheckout({
-      firstName: checkout.firstName || user.name,
-      lastName: checkout.lastName || user.lastname,
-      email: checkout.email || user.email,
-    });
-    // Only fill empty identity fields from the authenticated account.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+  useLayoutEffect(() => {
+    const nextAccountId = user?.id ?? null;
+    const accountChanged = renderedAccountRef.current !== undefined && renderedAccountRef.current !== nextAccountId;
+
+    // The checkout form belongs to one authenticated account (or the guest
+    // scope). useLayoutEffect clears stale identity/address data before the
+    // switched account is painted, while submit also verifies the scope.
+    bindCheckoutAccount(
+      nextAccountId,
+      user ? { firstName: user.name, lastName: user.lastname, email: user.email } : undefined,
+    );
+    renderedAccountRef.current = nextAccountId;
+
+    if (accountChanged) {
+      setSubmitError(null);
+      setCompletedOrder(null);
+      setActiveStep(initialStep);
+    }
+  }, [bindCheckoutAccount, initialStep, user?.id, user?.name, user?.lastname, user?.email]);
 
 
   const itemCount = cartProducts.reduce((sum, item) => sum + item.quantity, 0);
@@ -85,8 +95,18 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     }
 
     if (cartLoading || cartError || missingItems.length) { setSubmitError("Sačekaj da se sve stavke korpe uspešno učitaju."); return; }
+    const expectedAccountId = user?.id ?? null;
+    const currentCheckout = useCheckoutStore.getState();
+    if (!currentCheckout.scopeReady || currentCheckout.accountId !== expectedAccountId) {
+      bindCheckoutAccount(
+        expectedAccountId,
+        user ? { firstName: user.name, lastName: user.lastname, email: user.email } : undefined,
+      );
+      setSubmitError("Nalog je promenjen u drugom tabu. Proveri podatke za dostavu pre poručivanja.");
+      return;
+    }
     const expectedCart = useCartStore.getState();
-    const validationError = validateCheckout(checkout, items.length, hasStockProblem, subtotal, totalWeightGrams);
+    const validationError = validateCheckout(currentCheckout, items.length, hasStockProblem, subtotal, totalWeightGrams);
     if (validationError) {
       setSubmitError(validationError);
       return;
@@ -103,16 +123,16 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
         })),
         paymentMethod: "cash" as const,
         shippingMethod: "delivery" as const,
-        customerName: `${checkout.firstName.trim()} ${checkout.lastName.trim()}`.trim(),
-        customerEmail: checkout.email.trim(),
-        customerPhone: checkout.phone.trim(),
-        addressLine: checkout.address.trim(),
-        city: checkout.city.trim(),
-        postalCode: checkout.postalCode.trim(),
+        customerName: `${currentCheckout.firstName.trim()} ${currentCheckout.lastName.trim()}`.trim(),
+        customerEmail: currentCheckout.email.trim(),
+        customerPhone: currentCheckout.phone.trim(),
+        addressLine: currentCheckout.address.trim(),
+        city: currentCheckout.city.trim(),
+        postalCode: currentCheckout.postalCode.trim(),
         countryCode: "RS" as const,
         termsAccepted: true as const,
       };
-      const created = await submitCheckout(payload, user?.id ?? null, expectedCart);
+      const created = await submitCheckout(payload, expectedAccountId, expectedCart);
 
       try { sessionStorage.setItem("angling-master-last-order-reference", created.order.orderNumber); } catch { /* Order is already complete. */ }
       resetCheckout();
@@ -247,9 +267,9 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                   icon={<Truck size={20} />}
                   title="Pošta Srbije – CC / otkupni paket"
                   description={`Dostava na adresu · ukupna masa ${(totalWeightGrams / 1000).toFixed(2)} kg`}
-                  trailing={shippingUnavailable ? <strong className="text-sm text-rose-500">Nije dostupno</strong> : <strong className="text-sm text-[var(--text)]">{shipping.toFixed(2)} RSD</strong>}
+                  trailing={shippingUnavailable ? <strong className="text-sm text-rose-500">Nije dostupno</strong> : <strong className="text-sm text-[var(--text)]">{shipping === 0 && subtotal >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD ? "Besplatno" : `${shipping.toFixed(2)} RSD`}</strong>}
                 />
-                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Poštarina se odmah obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.</p>
+                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Za robu u vrednosti od 5.000 RSD i više dostava je besplatna. Ispod tog praga poštarina se obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.</p>
               </section>
 
               <section className="checkout-panel p-5 sm:p-6">

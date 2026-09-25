@@ -639,3 +639,88 @@ securityTest("admin downgrade and session revocation take effect immediately", a
     });
     assert.equal(revoked.response.status, 401);
 });
+
+securityTest("admin product save rejects stale stock and does not restore sold quantity", async () => {
+    const admin = await createIdentity("admin", true);
+    const productId = await createProduct(10);
+    const [before] = await db.execute<(RowDataPacket & { product_name: string })[]>(
+        `SELECT product_name FROM product WHERE product_id = ?`,
+        [productId]
+    );
+
+    // The editor originally loaded 10, then a checkout consumed two units.
+    await db.execute(`UPDATE product SET stock = 8 WHERE product_id = ?`, [productId]);
+
+    const stale = await request(`/api/products/${productId}`, {
+        method: "PATCH",
+        token: admin.accessToken,
+        body: { name: "Stale editor name", stock: 12, expectedStock: 10 }
+    });
+    assert.equal(stale.response.status, 409, JSON.stringify(stale.json));
+
+    const [afterConflict] = await db.execute<(RowDataPacket & { stock: number; product_name: string })[]>(
+        `SELECT stock, product_name FROM product WHERE product_id = ?`,
+        [productId]
+    );
+    assert.equal(Number(afterConflict[0].stock), 8);
+    assert.equal(afterConflict[0].product_name, before[0].product_name);
+
+    const fresh = await request(`/api/products/${productId}`, {
+        method: "PATCH",
+        token: admin.accessToken,
+        body: { name: "Fresh editor name", stock: 12, expectedStock: 8 }
+    });
+    assert.equal(fresh.response.status, 200, JSON.stringify(fresh.json));
+
+    const [afterFreshUpdate] = await db.execute<(RowDataPacket & { stock: number; product_name: string })[]>(
+        `SELECT stock, product_name FROM product WHERE product_id = ?`,
+        [productId]
+    );
+    assert.equal(Number(afterFreshUpdate[0].stock), 12);
+    assert.equal(afterFreshUpdate[0].product_name, "Fresh editor name");
+});
+
+securityTest("variant metadata save preserves concurrent stock and stale stock edits return 409", async () => {
+    const admin = await createIdentity("admin", true);
+    const productId = await createProduct(20);
+    const label = nextLabel("variant");
+    const [created] = await db.execute<ResultSetHeader>(
+        `INSERT INTO product_variants
+            (product_id, sku, aroma, size_label, package_label, price, stock, is_active, sort_order)
+         VALUES (?, ?, 'test', '8mm', '50g', '1000.00', 10, TRUE, 0)`,
+        [productId, label.slice(0, 80)]
+    );
+    const variantId = created.insertId;
+
+    // Simulate stock consumption after the editor loaded the variant at 10.
+    await db.execute(`UPDATE product_variants SET stock = 8 WHERE variant_id = ?`, [variantId]);
+
+    const metadataOnly = await request(`/api/products/${productId}/variants/${variantId}`, {
+        method: "PATCH",
+        token: admin.accessToken,
+        body: { price: "1100.00" }
+    });
+    assert.equal(metadataOnly.response.status, 200, JSON.stringify(metadataOnly.json));
+
+    const [afterMetadata] = await db.execute<(RowDataPacket & { stock: number; price: string })[]>(
+        `SELECT stock, price FROM product_variants WHERE variant_id = ?`,
+        [variantId]
+    );
+    assert.equal(Number(afterMetadata[0].stock), 8);
+    assert.equal(String(afterMetadata[0].price), "1100.00");
+
+    // A second stock change makes the editor's expected value stale.
+    await db.execute(`UPDATE product_variants SET stock = 7 WHERE variant_id = ?`, [variantId]);
+    const staleStock = await request(`/api/products/${productId}/variants/${variantId}`, {
+        method: "PATCH",
+        token: admin.accessToken,
+        body: { stock: 12, expectedStock: 8 }
+    });
+    assert.equal(staleStock.response.status, 409, JSON.stringify(staleStock.json));
+
+    const [afterConflict] = await db.execute<(RowDataPacket & { stock: number })[]>(
+        `SELECT stock FROM product_variants WHERE variant_id = ?`,
+        [variantId]
+    );
+    assert.equal(Number(afterConflict[0].stock), 7);
+});

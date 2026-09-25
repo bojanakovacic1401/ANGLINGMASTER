@@ -78,7 +78,11 @@ export class ProductImageController {
                 productId,
                 {
                     contentType: req.body?.contentType,
-                    contentLength: Number(req.body?.contentLength)
+                    contentLength: Number(req.body?.contentLength),
+                    replaceImageId:
+                        req.body?.replaceImageId === undefined
+                            ? undefined
+                            : Number(req.body.replaceImageId)
                 }
             );
 

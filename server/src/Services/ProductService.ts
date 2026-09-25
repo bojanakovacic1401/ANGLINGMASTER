@@ -75,7 +75,7 @@ export class ProductService {
 
     public async updateDetails(
         id: number,
-        input: Partial<Omit<CreateProductInput, "stock">>
+        input: Partial<Omit<CreateProductInput, "stock">> & { stock?: number; expectedStock?: number }
     ): Promise<Product> {
         this.validateId(id);
         const current = await this.productRepository.findById(id, true);
@@ -104,7 +104,18 @@ export class ProductService {
 
         const description = input.description === undefined ? current.description : input.description?.trim() || null;
         const shortDescription = input.shortDescription === undefined ? current.shortDescription : input.shortDescription?.trim() || null;
-        const updated = await this.productRepository.updateDetails(id, {
+        let stock: number | undefined;
+        let expectedStock: number | undefined;
+        if (input.stock !== undefined) {
+            stock = Number(input.stock);
+            expectedStock = Number(input.expectedStock);
+            if (!Number.isInteger(stock) || stock < 0) throw new HttpError(400, "Invalid stock.");
+            if (!Number.isInteger(expectedStock) || expectedStock < 0) throw new HttpError(400, "Invalid expected stock.");
+        } else if (input.expectedStock !== undefined) {
+            throw new HttpError(400, "Expected stock requires a stock change.");
+        }
+
+        const result = await this.productRepository.updateDetails(id, {
             sku,
             name,
             price,
@@ -116,17 +127,26 @@ export class ProductService {
             categories,
             fiscalTaxLabel,
             isFeatured,
-            featuredSortOrder
+            featuredSortOrder,
+            stock,
+            expectedStock
         });
-        if (!updated) throw new HttpError(404, "Product not found.");
+        if (result === "not_found") throw new HttpError(404, "Product not found.");
+        if (result === "stock_conflict") {
+            throw new HttpError(409, "Lager se promenio od otvaranja editora. Osveži proizvod i ponovi izmenu zalihe.");
+        }
         return this.getById(id, true);
     }
 
-    public async updateStock(id: number, stock: number): Promise<void> {
+    public async updateStock(id: number, stock: number, expectedStock: number): Promise<void> {
         this.validateId(id);
         if (!Number.isInteger(stock) || stock < 0) throw new HttpError(400, "Invalid stock.");
-        const updated = await this.productRepository.updateStock(id, stock);
-        if (!updated) throw new HttpError(404, "Product not found.");
+        if (!Number.isInteger(expectedStock) || expectedStock < 0) throw new HttpError(400, "Invalid expected stock.");
+        const result = await this.productRepository.updateStock(id, stock, expectedStock);
+        if (result === "not_found") throw new HttpError(404, "Product not found.");
+        if (result === "stock_conflict") {
+            throw new HttpError(409, "Lager se promenio od otvaranja editora. Osveži proizvod i ponovi izmenu zalihe.");
+        }
     }
 
     public async setCategories(id: number, categories: string[]): Promise<Product> {
@@ -148,8 +168,11 @@ export class ProductService {
         this.validateId(id);
         this.validateId(variantId);
         const normalized = this.normalizeVariant(input, true);
-        const updated = await this.productRepository.updateVariant(id, variantId, normalized);
-        if (!updated) throw new HttpError(404, "Product variant not found.");
+        const result = await this.productRepository.updateVariant(id, variantId, normalized);
+        if (result === "not_found") throw new HttpError(404, "Product variant not found.");
+        if (result === "stock_conflict") {
+            throw new HttpError(409, "Lager varijante se promenio od otvaranja editora. Osveži proizvod i ponovi izmenu zalihe.");
+        }
         return this.getById(id, true);
     }
 
@@ -214,6 +237,14 @@ export class ProductService {
             const stock = Number(input.stock);
             if (!Number.isInteger(stock) || stock < 0) throw new HttpError(400, "Invalid variant stock.");
             output.stock = stock;
+            if (partial) {
+                const rawExpectedStock = "expectedStock" in input ? input.expectedStock : undefined;
+                const expectedStock = Number(rawExpectedStock);
+                if (!Number.isInteger(expectedStock) || expectedStock < 0) throw new HttpError(400, "Invalid expected variant stock.");
+                output.expectedStock = expectedStock;
+            }
+        } else if (partial && "expectedStock" in input && input.expectedStock !== undefined) {
+            throw new HttpError(400, "Expected variant stock requires a stock change.");
         }
         if (input.sortOrder !== undefined) {
             if (!Number.isInteger(input.sortOrder) || input.sortOrder < 0 || input.sortOrder > 10_000) throw new HttpError(400, "Invalid variant sort order.");

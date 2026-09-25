@@ -7,7 +7,7 @@ const esbuild = require('esbuild');
 const root = path.resolve(__dirname, '..');
 let code;
 before(async () => {
- const result = await esbuild.build({stdin:{contents:`export * from './src/features/cart/cart.store'; export * from './src/features/cart/checkoutSubmission'; export * from './src/services/api'; export * from './src/features/products/product.service';`,resolveDir:root,loader:'ts'},tsconfig:path.join(root,'tsconfig.app.json'),bundle:true,write:false,platform:'node',format:'cjs',define:{'import.meta.env.VITE_API_BASE_URL':'"https://api.example.test/api"'},plugins:[{name:'test-transport',setup(build){
+ const result = await esbuild.build({stdin:{contents:`export * from './src/features/cart/cart.store'; export * from './src/features/cart/checkout.store'; export * from './src/features/cart/checkoutSubmission'; export * from './src/services/api'; export * from './src/features/auth/account.service'; export * from './src/features/products/product.service'; export * from './src/features/cart/postaCcShipping';`,resolveDir:root,loader:'ts'},tsconfig:path.join(root,'tsconfig.app.json'),bundle:true,write:false,platform:'node',format:'cjs',define:{'import.meta.env.VITE_API_BASE_URL':'"https://api.example.test/api"'},plugins:[{name:'test-transport',setup(build){
   build.onResolve({filter:/^axios$/},()=>({path:'axios-adapter',namespace:'test'}));
   build.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`import axios from ${JSON.stringify(path.join(root,'node_modules/axios/index.js'))}; const originalCreate=axios.create.bind(axios); axios.create=(options)=>{const client=originalCreate(options); client.defaults.adapter=globalThis.__adapter; return client;}; export default axios;`,resolveDir:root,loader:'js'}));
  }}]}); code=result.outputFiles[0].text;
@@ -110,3 +110,36 @@ test('stale rendered payload cannot clear newer cart items even with a fresh sto
  await assert.rejects(()=>a.submitCheckout(body(),1,a.readCartSnapshot()),/Korpa je promenjena/);
  assert.equal(backend.orders.size,0);assert.equal(a.readCartSnapshot().items.length,2);
 });
+
+test('free shipping starts at exactly 5,000 RSD while carrier limits still apply',async()=>{
+ const env=environment(c=>response(c,{})),a=env.tab();
+ assert.equal(a.calculatePostaCcCodShipping(4999.99,2000),572.73);
+ assert.equal(a.calculatePostaCcCodShipping(5000,2000),0);
+ assert.equal(a.calculatePostaCcCodShipping(5000.01,2000),0);
+ assert.equal(a.calculatePostaCcCodShipping(5000,31501),null);
+ assert.equal(a.calculatePostaCcCodShipping(50000.01,2000),null);
+});
+
+test('checkout form is reset when its account scope changes',async()=>{
+ const env=environment(c=>response(c,{})),a=env.tab();
+ a.useCheckoutStore.getState().bindAccount(1,{firstName:'Ana',lastName:'A',email:'ana@example.invalid'});
+ a.useCheckoutStore.getState().update({phone:'060111111',address:'Adresa A 1',city:'Novi Sad',postalCode:'21000',termsAccepted:true});
+ a.useCheckoutStore.getState().bindAccount(2,{firstName:'Boris',lastName:'B',email:'boris@example.invalid'});
+ const state=a.useCheckoutStore.getState();
+ assert.equal(state.accountId,2);assert.equal(state.firstName,'Boris');assert.equal(state.email,'boris@example.invalid');
+ assert.equal(state.phone,'');assert.equal(state.address,'');assert.equal(state.city,'');assert.equal(state.postalCode,'');assert.equal(state.termsAccepted,false);
+});
+
+test('profile update is refused before PATCH when another account owns the session',async()=>{
+ let currentId=2,patches=0;
+ const adapter=async c=>{
+  if(c.url==='/auth/me')return response(c,{user:{id:currentId}});
+  if(c.url==='/account/profile'&&String(c.method).toLowerCase()==='patch'){patches++;return response(c,{user:{id:currentId,name:'B',lastname:'B',username:'b',email:'b@example.invalid',avatarUrl:null,role:'user',emailVerifiedAt:null,mfaEnabled:false}});}
+  return response(c,{});
+ };
+ const env=environment(adapter),a=env.tab();
+ await assert.rejects(()=>a.updateProfile(1,{name:'Stari nalog'}),/Nalog je promenjen/);
+ assert.equal(patches,0);
+ await a.updateProfile(2,{name:'Novi nalog'});assert.equal(patches,1);
+});
+

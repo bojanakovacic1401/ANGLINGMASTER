@@ -1,0 +1,152 @@
+diff --git a/client/src/features/cart/CheckoutFlowPage.tsx b/client/src/features/cart/CheckoutFlowPage.tsx
+index 9144775..51db1a8 100644
+--- a/client/src/features/cart/CheckoutFlowPage.tsx
++++ b/client/src/features/cart/CheckoutFlowPage.tsx
+@@ -15,7 +15,7 @@ import { CartItemRow } from "./components/CartItemRow";
+ import { CheckoutChoice } from "./components/CheckoutChoice";
+ import { CheckoutSteps } from "./components/CheckoutSteps";
+ import { OrderSummary } from "./components/OrderSummary";
+-import { calculatePostaCcCodShipping, POSTA_CC_MAX_VALUE_RSD, POSTA_CC_MAX_WEIGHT_GRAMS } from "./postaCcShipping";
++import { calculatePostaCcCodShipping, POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD, POSTA_CC_MAX_VALUE_RSD, POSTA_CC_MAX_WEIGHT_GRAMS } from "./postaCcShipping";
+ import checkoutHeroDark from "@/assets/lifestyle/cart-hero-dark.png";
+ import checkoutHeroLight from "@/assets/lifestyle/cart-hero-light.png";
+ 
+@@ -267,9 +267,9 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number })
+                   icon={<Truck size={20} />}
+                   title="Pošta Srbije – CC / otkupni paket"
+                   description={`Dostava na adresu · ukupna masa ${(totalWeightGrams / 1000).toFixed(2)} kg`}
+-                  trailing={shippingUnavailable ? <strong className="text-sm text-rose-500">Nije dostupno</strong> : <strong className="text-sm text-[var(--text)]">{shipping.toFixed(2)} RSD</strong>}
++                  trailing={shippingUnavailable ? <strong className="text-sm text-rose-500">Nije dostupno</strong> : <strong className="text-sm text-[var(--text)]">{shipping === 0 && subtotal >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD ? "Besplatno" : `${shipping.toFixed(2)} RSD`}</strong>}
+                 />
+-                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Poštarina se odmah obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.</p>
++                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Za robu u vrednosti od 5.000 RSD i više dostava je besplatna. Ispod tog praga poštarina se obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.</p>
+               </section>
+ 
+               <section className="checkout-panel p-5 sm:p-6">
+diff --git a/client/src/features/cart/components/OrderSummary.tsx b/client/src/features/cart/components/OrderSummary.tsx
+index 5aa81f1..18eee19 100644
+--- a/client/src/features/cart/components/OrderSummary.tsx
++++ b/client/src/features/cart/components/OrderSummary.tsx
+@@ -19,7 +19,7 @@ export function OrderSummary({ subtotal, shipping, onContinue, actionLabel, load
+       <div className="my-4 h-px bg-[var(--border)]" />
+       <dl className="space-y-3 text-sm">
+         <div className="flex items-center justify-between gap-4"><dt className="text-[var(--text-muted)]">Ukupno proizvodi</dt><dd className="font-bold text-[var(--text)]">{formatPrice(subtotal)}</dd></div>
+-        <div className="flex items-center justify-between gap-4"><dt className="text-[var(--text-muted)]">Dostava</dt><dd className="font-bold text-[var(--text)]">{shippingUnavailable ? "Nije dostupno" : shipping === 0 ? "0 RSD" : formatPrice(shipping)}</dd></div>
++        <div className="flex items-center justify-between gap-4"><dt className="text-[var(--text-muted)]">Dostava</dt><dd className="font-bold text-[var(--text)]">{shippingUnavailable ? "Nije dostupno" : shipping === 0 ? "Besplatno" : formatPrice(shipping)}</dd></div>
+       </dl>
+       <div className="my-5 h-px bg-[var(--border)]" />
+       <div className="flex items-end justify-between gap-4"><span className="text-base font-black text-[var(--text)]">Ukupno za plaćanje</span><span className="text-2xl font-black text-brand-500 sm:text-3xl">{formatPrice(total)}</span></div>
+diff --git a/client/src/features/cart/postaCcShipping.ts b/client/src/features/cart/postaCcShipping.ts
+index 5cfc421..87d6c96 100644
+--- a/client/src/features/cart/postaCcShipping.ts
++++ b/client/src/features/cart/postaCcShipping.ts
+@@ -1,5 +1,6 @@
+ export const POSTA_CC_MAX_WEIGHT_GRAMS = 31_500;
+ export const POSTA_CC_MAX_VALUE_RSD = 50_000;
++export const POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD = 5_000;
+ 
+ function onePercentCeilRsd(valueRsd: number) {
+   return Math.ceil(valueRsd) / 100;
+@@ -17,6 +18,7 @@ function baseCodPackageRsd(weightGrams: number) {
+ export function calculatePostaCcCodShipping(subtotalRsd: number, weightGrams: number) {
+   if (subtotalRsd <= 0) return 0;
+   if (weightGrams < 1 || weightGrams > POSTA_CC_MAX_WEIGHT_GRAMS || subtotalRsd > POSTA_CC_MAX_VALUE_RSD) return null;
++  if (subtotalRsd >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD) return 0;
+ 
+   const base = baseCodPackageRsd(weightGrams);
+   const declaredValueFee = subtotalRsd <= 6_500 ? 65 : onePercentCeilRsd(subtotalRsd);
+diff --git a/client/tests/concurrency.cjs b/client/tests/concurrency.cjs
+index e0ffd3d..9ec2616 100644
+--- a/client/tests/concurrency.cjs
++++ b/client/tests/concurrency.cjs
+@@ -7,7 +7,7 @@ const esbuild = require('esbuild');
+ const root = path.resolve(__dirname, '..');
+ let code;
+ before(async () => {
+- const result = await esbuild.build({stdin:{contents:`export * from './src/features/cart/cart.store'; export * from './src/features/cart/checkout.store'; export * from './src/features/cart/checkoutSubmission'; export * from './src/services/api'; export * from './src/features/auth/account.service'; export * from './src/features/products/product.service';`,resolveDir:root,loader:'ts'},tsconfig:path.join(root,'tsconfig.app.json'),bundle:true,write:false,platform:'node',format:'cjs',define:{'import.meta.env.VITE_API_BASE_URL':'"https://api.example.test/api"'},plugins:[{name:'test-transport',setup(build){
++ const result = await esbuild.build({stdin:{contents:`export * from './src/features/cart/cart.store'; export * from './src/features/cart/checkout.store'; export * from './src/features/cart/checkoutSubmission'; export * from './src/services/api'; export * from './src/features/auth/account.service'; export * from './src/features/products/product.service'; export * from './src/features/cart/postaCcShipping';`,resolveDir:root,loader:'ts'},tsconfig:path.join(root,'tsconfig.app.json'),bundle:true,write:false,platform:'node',format:'cjs',define:{'import.meta.env.VITE_API_BASE_URL':'"https://api.example.test/api"'},plugins:[{name:'test-transport',setup(build){
+   build.onResolve({filter:/^axios$/},()=>({path:'axios-adapter',namespace:'test'}));
+   build.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`import axios from ${JSON.stringify(path.join(root,'node_modules/axios/index.js'))}; const originalCreate=axios.create.bind(axios); axios.create=(options)=>{const client=originalCreate(options); client.defaults.adapter=globalThis.__adapter; return client;}; export default axios;`,resolveDir:root,loader:'js'}));
+  }}]}); code=result.outputFiles[0].text;
+@@ -111,6 +111,15 @@ test('stale rendered payload cannot clear newer cart items even with a fresh sto
+  assert.equal(backend.orders.size,0);assert.equal(a.readCartSnapshot().items.length,2);
+ });
+ 
++test('free shipping starts at exactly 5,000 RSD while carrier limits still apply',async()=>{
++ const env=environment(c=>response(c,{})),a=env.tab();
++ assert.equal(a.calculatePostaCcCodShipping(4999.99,2000),572.73);
++ assert.equal(a.calculatePostaCcCodShipping(5000,2000),0);
++ assert.equal(a.calculatePostaCcCodShipping(5000.01,2000),0);
++ assert.equal(a.calculatePostaCcCodShipping(5000,31501),null);
++ assert.equal(a.calculatePostaCcCodShipping(50000.01,2000),null);
++});
++
+ test('checkout form is reset when its account scope changes',async()=>{
+  const env=environment(c=>response(c,{})),a=env.tab();
+  a.useCheckoutStore.getState().bindAccount(1,{firstName:'Ana',lastName:'A',email:'ana@example.invalid'});
+diff --git a/server/src/Services/PostaCcShipping.ts b/server/src/Services/PostaCcShipping.ts
+index e4f5d77..a2a9063 100644
+--- a/server/src/Services/PostaCcShipping.ts
++++ b/server/src/Services/PostaCcShipping.ts
+@@ -3,6 +3,7 @@ import { HttpError } from "../Middleware/errorMiddleware";
+ const RSD = 100n;
+ const MAX_WEIGHT_GRAMS = 31_500;
+ const MAX_DECLARED_VALUE_MINOR = 5_000_000n; // 50,000 RSD
++export const POSTA_CC_FREE_SHIPPING_THRESHOLD_MINOR = 500_000n; // 5,000 RSD
+ 
+ function percentOneCeil(valueMinor: bigint): bigint {
+     return (valueMinor + 99n) / 100n;
+@@ -30,7 +31,12 @@ export function calculatePostaCcCodShippingMinor(subtotalMinor: bigint, weightGr
+         throw new HttpError(409, "Pošta Srbije CC/otkupni paket supports a declared value up to 50,000 RSD.");
+     }
+ 
++    // Validate the parcel even when the store absorbs the shipping cost.
++    // Free shipping changes what the buyer pays; it does not expand the
++    // carrier limits for weight or declared value.
+     const base = baseCodPackageMinor(weightGrams);
++    if (subtotalMinor >= POSTA_CC_FREE_SHIPPING_THRESHOLD_MINOR) return 0n;
++
+     const declaredValueFee = subtotalMinor <= 650_000n ? 65n * RSD : percentOneCeil(subtotalMinor);
+ 
+     // The COD money-transfer fee depends on the amount collected from the buyer.
+diff --git a/server/tests/concurrency.integration.test.ts b/server/tests/concurrency.integration.test.ts
+index 2ca34e6..c08d72b 100644
+--- a/server/tests/concurrency.integration.test.ts
++++ b/server/tests/concurrency.integration.test.ts
+@@ -511,6 +511,36 @@ securityTest('email exhausted lease is failed and a stale worker cannot overwrit
+   const [sent]=await db.query<RowDataPacket[]>('SELECT status,provider_message_id FROM email_outbox WHERE email_outbox_id=?',[insert.insertId]);assert.equal(sent[0].status,'sent');assert.equal(sent[0].provider_message_id,'correct-provider-id');
+  } finally {await m.pool.end();}
+ });
++securityTest('free shipping starts at exactly 5,000 RSD without bypassing carrier limits',async()=>{
++ const { calculatePostaCcCodShippingMinor }=await import('../src/Services/PostaCcShipping');
++ assert.equal(calculatePostaCcCodShippingMinor(499_999n,2_000),57_273n);
++ assert.equal(calculatePostaCcCodShippingMinor(500_000n,2_000),0n);
++ assert.equal(calculatePostaCcCodShippingMinor(500_001n,2_000),0n);
++ assert.throws(()=>calculatePostaCcCodShippingMinor(500_000n,31_501),/31\.5 kg/);
++ assert.throws(()=>calculatePostaCcCodShippingMinor(5_000_001n,2_000),/50,000 RSD/);
++});
++
++securityTest('cash delivery order persists zero shipping at the 5,000 RSD threshold',async()=>{
++ const identity=await createIdentity(),freeProductId=await createProduct(10),paidProductId=await createProduct(10);
++ const delivery=(productId:number,quantity:number)=>({
++  ...checkoutBody(productId,'cash',quantity),
++  shippingMethod:'delivery',
++  addressLine:'Test 12',
++  city:'Novi Sad',
++  postalCode:'21000'
++ });
++ const free=await createOrder(identity,freeProductId,'cash',delivery(freeProductId,5));
++ assert.equal(free.status,201,JSON.stringify(free.json));
++ assert.equal(free.json.order.subtotal,'5000.00');
++ assert.equal(free.json.order.shippingCost,'0.00');
++ assert.equal(free.json.order.totalAmount,'5000.00');
++ const paid=await createOrder(identity,paidProductId,'cash',delivery(paidProductId,4));
++ assert.equal(paid.status,201,JSON.stringify(paid.json));
++ assert.equal(paid.json.order.subtotal,'4000.00');
++ assert.ok(Number(paid.json.order.shippingCost)>0);
++ assert.ok(Number(paid.json.order.totalAmount)>4000);
++});
++
+ securityTest('two requests sharing a checkout intent create one order and consume stock once',async()=>{
+  const identity=await createIdentity(),productId=await createProduct(10),key='checkout-'+randomUUID();
+  const results=await Promise.all([1,2].map(()=>request('/api/orders',{method:'POST',token:identity.accessToken,headers:{'idempotency-key':key},body:checkoutBody(productId,'cash')})));

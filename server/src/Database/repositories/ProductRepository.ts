@@ -3,6 +3,7 @@ import {
     CreateProductInput,
     CreateProductVariantInput,
     IProductRepository,
+    StockAwareUpdateResult,
     UpdateProductDetailsInput,
     UpdateProductVariantInput
 } from "../../Domain/repositories/IProductRepository";
@@ -119,23 +120,45 @@ export class ProductRepository implements IProductRepository {
         return this.hydrate(rows.map((row) => this.mapRowToProduct(row)), false);
     }
 
-    public async updateDetails(id: number, product: UpdateProductDetailsInput): Promise<boolean> {
+    public async updateDetails(id: number, product: UpdateProductDetailsInput): Promise<StockAwareUpdateResult> {
         const connection = await this.db.getConnection();
         try {
             await connection.beginTransaction();
-            const [result] = await connection.query<ResultSetHeader>(
+            const [rows] = await connection.query<(RowDataPacket & { stock: number })[]>(
+                `SELECT stock FROM product WHERE product_id = ? LIMIT 1 FOR UPDATE`,
+                [id]
+            );
+            if (!rows.length) {
+                await connection.rollback();
+                return "not_found";
+            }
+            if (product.stock !== undefined && Number(rows[0].stock) !== product.expectedStock) {
+                await connection.rollback();
+                return "stock_conflict";
+            }
+
+            const stockAssignment = product.stock === undefined ? "" : ", stock = ?";
+            const values: Array<string | number | boolean | null> = [
+                product.sku, product.name, product.price, product.description, product.shortDescription,
+                product.image, product.shippingWeightGrams, product.category, product.fiscalTaxLabel,
+                product.isFeatured, product.featuredSortOrder
+            ];
+            if (product.stock !== undefined) values.push(product.stock);
+            values.push(id);
+
+            await connection.query<ResultSetHeader>(
                 `UPDATE product
                  SET sku = ?, product_name = ?, product_price = ?, product_description = ?, product_short_description = ?,
                      product_image = ?, shipping_weight_grams = ?, product_category = ?, fiscal_tax_label = ?,
-                     is_featured = ?, featured_sort_order = ?
+                     is_featured = ?, featured_sort_order = ?${stockAssignment}
                  WHERE product_id = ?`,
-                [product.sku, product.name, product.price, product.description, product.shortDescription, product.image, product.shippingWeightGrams, product.category, product.fiscalTaxLabel, product.isFeatured, product.featuredSortOrder, id]
+                values
             );
             if (product.categories?.length) {
                 await this.setCategoriesWithConnection(connection, id, product.categories);
             }
             await connection.commit();
-            return result.affectedRows > 0;
+            return "updated";
         } catch (error) {
             await connection.rollback();
             throw error;
@@ -144,12 +167,39 @@ export class ProductRepository implements IProductRepository {
         }
     }
 
-    public async updateStock(id: number, stock: number): Promise<boolean> {
-        const [result] = await this.db.query<ResultSetHeader>(
-            `UPDATE product SET stock = ? WHERE product_id = ? AND is_active = TRUE`,
-            [stock, id]
-        );
-        return result.affectedRows > 0;
+    public async updateStock(id: number, stock: number, expectedStock: number): Promise<StockAwareUpdateResult> {
+        const connection = await this.db.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [rows] = await connection.query<(RowDataPacket & { stock: number })[]>(
+                `SELECT stock
+                 FROM product
+                 WHERE product_id = ? AND is_active = TRUE
+                 LIMIT 1
+                 FOR UPDATE`,
+                [id]
+            );
+            if (!rows.length) {
+                await connection.rollback();
+                return "not_found";
+            }
+            if (Number(rows[0].stock) !== expectedStock) {
+                await connection.rollback();
+                return "stock_conflict";
+            }
+
+            await connection.query<ResultSetHeader>(
+                `UPDATE product SET stock = ? WHERE product_id = ?`,
+                [stock, id]
+            );
+            await connection.commit();
+            return "updated";
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
     }
 
     public async setCategories(id: number, categories: string[]): Promise<void> {
@@ -196,34 +246,57 @@ export class ProductRepository implements IProductRepository {
         return this.mapVariant(rows[0]);
     }
 
-    public async updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<boolean> {
-        const [existing] = await this.db.query<VariantRow[]>(
-            `SELECT variant_id, product_id, sku, aroma, size_label, package_label, price, stock,
-                    is_active, sort_order, created_at, updated_at
-             FROM product_variants WHERE variant_id = ? AND product_id = ? LIMIT 1`,
-            [variantId, productId]
-        );
-        if (!existing.length) return false;
-        const current = existing[0];
-        const [result] = await this.db.query<ResultSetHeader>(
-            `UPDATE product_variants
-             SET sku = ?, aroma = ?, size_label = ?, package_label = ?, price = ?, stock = ?,
-                 is_active = ?, sort_order = ?
-             WHERE variant_id = ? AND product_id = ?`,
-            [
-                variant.sku ?? current.sku,
-                variant.aroma === undefined ? current.aroma : variant.aroma,
-                variant.size === undefined ? current.size_label : variant.size,
-                variant.packageLabel === undefined ? current.package_label : variant.packageLabel,
-                variant.price ?? current.price,
-                variant.stock ?? current.stock,
-                variant.isActive === undefined ? Boolean(current.is_active) : variant.isActive,
-                variant.sortOrder ?? current.sort_order,
-                variantId,
-                productId
-            ]
-        );
-        return result.affectedRows > 0;
+    public async updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<StockAwareUpdateResult> {
+        const connection = await this.db.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [rows] = await connection.query<(RowDataPacket & { stock: number })[]>(
+                `SELECT stock
+                 FROM product_variants
+                 WHERE variant_id = ? AND product_id = ?
+                 LIMIT 1
+                 FOR UPDATE`,
+                [variantId, productId]
+            );
+            if (!rows.length) {
+                await connection.rollback();
+                return "not_found";
+            }
+            if (variant.stock !== undefined && Number(rows[0].stock) !== variant.expectedStock) {
+                await connection.rollback();
+                return "stock_conflict";
+            }
+
+            const assignments: string[] = [];
+            const values: Array<string | number | boolean | null> = [];
+            const add = (column: string, value: string | number | boolean | null): void => {
+                assignments.push(`${column} = ?`);
+                values.push(value);
+            };
+
+            if (variant.sku !== undefined) add("sku", variant.sku);
+            if (variant.aroma !== undefined) add("aroma", variant.aroma);
+            if (variant.size !== undefined) add("size_label", variant.size);
+            if (variant.packageLabel !== undefined) add("package_label", variant.packageLabel);
+            if (variant.price !== undefined) add("price", variant.price);
+            if (variant.stock !== undefined) add("stock", variant.stock);
+            if (variant.isActive !== undefined) add("is_active", variant.isActive);
+            if (variant.sortOrder !== undefined) add("sort_order", variant.sortOrder);
+
+            if (assignments.length) {
+                await connection.query<ResultSetHeader>(
+                    `UPDATE product_variants SET ${assignments.join(", ")} WHERE variant_id = ? AND product_id = ?`,
+                    [...values, variantId, productId]
+                );
+            }
+            await connection.commit();
+            return "updated";
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
     }
 
     public async deactivateVariant(productId: number, variantId: number): Promise<boolean> {

@@ -1,0 +1,513 @@
+diff --git a/deploy/docker-compose.security-test.yml b/deploy/docker-compose.security-test.yml
+index 4277f30..19f6b8b 100644
+--- a/deploy/docker-compose.security-test.yml
++++ b/deploy/docker-compose.security-test.yml
+@@ -1,6 +1,10 @@
+ services:
+   mysql:
+     image: mysql:8.4
++    # Deliberately keep the server default outside UTC. The API must force
++    # every application session to +00:00; otherwise the session-expiry
++    # regression test can accept a token for roughly one extra hour.
++    command: ["--default-time-zone=+01:00"]
+     environment:
+       MYSQL_ROOT_PASSWORD: local-security-test-only
+     ports:
+diff --git a/server/src/config/db.ts b/server/src/config/db.ts
+index 65131c3..b2980fa 100644
+--- a/server/src/config/db.ts
++++ b/server/src/config/db.ts
+@@ -1,6 +1,22 @@
+-import { createPool } from "mysql2/promise";
++import type { PoolConnection as CorePoolConnection } from "mysql2";
++import {
++    createPool,
++    RowDataPacket
++} from "mysql2/promise";
+ import { env } from "./env";
+ 
++const UTC_SESSION_TIME_ZONE = "+00:00";
++
++type DatabaseClockRow = RowDataPacket & {
++    session_time_zone: string;
++    utc_offset_seconds: number | string;
++};
++
++export type DatabaseClockStatus = {
++    sessionTimeZone: string;
++    utcOffsetSeconds: number;
++};
++
+ export const db = createPool({
+     host: env.DB_HOST,
+     port: env.DB_PORT,
+@@ -13,7 +29,78 @@ export const db = createPool({
+     enableKeepAlive: true,
+     keepAliveInitialDelay: 0,
+     decimalNumbers: false,
++    // mysql2 uses this when converting JS Date values to/from SQL. It does not
++    // change MySQL's own per-connection time_zone, which is set below.
+     timezone: "Z"
+ });
+ 
++/**
++ * TIMESTAMP values are converted by MySQL using the connection's session
++ * time_zone before mysql2 parses them. Keep every pooled connection in UTC so
++ * SQL CURRENT_TIMESTAMP and JavaScript Date/Date.now() describe the same
++ * instant. The offset form works even when MySQL time-zone tables are absent.
++ */
++db.pool.on(
++    "connection",
++    (connection: CorePoolConnection) => {
++        connection.query(
++            `SET SESSION time_zone = '${UTC_SESSION_TIME_ZONE}'`,
++            (error) => {
++                if (!error) {
++                    return;
++                }
++
++                // Never leave a connection with an unknown clock in the pool.
++                // Queries queued behind this SET will fail after destruction
++                // instead of being allowed to make time-sensitive decisions.
++                console.error(
++                    "Failed to force MySQL session time zone to UTC.",
++                    error
++                );
++                connection.destroy();
++            }
++        );
++    }
++);
++
++export async function getDatabaseClockStatus(): Promise<DatabaseClockStatus> {
++    const [rows] = await db.query<DatabaseClockRow[]>(
++        `SELECT
++            @@session.time_zone AS session_time_zone,
++            TIMESTAMPDIFF(
++                SECOND,
++                UTC_TIMESTAMP(),
++                CURRENT_TIMESTAMP
++            ) AS utc_offset_seconds`
++    );
++
++    const row = rows[0];
++    if (!row) {
++        throw new Error("Could not read the MySQL session clock.");
++    }
++
++    return {
++        sessionTimeZone: String(row.session_time_zone),
++        utcOffsetSeconds: Number(row.utc_offset_seconds)
++    };
++}
++
++/** Refuse startup if the application connection is not explicitly UTC. */
++export async function assertDatabaseUtcSession(): Promise<DatabaseClockStatus> {
++    const status = await getDatabaseClockStatus();
++
++    if (
++        status.sessionTimeZone !== UTC_SESSION_TIME_ZONE ||
++        !Number.isFinite(status.utcOffsetSeconds) ||
++        status.utcOffsetSeconds !== 0
++    ) {
++        throw new Error(
++            "MySQL session time zone must be +00:00 " +
++            `(received ${status.sessionTimeZone}, offset ${status.utcOffsetSeconds}s).`
++        );
++    }
++
++    return status;
++}
++
+ export type Database = typeof db;
+diff --git a/server/src/index.ts b/server/src/index.ts
+index 17a9274..6593b7f 100644
+--- a/server/src/index.ts
++++ b/server/src/index.ts
+@@ -5,7 +5,11 @@ import express, {
+ } from "express";
+ import path from "path";
+ 
+-import { db } from "./config/db";
++import {
++    assertDatabaseUtcSession,
++    db,
++    getDatabaseClockStatus
++} from "./config/db";
+ import { env } from "./config/env";
+ 
+ import { UserRepository } from "./Database/repositories/UserRepository";
+@@ -611,10 +615,21 @@ app.get(
+         next: NextFunction
+     ) => {
+         try {
+-            await db.query("SELECT 1");
++            const databaseClock =
++                await getDatabaseClockStatus();
++
++            if (
++                databaseClock.sessionTimeZone !== "+00:00" ||
++                databaseClock.utcOffsetSeconds !== 0
++            ) {
++                throw new Error(
++                    "Database session clock is not UTC."
++                );
++            }
+ 
+             res.status(200).json({
+                 status: "ok",
++                databaseTimeZone: databaseClock.sessionTimeZone,
+                 paymentProvider: paymentGateway.name,
+                 fiscalProvider: fiscalProvider.name,
+                 emailProvider: emailProvider.name,
+@@ -716,48 +731,7 @@ app.use(notFoundHandler);
+ app.use(errorHandler);
+ 
+ // ==========================
+-// SERVER
+-// ==========================
+-
+-const server = app.listen(
+-    env.PORT,
+-    () => {
+-        console.log(
+-            `AnglingMaster API listening on port ${env.PORT}`
+-        );
+-
+-        console.log(
+-            `Payment provider: ${paymentGateway.name}`
+-        );
+-
+-        console.log(
+-            `Fiscal provider: ${fiscalProvider.name}`
+-        );
+-
+-        console.log(
+-            `Email provider: ${emailProvider.name}`
+-        );
+-
+-        console.log(
+-            `Storage provider: ${storageProvider.name}`
+-        );
+-
+-
+-        console.log(
+-            `Shipping provider: ${shippingProvider.name}`
+-        );
+-    }
+-);
+-
+-// Slow-client / request-hanging protection. Keep these below typical proxy
+-// timeouts so the application does not hold sockets indefinitely.
+-server.requestTimeout = 30_000;
+-server.headersTimeout = 35_000;
+-server.keepAliveTimeout = 5_000;
+-server.maxRequestsPerSocket = 1000;
+-
+-// ==========================
+-// ORDER RESERVATION CLEANUP
++// BACKGROUND WORKERS
+ // ==========================
+ 
+ let reservationCleanupRunning = false;
+@@ -790,20 +764,6 @@ async function runReservationCleanup(): Promise<void> {
+     }
+ }
+ 
+-void runReservationCleanup();
+-
+-const reservationCleanupTimer =
+-    setInterval(
+-        () => void runReservationCleanup(),
+-        env.RESERVATION_CLEANUP_INTERVAL_SECONDS * 1000
+-    );
+-
+-reservationCleanupTimer.unref();
+-
+-// ==========================
+-// FISCAL JOB WORKER
+-// ==========================
+-
+ let fiscalWorkerRunning = false;
+ 
+ const runFiscalWorker = async (): Promise<void> => {
+@@ -825,17 +785,6 @@ const runFiscalWorker = async (): Promise<void> => {
+     }
+ };
+ 
+-void runFiscalWorker();
+-
+-const fiscalWorkerTimer =
+-    setInterval(() => void runFiscalWorker(), 15_000);
+-
+-fiscalWorkerTimer.unref();
+-
+-// ==========================
+-// EMAIL OUTBOX WORKER
+-// ==========================
+-
+ const runEmailWorker = (): void => {
+     void emailWorker
+         .processPending(20)
+@@ -847,82 +796,158 @@ const runEmailWorker = (): void => {
+         });
+ };
+ 
+-// Flush queued transactional email immediately after startup, then poll.
+-runEmailWorker();
++// ==========================
++// SERVER STARTUP
++// ==========================
+ 
+-const emailWorkerTimer =
+-    setInterval(runEmailWorker, 5_000);
++type ServerHandle = ReturnType<typeof app.listen>;
+ 
+-emailWorkerTimer.unref();
++let server: ServerHandle | null = null;
++let reservationCleanupTimer: NodeJS.Timeout | null = null;
++let fiscalWorkerTimer: NodeJS.Timeout | null = null;
++let emailWorkerTimer: NodeJS.Timeout | null = null;
++let reconciliationAlertTimer: NodeJS.Timeout | null = null;
++let accountTokenCleanupTimer: NodeJS.Timeout | null = null;
+ 
+-// ==========================
+-// PAYMENT RECONCILIATION ALERTS
+-// ==========================
++async function startServer(): Promise<void> {
++    // Do not accept HTTP traffic until the DB clock invariant is proven.
++    const databaseClock = await assertDatabaseUtcSession();
+ 
+-const reconciliationAlertTimer =
+-    setInterval(() => {
+-        void reconciliationService
+-            .alertOpenJobs()
+-            .catch((error) => {
+-                console.error(
+-                    "Payment reconciliation alert worker failed",
+-                    error
+-                );
+-            });
+-    }, env.RECONCILIATION_ALERT_INTERVAL_SECONDS * 1000);
++    console.log(
++        `Database session time zone: ${databaseClock.sessionTimeZone}`
++    );
+ 
+-reconciliationAlertTimer.unref();
++    server = app.listen(
++        env.PORT,
++        () => {
++            console.log(
++                `AnglingMaster API listening on port ${env.PORT}`
++            );
+ 
+-// ==========================
+-// ACCOUNT TOKEN CLEANUP
+-// ==========================
++            console.log(
++                `Payment provider: ${paymentGateway.name}`
++            );
+ 
+-const accountTokenCleanupTimer =
+-    setInterval(() => {
+-        void Promise.all([
+-            accountTokenRepository.cleanupExpired(),
+-            emailChangeRepository.cleanupExpired(),
+-            authSessionRepository.cleanupExpired()
+-        ]).catch((error) => {
+-            console.error(
+-                "Account/session cleanup failed",
+-                error
++            console.log(
++                `Fiscal provider: ${fiscalProvider.name}`
+             );
+-        });
+-    }, 60 * 60 * 1000);
+ 
+-accountTokenCleanupTimer.unref();
++            console.log(
++                `Email provider: ${emailProvider.name}`
++            );
++
++            console.log(
++                `Storage provider: ${storageProvider.name}`
++            );
++
++            console.log(
++                `Shipping provider: ${shippingProvider.name}`
++            );
++        }
++    );
++
++    // Slow-client / request-hanging protection. Keep these below typical proxy
++    // timeouts so the application does not hold sockets indefinitely.
++    server.requestTimeout = 30_000;
++    server.headersTimeout = 35_000;
++    server.keepAliveTimeout = 5_000;
++    server.maxRequestsPerSocket = 1000;
++
++    void runReservationCleanup();
++    reservationCleanupTimer = setInterval(
++        () => void runReservationCleanup(),
++        env.RESERVATION_CLEANUP_INTERVAL_SECONDS * 1000
++    );
++    reservationCleanupTimer.unref();
++
++    void runFiscalWorker();
++    fiscalWorkerTimer = setInterval(
++        () => void runFiscalWorker(),
++        15_000
++    );
++    fiscalWorkerTimer.unref();
++
++    // Flush queued transactional email immediately after startup, then poll.
++    runEmailWorker();
++    emailWorkerTimer = setInterval(
++        runEmailWorker,
++        5_000
++    );
++    emailWorkerTimer.unref();
++
++    reconciliationAlertTimer = setInterval(
++        () => {
++            void reconciliationService
++                .alertOpenJobs()
++                .catch((error) => {
++                    console.error(
++                        "Payment reconciliation alert worker failed",
++                        error
++                    );
++                });
++        },
++        env.RECONCILIATION_ALERT_INTERVAL_SECONDS * 1000
++    );
++    reconciliationAlertTimer.unref();
++
++    accountTokenCleanupTimer = setInterval(
++        () => {
++            void Promise.all([
++                accountTokenRepository.cleanupExpired(),
++                emailChangeRepository.cleanupExpired(),
++                authSessionRepository.cleanupExpired()
++            ]).catch((error) => {
++                console.error(
++                    "Account/session cleanup failed",
++                    error
++                );
++            });
++        },
++        60 * 60 * 1000
++    );
++    accountTokenCleanupTimer.unref();
++}
+ 
+ // ==========================
+ // GRACEFUL SHUTDOWN
+ // ==========================
+ 
++let shuttingDown = false;
++
+ async function shutdown(
+     signal: string
+ ): Promise<void> {
++    if (shuttingDown) {
++        return;
++    }
++    shuttingDown = true;
++
+     console.log(
+         `${signal} received. Shutting down...`
+     );
+ 
+-    clearInterval(
+-        reservationCleanupTimer
+-    );
+-
+-    clearInterval(
+-        fiscalWorkerTimer
+-    );
+-
+-    clearInterval(
+-        emailWorkerTimer
+-    );
++    if (reservationCleanupTimer) clearInterval(reservationCleanupTimer);
++    if (fiscalWorkerTimer) clearInterval(fiscalWorkerTimer);
++    if (emailWorkerTimer) clearInterval(emailWorkerTimer);
++    if (reconciliationAlertTimer) clearInterval(reconciliationAlertTimer);
++    if (accountTokenCleanupTimer) clearInterval(accountTokenCleanupTimer);
+ 
+-    clearInterval(
+-        reconciliationAlertTimer
++    const forceExitTimer = setTimeout(
++        () => process.exit(1),
++        10_000
+     );
++    forceExitTimer.unref();
+ 
+-    clearInterval(
+-        accountTokenCleanupTimer
+-    );
++    if (!server) {
++        try {
++            await db.end();
++            process.exit(0);
++        } catch (error) {
++            console.error(error);
++            process.exit(1);
++        }
++        return;
++    }
+ 
+     server.close(
+         async () => {
+@@ -935,11 +960,6 @@ async function shutdown(
+             }
+         }
+     );
+-
+-    setTimeout(
+-        () => process.exit(1),
+-        10_000
+-    ).unref();
+ }
+ 
+ process.on(
+@@ -951,3 +971,16 @@ process.on(
+     "SIGINT",
+     () => void shutdown("SIGINT")
+ );
++
++void startServer().catch(async (error) => {
++    console.error(
++        "AnglingMaster API startup failed.",
++        error
++    );
++
++    try {
++        await db.end();
++    } finally {
++        process.exit(1);
++    }
++});
+diff --git a/server/tests/security-fixes.integration.test.ts b/server/tests/security-fixes.integration.test.ts
+index 6fd0f82..509bd63 100644
+--- a/server/tests/security-fixes.integration.test.ts
++++ b/server/tests/security-fixes.integration.test.ts
+@@ -348,6 +348,17 @@ async function financialBody(admin: SeededIdentity) {
+     await db.execute("INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES (?, ?)", [admin.userId, sha256(recoveryCode)]);
+     return {password: TEST_PASSWORD, recoveryCode};
+ }
++securityTest("API database sessions are forced to UTC", async () => {
++    const checks = await Promise.all(
++        Array.from({length: 12}, () => request("/api/health"))
++    );
++
++    for (const {response, json} of checks) {
++        assert.equal(response.status, 200);
++        assert.equal(json.databaseTimeZone, "+00:00");
++    }
++});
++
+ securityTest("admin without MFA cannot use customer-facing commerce routes", async () => {
+     const owner = await createIdentity(), admin = await createIdentity("admin", false);
+     const created = await createOrder(owner, await createProduct(5), "cash");

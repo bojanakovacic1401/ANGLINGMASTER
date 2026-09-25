@@ -30,11 +30,13 @@ type ImageUploadClaims = JwtPayload & {
     tempKey: string;
     contentType: string;
     contentLength: number;
+    replaceImageId?: number;
 };
 
 export type CreateImageUploadInput = {
     contentType: string;
     contentLength: number;
+    replaceImageId?: number;
 };
 
 export type FinalizeImageUploadInput = {
@@ -51,10 +53,13 @@ export class ProductImageService {
         private storage: IStorageProvider
     ) {}
 
-    public async list(productId: number): Promise<ProductImageRecord[]> {
+    public async list(
+        productId: number,
+        includeInactive = false
+    ): Promise<ProductImageRecord[]> {
         this.validateId(productId, "product id");
 
-        const product = await this.products.findById(productId, false);
+        const product = await this.products.findById(productId, includeInactive);
 
         if (!product) {
             throw new HttpError(404, "Product not found.");
@@ -130,9 +135,19 @@ export class ProductImageService {
             );
         }
 
+        let replaceImageId: number | undefined;
+        if (input.replaceImageId !== undefined) {
+            replaceImageId = Number(input.replaceImageId);
+            this.validateId(replaceImageId, "replacement image id");
+            const replacement = await this.images.findById(replaceImageId);
+            if (!replacement || replacement.productId !== productId) {
+                throw new HttpError(404, "Replacement product image not found.");
+            }
+        }
+
         const currentCount = await this.images.count(productId);
 
-        if (currentCount >= env.PRODUCT_IMAGE_MAX_COUNT) {
+        if (currentCount >= env.PRODUCT_IMAGE_MAX_COUNT && replaceImageId === undefined) {
             throw new HttpError(
                 409,
                 `A product can have at most ${env.PRODUCT_IMAGE_MAX_COUNT} images.`
@@ -151,7 +166,8 @@ export class ProductImageService {
                 productId,
                 tempKey: upload.tempKey,
                 contentType,
-                contentLength
+                contentLength,
+                ...(replaceImageId === undefined ? {} : { replaceImageId })
             },
             env.JWT_SECRET,
             {
@@ -189,23 +205,51 @@ export class ProductImageService {
             throw new HttpError(400, "Upload token does not belong to this product.");
         }
 
-        const altText = this.normalizeAltText(input.altText);
-        const displayTheme = this.normalizeTheme(input.theme);
+        const requestedAltText = input.altText === undefined ? undefined : this.normalizeAltText(input.altText);
+        const requestedTheme = input.theme === undefined ? undefined : this.normalizeTheme(input.theme);
         if (input.sortOrder !== undefined) this.normalizeSortOrder(input.sortOrder, 0);
         if (!EXTENSIONS[claims.contentType]) throw new HttpError(400, "Invalid image content type in upload token.");
         const uploadHash = createHash("sha256").update(input.uploadToken).digest("hex");
         let promotedKey: string | null = null;
         try {
-            return await this.images.finalizeAtomic(productId, uploadHash, env.PRODUCT_IMAGE_MAX_COUNT, async count => {
-                const finalized = await this.storage.promoteProductImage({
-                    tempKey: claims.tempKey, finalKey: `products/${productId}/${randomUUID()}.webp`,
-                    expectedContentType: claims.contentType, expectedContentLength: claims.contentLength
-                });
-                promotedKey = finalized.storageKey;
-                return { productId, storageKey: finalized.storageKey, imageUrl: finalized.publicUrl,
-                    contentType: finalized.contentType, sizeBytes: finalized.contentLength,
-                    altText, sortOrder: this.normalizeSortOrder(input.sortOrder, count), displayTheme };
-            });
+            const finalizedResult = await this.images.finalizeAtomic(
+                productId,
+                uploadHash,
+                env.PRODUCT_IMAGE_MAX_COUNT,
+                claims.replaceImageId,
+                async ({ count, replacing }) => {
+                    const finalized = await this.storage.promoteProductImage({
+                        tempKey: claims.tempKey,
+                        finalKey: `products/${productId}/${randomUUID()}.webp`,
+                        expectedContentType: claims.contentType,
+                        expectedContentLength: claims.contentLength
+                    });
+                    promotedKey = finalized.storageKey;
+                    return {
+                        productId,
+                        storageKey: finalized.storageKey,
+                        imageUrl: finalized.publicUrl,
+                        contentType: finalized.contentType,
+                        sizeBytes: finalized.contentLength,
+                        altText: requestedAltText ?? replacing?.altText ?? "",
+                        sortOrder: this.normalizeSortOrder(input.sortOrder, replacing?.sortOrder ?? count),
+                        displayTheme: requestedTheme ?? replacing?.displayTheme ?? "shared"
+                    };
+                }
+            );
+
+            const replacedStorageKey = finalizedResult.replaced?.storageKey;
+            if (replacedStorageKey && this.storage.name !== "disabled") {
+                try {
+                    await this.storage.deleteObject(replacedStorageKey);
+                } catch (cleanupError) {
+                    // The database already references the new image. An orphaned old
+                    // object is safer than rolling the replacement back at this point.
+                    console.error("Failed to delete replaced product image from storage", cleanupError);
+                }
+            }
+
+            return finalizedResult.image;
         } catch (error) {
             if (promotedKey) {
                 try {
@@ -321,7 +365,9 @@ export class ProductImageService {
                 !Number.isInteger(decoded.productId) ||
                 typeof decoded.tempKey !== "string" ||
                 !ALLOWED_CONTENT_TYPES.has(String(decoded.contentType)) ||
-                !Number.isInteger(decoded.contentLength)
+                !Number.isInteger(decoded.contentLength) ||
+                (decoded.replaceImageId !== undefined &&
+                    (!Number.isInteger(decoded.replaceImageId) || Number(decoded.replaceImageId) <= 0))
             ) {
                 throw new Error("Invalid upload token claims.");
             }

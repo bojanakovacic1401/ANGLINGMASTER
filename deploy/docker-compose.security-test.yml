@@ -1,6 +1,10 @@
 services:
   mysql:
     image: mysql:8.4
+    # Deliberately keep the server default outside UTC. The API must force
+    # every application session to +00:00; otherwise the session-expiry
+    # regression test can accept a token for roughly one extra hour.
+    command: ["--default-time-zone=+01:00"]
     environment:
       MYSQL_ROOT_PASSWORD: local-security-test-only
     ports:

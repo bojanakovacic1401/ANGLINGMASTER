@@ -43,7 +43,7 @@ export async function changeSession<T>(work: (client: AxiosInstance) => Promise<
 export async function withSessionScope<T>(expectedAccountId: number | null, work: (client: AxiosInstance) => Promise<T>): Promise<T> {
   return withBrowserLock("auth", async () => {
     const user = await currentSession();
-    if ((user?.id ?? null) !== expectedAccountId) throw new Error("Nalog je promenjen u drugom tabu. Osveži stranicu pre poručivanja.");
+    if ((user?.id ?? null) !== expectedAccountId) throw new Error("Nalog je promenjen u drugom tabu. Osveži stranicu i pokušaj ponovo.");
     return work(sessionApi);
   });
 }

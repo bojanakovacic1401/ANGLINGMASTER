@@ -17,10 +17,14 @@ import { ShipmentStatus } from "../../Domain/enums/Shipping";
 import { UserRole } from "../../Domain/enums/UserRole";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { AdminService } from "../../Services/AdminService";
+import { ProductService } from "../../Services/ProductService";
+import { ProductImageService } from "../../Services/ProductImageService";
 
 export class AdminController {
     public constructor(
-        private adminService: AdminService
+        private adminService: AdminService,
+        private productService: ProductService,
+        private productImageService: ProductImageService
     ) {}
 
     public dashboard = async (
@@ -187,6 +191,40 @@ export class AdminController {
                 total: result.total,
                 totalPages: result.totalPages
             });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public product = async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): Promise<void> => {
+        try {
+            const product = await this.productService.getById(
+                Number(req.params.productId),
+                true
+            );
+
+            res.status(200).json({ product });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public productImages = async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): Promise<void> => {
+        try {
+            const images = await this.productImageService.list(
+                Number(req.params.productId),
+                true
+            );
+
+            res.status(200).json({ images });
         } catch (error) {
             next(error);
         }

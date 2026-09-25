@@ -30,6 +30,8 @@ export type UpdateProductDetailsInput = {
     fiscalTaxLabel: string;
     isFeatured: boolean;
     featuredSortOrder: number;
+    stock?: number;
+    expectedStock?: number;
 };
 
 export type CreateProductVariantInput = {
@@ -45,18 +47,21 @@ export type CreateProductVariantInput = {
 
 export type UpdateProductVariantInput = Partial<CreateProductVariantInput> & {
     isActive?: boolean;
+    expectedStock?: number;
 };
+
+export type StockAwareUpdateResult = "updated" | "not_found" | "stock_conflict";
 
 export interface IProductRepository {
     create(product: CreateProductInput): Promise<Product>;
     findById(id: number, includeInactive?: boolean): Promise<Product | null>;
     findByCategory(category: string): Promise<Product[]>;
     findAll(limit?: number, offset?: number): Promise<Product[]>;
-    updateDetails(id: number, product: UpdateProductDetailsInput): Promise<boolean>;
-    updateStock(id: number, stock: number): Promise<boolean>;
+    updateDetails(id: number, product: UpdateProductDetailsInput): Promise<StockAwareUpdateResult>;
+    updateStock(id: number, stock: number, expectedStock: number): Promise<StockAwareUpdateResult>;
     setCategories(id: number, categories: string[]): Promise<void>;
     createVariant(productId: number, variant: CreateProductVariantInput): Promise<ProductVariant>;
-    updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<boolean>;
+    updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<StockAwareUpdateResult>;
     deactivateVariant(productId: number, variantId: number): Promise<boolean>;
     search(searchTerm: string, limit?: number): Promise<Product[]>;
     deactivate(id: number): Promise<boolean>;

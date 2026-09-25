@@ -1,0 +1,580 @@
+diff --git a/client/src/features/auth/account.service.ts b/client/src/features/auth/account.service.ts
+index 128863b..6087b7b 100644
+--- a/client/src/features/auth/account.service.ts
++++ b/client/src/features/auth/account.service.ts
+@@ -1,5 +1,5 @@
+ import axios from "axios";
+-import { api } from "@/services/api";
++import { api, withSessionScope } from "@/services/api";
+ import type { AuthUser } from "./auth.service";
+ 
+ export async function getProfile(signal?: AbortSignal) {
+@@ -7,9 +7,32 @@ export async function getProfile(signal?: AbortSignal) {
+   return data.user;
+ }
+ 
+-export async function updateProfile(payload: { name?: string; lastname?: string; username?: string; avatarUrl?: string | null }) {
+-  const { data } = await api.patch<{ user: AuthUser }>("/account/profile", payload);
+-  return data.user;
++/**
++ * Reads a profile only while the browser is still authenticated as the account
++ * that opened the screen. Login/logout in another tab waits for this request,
++ * and a changed account is rejected before any response is consumed.
++ */
++export async function getProfileForAccount(expectedAccountId: number, signal?: AbortSignal) {
++  return withSessionScope(expectedAccountId, async (client) => {
++    const { data } = await client.get<{ user: AuthUser }>("/account/profile", { signal });
++    if (data.user.id !== expectedAccountId) {
++      throw new Error("Nalog je promenjen u drugom tabu. Osveži stranicu i pokušaj ponovo.");
++    }
++    return data.user;
++  });
++}
++
++export async function updateProfile(
++  expectedAccountId: number,
++  payload: { name?: string; lastname?: string; username?: string; avatarUrl?: string | null },
++) {
++  return withSessionScope(expectedAccountId, async (client) => {
++    const { data } = await client.patch<{ user: AuthUser }>("/account/profile", payload);
++    if (data.user.id !== expectedAccountId) {
++      throw new Error("Nalog je promenjen u drugom tabu. Osveži stranicu i pokušaj ponovo.");
++    }
++    return data.user;
++  });
+ }
+ 
+ export function accountErrorMessage(error: unknown) {
+@@ -27,6 +50,7 @@ export function accountErrorMessage(error: unknown) {
+     if (error.response?.status === 401) return "Potrebna je prijava.";
+     if (!error.response) return "Nije moguće povezati se sa serverom.";
+   }
++  if (error instanceof Error && error.message.includes("Nalog je promenjen")) return error.message;
+   return "Došlo je do greške. Pokušaj ponovo.";
+ }
+ 
+@@ -35,19 +59,25 @@ export type MfaSetupResponse = {
+   otpauthUrl: string;
+ };
+ 
+-export async function beginMfa(password: string) {
+-  const { data } = await api.post<MfaSetupResponse>("/account/mfa/setup", { password });
+-  return data;
++export async function beginMfa(expectedAccountId: number, password: string) {
++  return withSessionScope(expectedAccountId, async (client) => {
++    const { data } = await client.post<MfaSetupResponse>("/account/mfa/setup", { password });
++    return data;
++  });
+ }
+ 
+-export async function confirmMfa(code: string) {
+-  const { data } = await api.post<{ recoveryCodes: string[]; loginRequired: boolean }>("/account/mfa/confirm", { code });
+-  return data;
++export async function confirmMfa(expectedAccountId: number, code: string) {
++  return withSessionScope(expectedAccountId, async (client) => {
++    const { data } = await client.post<{ recoveryCodes: string[]; loginRequired: boolean }>("/account/mfa/confirm", { code });
++    return data;
++  });
+ }
+ 
+-export async function regenerateMfaRecoveryCodes(payload: { password: string; code: string }) {
+-  const { data } = await api.post<{ recoveryCodes: string[] }>("/account/mfa/recovery-codes", payload);
+-  return data.recoveryCodes;
++export async function regenerateMfaRecoveryCodes(expectedAccountId: number, payload: { password: string; code: string }) {
++  return withSessionScope(expectedAccountId, async (client) => {
++    const { data } = await client.post<{ recoveryCodes: string[] }>("/account/mfa/recovery-codes", payload);
++    return data.recoveryCodes;
++  });
+ }
+ 
+ export async function resendVerification(email: string) {
+diff --git a/client/src/features/cart/CheckoutFlowPage.tsx b/client/src/features/cart/CheckoutFlowPage.tsx
+index 7f263f0..9144775 100644
+--- a/client/src/features/cart/CheckoutFlowPage.tsx
++++ b/client/src/features/cart/CheckoutFlowPage.tsx
+@@ -1,5 +1,5 @@
+ import { Banknote, CheckCircle2, PackageOpen, ShoppingBag, Trash2, Truck } from "lucide-react";
+-import { useEffect, useMemo, useRef, useState } from "react";
++import { useLayoutEffect, useMemo, useRef, useState } from "react";
+ import { Link, useLocation, useNavigate } from "react-router-dom";
+ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+ import { Container } from "@/components/layout/Container";
+@@ -45,24 +45,34 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number })
+   const { products: cartProducts, loading: cartLoading, error: cartError, missingItems, retry: retryCart } = useCartProducts(items);
+ 
+   const checkout = useCheckoutStore();
+-  const updateCheckout = useCheckoutStore((state) => state.update);
++  const bindCheckoutAccount = useCheckoutStore((state) => state.bindAccount);
+   const resetCheckout = useCheckoutStore((state) => state.reset);
+   const [activeStep, setActiveStep] = useState(initialStep);
+   const submittingRef = useRef(false);
+   const [submitting, setSubmitting] = useState(false);
+   const [submitError, setSubmitError] = useState<string | null>(null);
+   const [completedOrder, setCompletedOrder] = useState<CreatedOrder | null>(null);
++  const renderedAccountRef = useRef<number | null | undefined>(undefined);
+ 
+-  useEffect(() => {
+-    if (!user) return;
+-    updateCheckout({
+-      firstName: checkout.firstName || user.name,
+-      lastName: checkout.lastName || user.lastname,
+-      email: checkout.email || user.email,
+-    });
+-    // Only fill empty identity fields from the authenticated account.
+-    // eslint-disable-next-line react-hooks/exhaustive-deps
+-  }, [user?.id]);
++  useLayoutEffect(() => {
++    const nextAccountId = user?.id ?? null;
++    const accountChanged = renderedAccountRef.current !== undefined && renderedAccountRef.current !== nextAccountId;
++
++    // The checkout form belongs to one authenticated account (or the guest
++    // scope). useLayoutEffect clears stale identity/address data before the
++    // switched account is painted, while submit also verifies the scope.
++    bindCheckoutAccount(
++      nextAccountId,
++      user ? { firstName: user.name, lastName: user.lastname, email: user.email } : undefined,
++    );
++    renderedAccountRef.current = nextAccountId;
++
++    if (accountChanged) {
++      setSubmitError(null);
++      setCompletedOrder(null);
++      setActiveStep(initialStep);
++    }
++  }, [bindCheckoutAccount, initialStep, user?.id, user?.name, user?.lastname, user?.email]);
+ 
+ 
+   const itemCount = cartProducts.reduce((sum, item) => sum + item.quantity, 0);
+@@ -85,8 +95,18 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number })
+     }
+ 
+     if (cartLoading || cartError || missingItems.length) { setSubmitError("Sačekaj da se sve stavke korpe uspešno učitaju."); return; }
++    const expectedAccountId = user?.id ?? null;
++    const currentCheckout = useCheckoutStore.getState();
++    if (!currentCheckout.scopeReady || currentCheckout.accountId !== expectedAccountId) {
++      bindCheckoutAccount(
++        expectedAccountId,
++        user ? { firstName: user.name, lastName: user.lastname, email: user.email } : undefined,
++      );
++      setSubmitError("Nalog je promenjen u drugom tabu. Proveri podatke za dostavu pre poručivanja.");
++      return;
++    }
+     const expectedCart = useCartStore.getState();
+-    const validationError = validateCheckout(checkout, items.length, hasStockProblem, subtotal, totalWeightGrams);
++    const validationError = validateCheckout(currentCheckout, items.length, hasStockProblem, subtotal, totalWeightGrams);
+     if (validationError) {
+       setSubmitError(validationError);
+       return;
+@@ -103,16 +123,16 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number })
+         })),
+         paymentMethod: "cash" as const,
+         shippingMethod: "delivery" as const,
+-        customerName: `${checkout.firstName.trim()} ${checkout.lastName.trim()}`.trim(),
+-        customerEmail: checkout.email.trim(),
+-        customerPhone: checkout.phone.trim(),
+-        addressLine: checkout.address.trim(),
+-        city: checkout.city.trim(),
+-        postalCode: checkout.postalCode.trim(),
++        customerName: `${currentCheckout.firstName.trim()} ${currentCheckout.lastName.trim()}`.trim(),
++        customerEmail: currentCheckout.email.trim(),
++        customerPhone: currentCheckout.phone.trim(),
++        addressLine: currentCheckout.address.trim(),
++        city: currentCheckout.city.trim(),
++        postalCode: currentCheckout.postalCode.trim(),
+         countryCode: "RS" as const,
+         termsAccepted: true as const,
+       };
+-      const created = await submitCheckout(payload, user?.id ?? null, expectedCart);
++      const created = await submitCheckout(payload, expectedAccountId, expectedCart);
+ 
+       try { sessionStorage.setItem("angling-master-last-order-reference", created.order.orderNumber); } catch { /* Order is already complete. */ }
+       resetCheckout();
+diff --git a/client/src/features/cart/checkout.store.ts b/client/src/features/cart/checkout.store.ts
+index 790b493..7603fab 100644
+--- a/client/src/features/cart/checkout.store.ts
++++ b/client/src/features/cart/checkout.store.ts
+@@ -16,7 +16,13 @@ export type CheckoutForm = {
+   termsAccepted: boolean;
+ };
+ 
++type CheckoutIdentity = Pick<CheckoutForm, "firstName" | "lastName" | "email">;
++
+ type CheckoutState = CheckoutForm & {
++  /** null is the guest scope; scopeReady distinguishes it from an unbound store. */
++  accountId: number | null;
++  scopeReady: boolean;
++  bindAccount: (accountId: number | null, identity?: CheckoutIdentity) => void;
+   update: (patch: Partial<CheckoutForm>) => void;
+   reset: () => void;
+ };
+@@ -36,6 +42,31 @@ const initial: CheckoutForm = {
+ 
+ export const useCheckoutStore = create<CheckoutState>()((set) => ({
+   ...initial,
++  accountId: null,
++  scopeReady: false,
++  bindAccount: (accountId, identity) => set((state) => {
++    const scopeChanged = !state.scopeReady || state.accountId !== accountId;
++    if (scopeChanged) {
++      return {
++        ...initial,
++        accountId,
++        scopeReady: true,
++        ...(identity ?? {}),
++      };
++    }
++
++    // On a fresh visit after reset, restore only the authenticated identity.
++    // User-entered delivery fields stay untouched while the same account owns
++    // the form, but can never cross from one account to another.
++    if (identity && !state.firstName && !state.lastName && !state.email) {
++      return { ...identity };
++    }
++    return {};
++  }),
+   update: (patch) => set(patch),
+-  reset: () => set(initial),
++  reset: () => set((state) => ({
++    ...initial,
++    accountId: state.accountId,
++    scopeReady: state.scopeReady,
++  })),
+ }));
+diff --git a/client/src/features/cart/order.service.ts b/client/src/features/cart/order.service.ts
+index 54aa15c..19a8c2a 100644
+--- a/client/src/features/cart/order.service.ts
++++ b/client/src/features/cart/order.service.ts
+@@ -64,8 +64,8 @@ export async function createOrder(payload: CheckoutPayload, idempotencyKey: stri
+ 
+ export type UserOrderSummary = { total: number; active: number; delivered: number };
+ 
+-export async function getMyOrders(page = 1, pageSize = 30, signal?: AbortSignal) {
+-  const { data } = await api.get<{ orders: OrderRecord[]; page: number; pageSize: number; summary?: UserOrderSummary; accountId?: number }>("/orders/my", {
++export async function getMyOrders(page = 1, pageSize = 30, signal?: AbortSignal, client: AxiosInstance = api) {
++  const { data } = await client.get<{ orders: OrderRecord[]; page: number; pageSize: number; summary?: UserOrderSummary; accountId?: number }>("/orders/my", {
+     params: { page, pageSize },
+     signal,
+   });
+diff --git a/client/src/pages/AccountDetailsPage.tsx b/client/src/pages/AccountDetailsPage.tsx
+index aba0378..160f41a 100644
+--- a/client/src/pages/AccountDetailsPage.tsx
++++ b/client/src/pages/AccountDetailsPage.tsx
+@@ -1,5 +1,5 @@
+ import { Check, Copy, ShieldCheck, Smartphone } from "lucide-react";
+-import { type FormEvent, useEffect, useState } from "react";
++import { type FormEvent, useEffect, useRef, useState } from "react";
+ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+ import { Container } from "@/components/layout/Container";
+ import { PageHero } from "@/components/layout/PageHero";
+@@ -9,7 +9,7 @@ import {
+   accountErrorMessage,
+   beginMfa,
+   confirmMfa,
+-  getProfile,
++  getProfileForAccount,
+   type MfaSetupResponse,
+   regenerateMfaRecoveryCodes,
+   updateProfile,
+@@ -23,6 +23,7 @@ export function AccountDetailsPage() {
+   const mfaRequired = searchParams.get("mfa") === "required";
+   const storedUser = useAuthStore((state) => state.user);
+   const setUser = useAuthStore((state) => state.setUser);
++  const accountId = storedUser?.id ?? null;
+   const [name, setName] = useState(storedUser?.name ?? "");
+   const [lastname, setLastname] = useState(storedUser?.lastname ?? "");
+   const [username, setUsername] = useState(storedUser?.username ?? "");
+@@ -45,6 +46,7 @@ export function AccountDetailsPage() {
+   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+   const [regeneratedCodes, setRegeneratedCodes] = useState<string[]>([]);
+   const [copiedRecoveryCodes, setCopiedRecoveryCodes] = useState(false);
++  const preserveRecoveryCodesOnLogoutRef = useRef(false);
+ 
+ 
+   useEffect(() => {
+@@ -56,30 +58,98 @@ export function AccountDetailsPage() {
+   }, [mfaRequired, hash]);
+ 
+   useEffect(() => {
++    const controller = new AbortController();
+     let active = true;
+-    getProfile().then((user) => {
+-      if (!active) return;
+-      setUser(user);
+-      setName(user.name);
+-      setLastname(user.lastname);
+-      setUsername(user.username);
+-      setAvatarUrl(user.avatarUrl ?? "");
+-    }).catch(() => { if (active && !storedUser) navigate("/prijava"); });
+-    return () => { active = false; };
+-  }, [navigate, setUser]);
++
++    // Account-bound forms must never survive a login/logout performed in a
++    // different tab. Clear both ordinary form state and MFA secrets first.
++    setStatus(null);
++    setError(null);
++    setLoading(false);
++    setMfaPassword("");
++    setMfaSetup(null);
++    setMfaCode("");
++    setMfaLoading(false);
++    setMfaError(null);
++    setCopiedSecret(false);
++    setShowRecoveryRegeneration(false);
++    setRecoveryPassword("");
++    setRecoveryMfaCode("");
++    setRecoveryLoading(false);
++    setRecoveryError(null);
++    setRegeneratedCodes([]);
++    setCopiedRecoveryCodes(false);
++
++    if (!accountId || !storedUser) {
++      setName("");
++      setLastname("");
++      setUsername("");
++      setAvatarUrl("");
++
++      // confirmMfa intentionally invalidates the current session. Recovery
++      // codes are one-time output and must remain visible until the user has
++      // saved them; every other logout/account change clears them.
++      if (preserveRecoveryCodesOnLogoutRef.current) {
++        preserveRecoveryCodesOnLogoutRef.current = false;
++        return () => controller.abort();
++      }
++      setRecoveryCodes([]);
++      navigate("/prijava", { replace: true });
++      return () => controller.abort();
++    }
++
++    preserveRecoveryCodesOnLogoutRef.current = false;
++    setRecoveryCodes([]);
++    setName(storedUser.name);
++    setLastname(storedUser.lastname);
++    setUsername(storedUser.username);
++    setAvatarUrl(storedUser.avatarUrl ?? "");
++
++    const expectedAccountId = accountId;
++    void getProfileForAccount(expectedAccountId, controller.signal)
++      .then((user) => {
++        if (!active || controller.signal.aborted) return;
++        if (useAuthStore.getState().user?.id !== expectedAccountId) return;
++        setUser(user);
++        setName(user.name);
++        setLastname(user.lastname);
++        setUsername(user.username);
++        setAvatarUrl(user.avatarUrl ?? "");
++      })
++      .catch((reason) => {
++        if (!active || controller.signal.aborted) return;
++        if (useAuthStore.getState().user?.id !== expectedAccountId) return;
++        setError(accountErrorMessage(reason));
++      });
++
++    return () => {
++      active = false;
++      controller.abort();
++    };
++  }, [accountId, navigate, setUser]);
+ 
+   async function submit(event: FormEvent) {
+     event.preventDefault();
+     setLoading(true);
+     setError(null);
+     setStatus(null);
++    const expectedAccountId = accountId;
++    if (!expectedAccountId) {
++      setLoading(false);
++      setError("Nalog je promenjen. Prijavi se ponovo.");
++      return;
++    }
+     try {
+-      const user = await updateProfile({
++      const user = await updateProfile(expectedAccountId, {
+         name: name.trim(),
+         lastname: lastname.trim(),
+         username: username.trim(),
+         avatarUrl: avatarUrl.trim() || null,
+       });
++      if (useAuthStore.getState().user?.id !== expectedAccountId) {
++        setError("Nalog je promenjen u drugom tabu. Osveži stranicu i pokušaj ponovo.");
++        return;
++      }
+       setUser(user);
+       setStatus("Podaci su sačuvani.");
+     } catch (reason) {
+@@ -92,8 +162,15 @@ export function AccountDetailsPage() {
+   async function startMfa() {
+     setMfaError(null);
+     setMfaLoading(true);
++    const expectedAccountId = accountId;
++    if (!expectedAccountId) {
++      setMfaLoading(false);
++      setMfaError("Nalog je promenjen. Prijavi se ponovo.");
++      return;
++    }
+     try {
+-      const setup = await beginMfa(mfaPassword);
++      const setup = await beginMfa(expectedAccountId, mfaPassword);
++      if (useAuthStore.getState().user?.id !== expectedAccountId) return;
+       setMfaSetup(setup);
+       setMfaPassword("");
+     } catch (reason) {
+@@ -118,9 +195,17 @@ export function AccountDetailsPage() {
+   async function finishMfa() {
+     setMfaError(null);
+     setMfaLoading(true);
++    const expectedAccountId = accountId;
++    if (!expectedAccountId) {
++      setMfaLoading(false);
++      setMfaError("Nalog je promenjen. Prijavi se ponovo.");
++      return;
++    }
+     try {
+-      const result = await confirmMfa(mfaCode.trim());
++      const result = await confirmMfa(expectedAccountId, mfaCode.trim());
++      if (useAuthStore.getState().user?.id !== expectedAccountId) return;
+       setRecoveryCodes(result.recoveryCodes);
++      preserveRecoveryCodesOnLogoutRef.current = true;
+       setUser(null);
+     } catch (reason) {
+       setMfaError(accountErrorMessage(reason));
+@@ -139,12 +224,19 @@ export function AccountDetailsPage() {
+       return;
+     }
+ 
++    const expectedAccountId = accountId;
++    if (!expectedAccountId) {
++      setRecoveryError("Nalog je promenjen. Prijavi se ponovo.");
++      return;
++    }
++
+     setRecoveryLoading(true);
+     try {
+-      const codes = await regenerateMfaRecoveryCodes({
++      const codes = await regenerateMfaRecoveryCodes(expectedAccountId, {
+         password: recoveryPassword,
+         code,
+       });
++      if (useAuthStore.getState().user?.id !== expectedAccountId) return;
+       setRegeneratedCodes(codes);
+       setRecoveryPassword("");
+       setRecoveryMfaCode("");
+diff --git a/client/src/pages/OrdersPage.tsx b/client/src/pages/OrdersPage.tsx
+index bd59965..5a6d4de 100644
+--- a/client/src/pages/OrdersPage.tsx
++++ b/client/src/pages/OrdersPage.tsx
+@@ -5,6 +5,7 @@ import { Container } from "@/components/layout/Container";
+ import { PageHero } from "@/components/layout/PageHero";
+ import { useAuthStore } from "@/features/auth/auth.store";
+ import { checkoutErrorMessage, getMyOrders, type OrderRecord } from "@/features/cart/order.service";
++import { withSessionScope } from "@/services/api";
+ import { formatPrice } from "@/utils/formatPrice";
+ 
+ const statusLabels: Record<string, string> = {
+@@ -36,17 +37,46 @@ export function OrdersPage() {
+   const focusedOrderReference = searchParams.get("order")?.trim() || createdReference;
+ 
+   useEffect(() => {
+-    if (!user) {
++    const accountId = user?.id;
++    if (!accountId) {
++      setOrders([]);
++      setError(null);
++      setLoading(true);
+       navigate("/prijava", { replace: true, state: { from: "/nalog/porudzbine" } });
+       return;
+     }
++
++    const controller = new AbortController();
+     let active = true;
+-    getMyOrders(1, 30)
+-      .then((result) => active && setOrders(result.orders))
+-      .catch((reason) => active && setError(checkoutErrorMessage(reason)))
+-      .finally(() => active && setLoading(false));
+-    return () => { active = false; };
+-  }, [navigate, user]);
++
++    // Never leave the previous account's orders on screen while the new
++    // account is being checked/fetched. The request itself is also bound to
++    // the expected authenticated account under the cross-tab auth lock.
++    setOrders([]);
++    setError(null);
++    setLoading(true);
++
++    void withSessionScope(accountId, (client) => getMyOrders(1, 30, controller.signal, client))
++      .then((result) => {
++        if (!active || controller.signal.aborted || useAuthStore.getState().user?.id !== accountId) return;
++        if ((result.accountId !== undefined && result.accountId !== accountId) || result.orders.some((order) => order.userId !== accountId)) {
++          throw new Error("Nalog je promenjen u drugom tabu. Osveži stranicu i pokušaj ponovo.");
++        }
++        setOrders(result.orders);
++      })
++      .catch((reason) => {
++        if (!active || controller.signal.aborted || useAuthStore.getState().user?.id !== accountId) return;
++        setError(checkoutErrorMessage(reason));
++      })
++      .finally(() => {
++        if (active && !controller.signal.aborted && useAuthStore.getState().user?.id === accountId) setLoading(false);
++      });
++
++    return () => {
++      active = false;
++      controller.abort();
++    };
++  }, [navigate, user?.id]);
+ 
+   return (
+     <>
+diff --git a/client/src/services/api.ts b/client/src/services/api.ts
+index 1f10939..13ae05d 100644
+--- a/client/src/services/api.ts
++++ b/client/src/services/api.ts
+@@ -43,7 +43,7 @@ export async function changeSession<T>(work: (client: AxiosInstance) => Promise<
+ export async function withSessionScope<T>(expectedAccountId: number | null, work: (client: AxiosInstance) => Promise<T>): Promise<T> {
+   return withBrowserLock("auth", async () => {
+     const user = await currentSession();
+-    if ((user?.id ?? null) !== expectedAccountId) throw new Error("Nalog je promenjen u drugom tabu. Osveži stranicu pre poručivanja.");
++    if ((user?.id ?? null) !== expectedAccountId) throw new Error("Nalog je promenjen u drugom tabu. Osveži stranicu i pokušaj ponovo.");
+     return work(sessionApi);
+   });
+ }
+diff --git a/client/tests/concurrency.cjs b/client/tests/concurrency.cjs
+index aae6b15..e0ffd3d 100644
+--- a/client/tests/concurrency.cjs
++++ b/client/tests/concurrency.cjs
+@@ -7,7 +7,7 @@ const esbuild = require('esbuild');
+ const root = path.resolve(__dirname, '..');
+ let code;
+ before(async () => {
+- const result = await esbuild.build({stdin:{contents:`export * from './src/features/cart/cart.store'; export * from './src/features/cart/checkoutSubmission'; export * from './src/services/api'; export * from './src/features/products/product.service';`,resolveDir:root,loader:'ts'},tsconfig:path.join(root,'tsconfig.app.json'),bundle:true,write:false,platform:'node',format:'cjs',define:{'import.meta.env.VITE_API_BASE_URL':'"https://api.example.test/api"'},plugins:[{name:'test-transport',setup(build){
++ const result = await esbuild.build({stdin:{contents:`export * from './src/features/cart/cart.store'; export * from './src/features/cart/checkout.store'; export * from './src/features/cart/checkoutSubmission'; export * from './src/services/api'; export * from './src/features/auth/account.service'; export * from './src/features/products/product.service';`,resolveDir:root,loader:'ts'},tsconfig:path.join(root,'tsconfig.app.json'),bundle:true,write:false,platform:'node',format:'cjs',define:{'import.meta.env.VITE_API_BASE_URL':'"https://api.example.test/api"'},plugins:[{name:'test-transport',setup(build){
+   build.onResolve({filter:/^axios$/},()=>({path:'axios-adapter',namespace:'test'}));
+   build.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`import axios from ${JSON.stringify(path.join(root,'node_modules/axios/index.js'))}; const originalCreate=axios.create.bind(axios); axios.create=(options)=>{const client=originalCreate(options); client.defaults.adapter=globalThis.__adapter; return client;}; export default axios;`,resolveDir:root,loader:'js'}));
+  }}]}); code=result.outputFiles[0].text;
+@@ -110,3 +110,27 @@ test('stale rendered payload cannot clear newer cart items even with a fresh sto
+  await assert.rejects(()=>a.submitCheckout(body(),1,a.readCartSnapshot()),/Korpa je promenjena/);
+  assert.equal(backend.orders.size,0);assert.equal(a.readCartSnapshot().items.length,2);
+ });
++
++test('checkout form is reset when its account scope changes',async()=>{
++ const env=environment(c=>response(c,{})),a=env.tab();
++ a.useCheckoutStore.getState().bindAccount(1,{firstName:'Ana',lastName:'A',email:'ana@example.invalid'});
++ a.useCheckoutStore.getState().update({phone:'060111111',address:'Adresa A 1',city:'Novi Sad',postalCode:'21000',termsAccepted:true});
++ a.useCheckoutStore.getState().bindAccount(2,{firstName:'Boris',lastName:'B',email:'boris@example.invalid'});
++ const state=a.useCheckoutStore.getState();
++ assert.equal(state.accountId,2);assert.equal(state.firstName,'Boris');assert.equal(state.email,'boris@example.invalid');
++ assert.equal(state.phone,'');assert.equal(state.address,'');assert.equal(state.city,'');assert.equal(state.postalCode,'');assert.equal(state.termsAccepted,false);
++});
++
++test('profile update is refused before PATCH when another account owns the session',async()=>{
++ let currentId=2,patches=0;
++ const adapter=async c=>{
++  if(c.url==='/auth/me')return response(c,{user:{id:currentId}});
++  if(c.url==='/account/profile'&&String(c.method).toLowerCase()==='patch'){patches++;return response(c,{user:{id:currentId,name:'B',lastname:'B',username:'b',email:'b@example.invalid',avatarUrl:null,role:'user',emailVerifiedAt:null,mfaEnabled:false}});}
++  return response(c,{});
++ };
++ const env=environment(adapter),a=env.tab();
++ await assert.rejects(()=>a.updateProfile(1,{name:'Stari nalog'}),/Nalog je promenjen/);
++ assert.equal(patches,0);
++ await a.updateProfile(2,{name:'Novi nalog'});assert.equal(patches,1);
++});
++

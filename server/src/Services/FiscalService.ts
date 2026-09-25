@@ -50,6 +50,10 @@ type FiscalSaleJobRow = RowDataPacket & {
     max_attempts: number;
 };
 
+type ClaimedFiscalSaleJob = FiscalSaleJobRow & {
+    leaseToken: string;
+};
+
 type FiscalRefundJobRow = RowDataPacket & {
     fiscal_refund_job_id: number;
     order_id: number;
@@ -57,6 +61,10 @@ type FiscalRefundJobRow = RowDataPacket & {
     idempotency_key: string;
     attempts: number;
     max_attempts: number;
+};
+
+type ClaimedFiscalRefundJob = FiscalRefundJobRow & {
+    leaseToken: string;
 };
 
 type RefundFiscalRow = RowDataPacket & {
@@ -207,9 +215,27 @@ export class FiscalService {
                         saleJob.idempotency_key
                     );
 
-                    await this.markSaleJobDone(saleJob.fiscal_job_id);
+                    const completed = await this.markSaleJobDone(
+                        saleJob.fiscal_job_id,
+                        saleJob.leaseToken
+                    );
+
+                    if (!completed) {
+                        console.warn(
+                            `Fiscal sale job ${saleJob.fiscal_job_id} lost its lease before completion; stale worker result was ignored.`
+                        );
+                    }
                 } catch (error) {
-                    await this.rescheduleFailedSaleJob(saleJob, error);
+                    const rescheduled = await this.rescheduleFailedSaleJob(
+                        saleJob,
+                        error
+                    );
+
+                    if (!rescheduled) {
+                        console.warn(
+                            `Fiscal sale job ${saleJob.fiscal_job_id} lost its lease after an error; stale worker failure was ignored.`
+                        );
+                    }
                 }
 
                 processed += 1;
@@ -228,11 +254,27 @@ export class FiscalService {
                     refundJob.idempotency_key
                 );
 
-                await this.markRefundJobDone(
-                    refundJob.fiscal_refund_job_id
+                const completed = await this.markRefundJobDone(
+                    refundJob.fiscal_refund_job_id,
+                    refundJob.leaseToken
                 );
+
+                if (!completed) {
+                    console.warn(
+                        `Fiscal refund job ${refundJob.fiscal_refund_job_id} lost its lease before completion; stale worker result was ignored.`
+                    );
+                }
             } catch (error) {
-                await this.rescheduleFailedRefundJob(refundJob, error);
+                const rescheduled = await this.rescheduleFailedRefundJob(
+                    refundJob,
+                    error
+                );
+
+                if (!rescheduled) {
+                    console.warn(
+                        `Fiscal refund job ${refundJob.fiscal_refund_job_id} lost its lease after an error; stale worker failure was ignored.`
+                    );
+                }
             }
 
             processed += 1;
@@ -624,9 +666,9 @@ export class FiscalService {
         }
     }
 
-    private async claimNextSaleJob(): Promise<FiscalSaleJobRow | null> {
+    private async claimNextSaleJob(): Promise<ClaimedFiscalSaleJob | null> {
         const connection = await this.db.getConnection();
-        const workerId = randomUUID();
+        const leaseToken = randomUUID();
 
         try {
             await connection.beginTransaction();
@@ -646,7 +688,10 @@ export class FiscalService {
                         status = ?
                         OR (
                             status = ?
-                            AND locked_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE)
+                            AND (
+                                locked_at IS NULL
+                                OR locked_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE)
+                            )
                         )
                     )
                     AND next_attempt_at <= CURRENT_TIMESTAMP
@@ -665,7 +710,7 @@ export class FiscalService {
 
             const job = rows[0];
 
-            await connection.query<ResultSetHeader>(
+            const [claimed] = await connection.query<ResultSetHeader>(
                 `
                 UPDATE fiscal_jobs
                 SET status = ?,
@@ -673,11 +718,18 @@ export class FiscalService {
                     locked_by = ?
                 WHERE fiscal_job_id = ?
                 `,
-                [FiscalJobStatus.PROCESSING, workerId, job.fiscal_job_id]
+                [FiscalJobStatus.PROCESSING, leaseToken, job.fiscal_job_id]
             );
 
+            if (claimed.affectedRows !== 1) {
+                throw new Error("Fiscal sale job lease could not be acquired.");
+            }
+
             await connection.commit();
-            return job;
+            return {
+                ...job,
+                leaseToken
+            };
         } catch (error) {
             await connection.rollback();
             throw error;
@@ -686,9 +738,9 @@ export class FiscalService {
         }
     }
 
-    private async claimNextRefundJob(): Promise<FiscalRefundJobRow | null> {
+    private async claimNextRefundJob(): Promise<ClaimedFiscalRefundJob | null> {
         const connection = await this.db.getConnection();
-        const workerId = randomUUID();
+        const leaseToken = randomUUID();
 
         try {
             await connection.beginTransaction();
@@ -708,7 +760,10 @@ export class FiscalService {
                         status = ?
                         OR (
                             status = ?
-                            AND locked_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE)
+                            AND (
+                                locked_at IS NULL
+                                OR locked_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE)
+                            )
                         )
                     )
                     AND next_attempt_at <= CURRENT_TIMESTAMP
@@ -727,7 +782,7 @@ export class FiscalService {
 
             const job = rows[0];
 
-            await connection.query<ResultSetHeader>(
+            const [claimed] = await connection.query<ResultSetHeader>(
                 `
                 UPDATE fiscal_refund_jobs
                 SET status = ?,
@@ -737,13 +792,20 @@ export class FiscalService {
                 `,
                 [
                     FiscalJobStatus.PROCESSING,
-                    workerId,
+                    leaseToken,
                     job.fiscal_refund_job_id
                 ]
             );
 
+            if (claimed.affectedRows !== 1) {
+                throw new Error("Fiscal refund job lease could not be acquired.");
+            }
+
             await connection.commit();
-            return job;
+            return {
+                ...job,
+                leaseToken
+            };
         } catch (error) {
             await connection.rollback();
             throw error;
@@ -752,8 +814,11 @@ export class FiscalService {
         }
     }
 
-    private async markSaleJobDone(jobId: number): Promise<void> {
-        await this.db.query<ResultSetHeader>(
+    private async markSaleJobDone(
+        jobId: number,
+        leaseToken: string
+    ): Promise<boolean> {
+        const [result] = await this.db.query<ResultSetHeader>(
             `
             UPDATE fiscal_jobs
             SET status = ?,
@@ -762,13 +827,25 @@ export class FiscalService {
                 last_error = NULL,
                 completed_at = CURRENT_TIMESTAMP
             WHERE fiscal_job_id = ?
+              AND status = ?
+              AND locked_by = ?
             `,
-            [FiscalJobStatus.DONE, jobId]
+            [
+                FiscalJobStatus.DONE,
+                jobId,
+                FiscalJobStatus.PROCESSING,
+                leaseToken
+            ]
         );
+
+        return result.affectedRows === 1;
     }
 
-    private async markRefundJobDone(jobId: number): Promise<void> {
-        await this.db.query<ResultSetHeader>(
+    private async markRefundJobDone(
+        jobId: number,
+        leaseToken: string
+    ): Promise<boolean> {
+        const [result] = await this.db.query<ResultSetHeader>(
             `
             UPDATE fiscal_refund_jobs
             SET status = ?,
@@ -777,22 +854,31 @@ export class FiscalService {
                 last_error = NULL,
                 completed_at = CURRENT_TIMESTAMP
             WHERE fiscal_refund_job_id = ?
+              AND status = ?
+              AND locked_by = ?
             `,
-            [FiscalJobStatus.DONE, jobId]
+            [
+                FiscalJobStatus.DONE,
+                jobId,
+                FiscalJobStatus.PROCESSING,
+                leaseToken
+            ]
         );
+
+        return result.affectedRows === 1;
     }
 
     private async rescheduleFailedSaleJob(
-        job: FiscalSaleJobRow,
+        job: ClaimedFiscalSaleJob,
         error: unknown
-    ): Promise<void> {
+    ): Promise<boolean> {
         const nextAttempt = job.attempts + 1;
         const terminal =
             nextAttempt >= job.max_attempts ||
             (error instanceof FiscalProviderError && !error.retryable);
         const delayMinutes = Math.min(60, 2 ** Math.min(nextAttempt, 6));
 
-        await this.db.query<ResultSetHeader>(
+        const [result] = await this.db.query<ResultSetHeader>(
             `
             UPDATE fiscal_jobs
             SET status = ?,
@@ -805,33 +891,42 @@ export class FiscalService {
                 locked_by = NULL,
                 last_error = ?
             WHERE fiscal_job_id = ?
+              AND status = ?
+              AND locked_by = ?
             `,
             [
                 terminal ? FiscalJobStatus.FAILED : FiscalJobStatus.PENDING,
                 nextAttempt,
                 delayMinutes,
                 this.errorMessage(error).slice(0, 500),
-                job.fiscal_job_id
+                job.fiscal_job_id,
+                FiscalJobStatus.PROCESSING,
+                job.leaseToken
             ]
         );
 
-        console.error(
-            `Fiscal sale job ${job.fiscal_job_id} failed`,
-            error
-        );
+        if (result.affectedRows === 1) {
+            console.error(
+                `Fiscal sale job ${job.fiscal_job_id} failed`,
+                error
+            );
+            return true;
+        }
+
+        return false;
     }
 
     private async rescheduleFailedRefundJob(
-        job: FiscalRefundJobRow,
+        job: ClaimedFiscalRefundJob,
         error: unknown
-    ): Promise<void> {
+    ): Promise<boolean> {
         const nextAttempt = job.attempts + 1;
         const terminal =
             nextAttempt >= job.max_attempts ||
             (error instanceof FiscalProviderError && !error.retryable);
         const delayMinutes = Math.min(60, 2 ** Math.min(nextAttempt, 6));
 
-        await this.db.query<ResultSetHeader>(
+        const [result] = await this.db.query<ResultSetHeader>(
             `
             UPDATE fiscal_refund_jobs
             SET status = ?,
@@ -844,20 +939,29 @@ export class FiscalService {
                 locked_by = NULL,
                 last_error = ?
             WHERE fiscal_refund_job_id = ?
+              AND status = ?
+              AND locked_by = ?
             `,
             [
                 terminal ? FiscalJobStatus.FAILED : FiscalJobStatus.PENDING,
                 nextAttempt,
                 delayMinutes,
                 this.errorMessage(error).slice(0, 500),
-                job.fiscal_refund_job_id
+                job.fiscal_refund_job_id,
+                FiscalJobStatus.PROCESSING,
+                job.leaseToken
             ]
         );
 
-        console.error(
-            `Fiscal refund job ${job.fiscal_refund_job_id} failed`,
-            error
-        );
+        if (result.affectedRows === 1) {
+            console.error(
+                `Fiscal refund job ${job.fiscal_refund_job_id} failed`,
+                error
+            );
+            return true;
+        }
+
+        return false;
     }
 
     private assertFiscalTotal(

@@ -1,5 +1,5 @@
 import { Check, Copy, ShieldCheck, Smartphone } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Container } from "@/components/layout/Container";
 import { PageHero } from "@/components/layout/PageHero";
@@ -9,7 +9,7 @@ import {
   accountErrorMessage,
   beginMfa,
   confirmMfa,
-  getProfile,
+  getProfileForAccount,
   type MfaSetupResponse,
   regenerateMfaRecoveryCodes,
   updateProfile,
@@ -23,6 +23,7 @@ export function AccountDetailsPage() {
   const mfaRequired = searchParams.get("mfa") === "required";
   const storedUser = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
+  const accountId = storedUser?.id ?? null;
   const [name, setName] = useState(storedUser?.name ?? "");
   const [lastname, setLastname] = useState(storedUser?.lastname ?? "");
   const [username, setUsername] = useState(storedUser?.username ?? "");
@@ -45,6 +46,7 @@ export function AccountDetailsPage() {
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [regeneratedCodes, setRegeneratedCodes] = useState<string[]>([]);
   const [copiedRecoveryCodes, setCopiedRecoveryCodes] = useState(false);
+  const preserveRecoveryCodesOnLogoutRef = useRef(false);
 
 
   useEffect(() => {
@@ -56,30 +58,98 @@ export function AccountDetailsPage() {
   }, [mfaRequired, hash]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
-    getProfile().then((user) => {
-      if (!active) return;
-      setUser(user);
-      setName(user.name);
-      setLastname(user.lastname);
-      setUsername(user.username);
-      setAvatarUrl(user.avatarUrl ?? "");
-    }).catch(() => { if (active && !storedUser) navigate("/prijava"); });
-    return () => { active = false; };
-  }, [navigate, setUser]);
+
+    // Account-bound forms must never survive a login/logout performed in a
+    // different tab. Clear both ordinary form state and MFA secrets first.
+    setStatus(null);
+    setError(null);
+    setLoading(false);
+    setMfaPassword("");
+    setMfaSetup(null);
+    setMfaCode("");
+    setMfaLoading(false);
+    setMfaError(null);
+    setCopiedSecret(false);
+    setShowRecoveryRegeneration(false);
+    setRecoveryPassword("");
+    setRecoveryMfaCode("");
+    setRecoveryLoading(false);
+    setRecoveryError(null);
+    setRegeneratedCodes([]);
+    setCopiedRecoveryCodes(false);
+
+    if (!accountId || !storedUser) {
+      setName("");
+      setLastname("");
+      setUsername("");
+      setAvatarUrl("");
+
+      // confirmMfa intentionally invalidates the current session. Recovery
+      // codes are one-time output and must remain visible until the user has
+      // saved them; every other logout/account change clears them.
+      if (preserveRecoveryCodesOnLogoutRef.current) {
+        preserveRecoveryCodesOnLogoutRef.current = false;
+        return () => controller.abort();
+      }
+      setRecoveryCodes([]);
+      navigate("/prijava", { replace: true });
+      return () => controller.abort();
+    }
+
+    preserveRecoveryCodesOnLogoutRef.current = false;
+    setRecoveryCodes([]);
+    setName(storedUser.name);
+    setLastname(storedUser.lastname);
+    setUsername(storedUser.username);
+    setAvatarUrl(storedUser.avatarUrl ?? "");
+
+    const expectedAccountId = accountId;
+    void getProfileForAccount(expectedAccountId, controller.signal)
+      .then((user) => {
+        if (!active || controller.signal.aborted) return;
+        if (useAuthStore.getState().user?.id !== expectedAccountId) return;
+        setUser(user);
+        setName(user.name);
+        setLastname(user.lastname);
+        setUsername(user.username);
+        setAvatarUrl(user.avatarUrl ?? "");
+      })
+      .catch((reason) => {
+        if (!active || controller.signal.aborted) return;
+        if (useAuthStore.getState().user?.id !== expectedAccountId) return;
+        setError(accountErrorMessage(reason));
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [accountId, navigate, setUser]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setLoading(true);
     setError(null);
     setStatus(null);
+    const expectedAccountId = accountId;
+    if (!expectedAccountId) {
+      setLoading(false);
+      setError("Nalog je promenjen. Prijavi se ponovo.");
+      return;
+    }
     try {
-      const user = await updateProfile({
+      const user = await updateProfile(expectedAccountId, {
         name: name.trim(),
         lastname: lastname.trim(),
         username: username.trim(),
         avatarUrl: avatarUrl.trim() || null,
       });
+      if (useAuthStore.getState().user?.id !== expectedAccountId) {
+        setError("Nalog je promenjen u drugom tabu. Osveži stranicu i pokušaj ponovo.");
+        return;
+      }
       setUser(user);
       setStatus("Podaci su sačuvani.");
     } catch (reason) {
@@ -92,8 +162,15 @@ export function AccountDetailsPage() {
   async function startMfa() {
     setMfaError(null);
     setMfaLoading(true);
+    const expectedAccountId = accountId;
+    if (!expectedAccountId) {
+      setMfaLoading(false);
+      setMfaError("Nalog je promenjen. Prijavi se ponovo.");
+      return;
+    }
     try {
-      const setup = await beginMfa(mfaPassword);
+      const setup = await beginMfa(expectedAccountId, mfaPassword);
+      if (useAuthStore.getState().user?.id !== expectedAccountId) return;
       setMfaSetup(setup);
       setMfaPassword("");
     } catch (reason) {
@@ -118,9 +195,17 @@ export function AccountDetailsPage() {
   async function finishMfa() {
     setMfaError(null);
     setMfaLoading(true);
+    const expectedAccountId = accountId;
+    if (!expectedAccountId) {
+      setMfaLoading(false);
+      setMfaError("Nalog je promenjen. Prijavi se ponovo.");
+      return;
+    }
     try {
-      const result = await confirmMfa(mfaCode.trim());
+      const result = await confirmMfa(expectedAccountId, mfaCode.trim());
+      if (useAuthStore.getState().user?.id !== expectedAccountId) return;
       setRecoveryCodes(result.recoveryCodes);
+      preserveRecoveryCodesOnLogoutRef.current = true;
       setUser(null);
     } catch (reason) {
       setMfaError(accountErrorMessage(reason));
@@ -139,12 +224,19 @@ export function AccountDetailsPage() {
       return;
     }
 
+    const expectedAccountId = accountId;
+    if (!expectedAccountId) {
+      setRecoveryError("Nalog je promenjen. Prijavi se ponovo.");
+      return;
+    }
+
     setRecoveryLoading(true);
     try {
-      const codes = await regenerateMfaRecoveryCodes({
+      const codes = await regenerateMfaRecoveryCodes(expectedAccountId, {
         password: recoveryPassword,
         code,
       });
+      if (useAuthStore.getState().user?.id !== expectedAccountId) return;
       setRegeneratedCodes(codes);
       setRecoveryPassword("");
       setRecoveryMfaCode("");

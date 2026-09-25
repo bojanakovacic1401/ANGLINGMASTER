@@ -348,6 +348,17 @@ async function financialBody(admin: SeededIdentity) {
     await db.execute("INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES (?, ?)", [admin.userId, sha256(recoveryCode)]);
     return {password: TEST_PASSWORD, recoveryCode};
 }
+securityTest("API database sessions are forced to UTC", async () => {
+    const checks = await Promise.all(
+        Array.from({length: 12}, () => request("/api/health"))
+    );
+
+    for (const {response, json} of checks) {
+        assert.equal(response.status, 200);
+        assert.equal(json.databaseTimeZone, "+00:00");
+    }
+});
+
 securityTest("admin without MFA cannot use customer-facing commerce routes", async () => {
     const owner = await createIdentity(), admin = await createIdentity("admin", false);
     const created = await createOrder(owner, await createProduct(5), "cash");
@@ -390,6 +401,53 @@ securityTest("valid owners and MFA admins retain access; other customers do not"
         assert.equal((await request(path, {token: other.accessToken})).response.status, 404, path);
     }
 });
+securityTest("inactive products remain hidden publicly but are editable through admin detail routes", async () => {
+    const productId = await createProduct(7);
+    const admin = await createIdentity("admin");
+    const customer = await createIdentity();
+
+    await db.execute(
+        "UPDATE product SET is_active = FALSE WHERE product_id = ?",
+        [productId]
+    );
+
+    assert.equal(
+        (await request(`/api/products/${productId}`)).response.status,
+        404
+    );
+    assert.equal(
+        (await request(`/api/products/${productId}/images`)).response.status,
+        404
+    );
+
+    for (const path of [
+        `/api/admin/products/${productId}`,
+        `/api/admin/products/${productId}/images`
+    ]) {
+        assert.equal(
+            (await request(path, { token: customer.accessToken })).response.status,
+            403,
+            path
+        );
+        assert.equal(
+            (await request(path, { token: admin.accessToken })).response.status,
+            200,
+            path
+        );
+    }
+
+    const detail = await request(`/api/admin/products/${productId}`, {
+        token: admin.accessToken
+    });
+    assert.equal(detail.json.product.id, productId);
+    assert.equal(detail.json.product.isActive, false);
+
+    const images = await request(`/api/admin/products/${productId}/images`, {
+        token: admin.accessToken
+    });
+    assert.deepEqual(images.json.images, []);
+});
+
 securityTest("eight simultaneous guest checkouts admit exactly three temporary reservations", async () => {
     const productId = await createProduct(30), body = guestBody(productId);
     const results = await Promise.all(Array.from({length: 8}, () => guestCheckout(body)));
