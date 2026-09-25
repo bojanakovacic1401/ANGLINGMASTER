@@ -1,0 +1,327 @@
+diff --git a/server/src/Services/EmailObligationRepairService.ts b/server/src/Services/EmailObligationRepairService.ts
+new file mode 100644
+index 0000000..049a5ae
+--- /dev/null
++++ b/server/src/Services/EmailObligationRepairService.ts
+@@ -0,0 +1,167 @@
++import { Pool, RowDataPacket } from "mysql2/promise";
++import { FiscalReceiptStatus } from "../Domain/enums/Fiscal";
++import { RefundStatus } from "../Domain/enums/PaymentLifecycle";
++import { IOrderRepository } from "../Domain/repositories/IOrderRepository";
++import { EmailService } from "./EmailService";
++
++type MissingFiscalEmailRow = RowDataPacket & {
++    fiscal_receipt_id: number;
++    order_number: string;
++    customer_email: string;
++    fiscal_number: string;
++    receipt_url: string | null;
++};
++
++type MissingRefundEmailRow = RowDataPacket & {
++    refund_id: number;
++    order_id: number;
++    amount: string;
++};
++
++/**
++ * Reconstructs operational email obligations from durable business state.
++ *
++ * Fiscal receipts and successful refunds are authoritative records. If their
++ * initial email_outbox INSERT failed after the business operation had already
++ * succeeded, this service recreates the missing outbox row. EmailService uses
++ * deterministic dedupe keys, so concurrent repair passes remain idempotent.
++ */
++export class EmailObligationRepairService {
++    public constructor(
++        private db: Pool,
++        private orders: IOrderRepository,
++        private emailService: EmailService
++    ) {}
++
++    public async repairMissing(limitPerType = 20): Promise<number> {
++        if (
++            !Number.isInteger(limitPerType) ||
++            limitPerType < 1 ||
++            limitPerType > 100
++        ) {
++            throw new Error(
++                "Email obligation repair limit must be between 1 and 100."
++            );
++        }
++
++        const fiscalRepaired = await this.repairFiscalReceiptEmails(
++            limitPerType
++        );
++        const refundRepaired = await this.repairRefundEmails(limitPerType);
++
++        return fiscalRepaired + refundRepaired;
++    }
++
++    private async repairFiscalReceiptEmails(limit: number): Promise<number> {
++        const [rows] = await this.db.query<MissingFiscalEmailRow[]>(
++            `
++            SELECT
++                fr.fiscal_receipt_id,
++                o.order_number,
++                o.customer_email,
++                fr.fiscal_number,
++                fr.receipt_url
++            FROM fiscal_receipts fr
++            INNER JOIN orders o
++                ON o.order_id = fr.order_id
++            LEFT JOIN email_outbox eo
++                ON eo.dedupe_key = CONCAT(
++                    'fiscal-receipt/',
++                    o.order_number,
++                    '/',
++                    fr.fiscal_number
++                )
++            WHERE fr.status = ?
++              AND fr.fiscal_number IS NOT NULL
++              AND eo.email_outbox_id IS NULL
++            ORDER BY COALESCE(fr.issued_at, fr.updated_at) ASC,
++                     fr.fiscal_receipt_id ASC
++            LIMIT ?
++            `,
++            [FiscalReceiptStatus.ISSUED, limit]
++        );
++
++        let repaired = 0;
++
++        for (const row of rows) {
++            try {
++                await this.emailService.sendFiscalReceipt(
++                    row.customer_email,
++                    row.order_number,
++                    row.fiscal_number,
++                    row.receipt_url
++                );
++                repaired += 1;
++            } catch (error) {
++                console.error(
++                    "Failed to repair missing fiscal receipt email obligation",
++                    row.fiscal_receipt_id,
++                    error
++                );
++            }
++        }
++
++        return repaired;
++    }
++
++    private async repairRefundEmails(limit: number): Promise<number> {
++        const [rows] = await this.db.query<MissingRefundEmailRow[]>(
++            `
++            SELECT
++                r.refund_id,
++                p.order_id,
++                r.amount
++            FROM refunds r
++            INNER JOIN payments p
++                ON p.payment_id = r.payment_id
++            INNER JOIN orders o
++                ON o.order_id = p.order_id
++            LEFT JOIN email_outbox eo
++                ON eo.dedupe_key = CONCAT(
++                    'refund-succeeded/',
++                    o.order_number,
++                    '/',
++                    r.refund_id
++                )
++            WHERE r.status = ?
++              AND eo.email_outbox_id IS NULL
++            ORDER BY COALESCE(r.completed_at, r.updated_at) ASC,
++                     r.refund_id ASC
++            LIMIT ?
++            `,
++            [RefundStatus.SUCCEEDED, limit]
++        );
++
++        let repaired = 0;
++
++        for (const row of rows) {
++            try {
++                const order = await this.orders.findById(row.order_id);
++
++                if (!order) {
++                    console.error(
++                        "Cannot repair refund email because order is missing",
++                        row.refund_id,
++                        row.order_id
++                    );
++                    continue;
++                }
++
++                await this.emailService.sendRefundSucceeded(
++                    order,
++                    row.amount,
++                    row.refund_id
++                );
++                repaired += 1;
++            } catch (error) {
++                console.error(
++                    "Failed to repair missing refund email obligation",
++                    row.refund_id,
++                    error
++                );
++            }
++        }
++
++        return repaired;
++    }
++}
+diff --git a/server/src/index.ts b/server/src/index.ts
+index c49ff0b..751b723 100644
+--- a/server/src/index.ts
++++ b/server/src/index.ts
+@@ -33,6 +33,7 @@ import { UserService } from "./Services/UserService";
+ import { AccountService } from "./Services/AccountService";
+ import { MfaService } from "./Services/MfaService";
+ import { EmailService } from "./Services/EmailService";
++import { EmailObligationRepairService } from "./Services/EmailObligationRepairService";
+ import { ProductService } from "./Services/ProductService";
+ import { ProductImageService } from "./Services/ProductImageService";
+ import { OrderService } from "./Services/OrderService";
+@@ -179,6 +180,13 @@ const shippingProvider =
+ const emailService =
+     new EmailService(emailOutboxRepository);
+ 
++const emailObligationRepairService =
++    new EmailObligationRepairService(
++        db,
++        orderRepository,
++        emailService
++    );
++
+ const emailWorker =
+     new EmailWorker(
+         emailOutboxRepository,
+@@ -789,15 +797,36 @@ const runFiscalWorker = async (): Promise<void> => {
+     }
+ };
+ 
++let emailWorkerRunning = false;
++
+ const runEmailWorker = (): void => {
+-    void emailWorker
+-        .processPending(20)
+-        .catch((error) => {
++    if (emailWorkerRunning) {
++        return;
++    }
++
++    emailWorkerRunning = true;
++
++    void (async () => {
++        try {
++            try {
++                await emailObligationRepairService.repairMissing(20);
++            } catch (error) {
++                console.error(
++                    "Email obligation repair failed",
++                    error
++                );
++            }
++
++            await emailWorker.processPending(20);
++        } catch (error) {
+             console.error(
+                 "Email worker failed",
+                 error
+             );
+-        });
++        } finally {
++            emailWorkerRunning = false;
++        }
++    })();
+ };
+ 
+ // ==========================
+diff --git a/server/tests/security-fixes.integration.test.ts b/server/tests/security-fixes.integration.test.ts
+index 5ac9028..4f7485a 100644
+--- a/server/tests/security-fixes.integration.test.ts
++++ b/server/tests/security-fixes.integration.test.ts
+@@ -536,3 +536,82 @@ securityTest("completed pickup cannot later be cancelled or restore sold stock",
+     const final = await state(orderId, productId);
+     assert.equal(final.status, "delivered"); assert.equal(final.stock, 4);
+ });
++
++securityTest("email worker repairs missing fiscal and refund email obligations", async () => {
++    const customer = await createIdentity();
++    const created = await createOrder(
++        customer,
++        await createProduct(5),
++        "cash"
++    );
++    assert.equal(created.status, 201);
++
++    const orderId = Number(created.json.order.id);
++    const orderNumber = String(created.json.order.orderNumber);
++    const fiscalNumber = `TEST-FISCAL-${randomUUID()}`;
++    const fiscalKey = `fiscal-receipt/${orderNumber}/${fiscalNumber}`;
++
++    await db.query(
++        `INSERT INTO fiscal_receipts
++         (order_id, provider, receipt_type, idempotency_key, external_id,
++          fiscal_number, receipt_url, amount, currency, status, issued_at)
++         VALUES (?, 'mock', 'sale', ?, ?, ?, ?, 100.00, 'RSD', 'issued', CURRENT_TIMESTAMP)`,
++        [
++            orderId,
++            `repair-sale-${randomUUID()}`,
++            `external-${randomUUID()}`,
++            fiscalNumber,
++            "https://example.invalid/fiscal-receipt"
++        ]
++    );
++
++    const [payment] = await db.query<ResultSetHeader>(
++        `INSERT INTO payments
++         (order_id, provider, idempotency_key, amount, currency, status, paid_at)
++         VALUES (?, 'cash', ?, 100.00, 'RSD', 'paid', CURRENT_TIMESTAMP)`,
++        [orderId, `repair-payment-${randomUUID()}`]
++    );
++    const [refund] = await db.query<ResultSetHeader>(
++        `INSERT INTO refunds
++         (payment_id, idempotency_key, provider_request_id, operation,
++          execution_mode, fiscalization_required, items_amount, shipping_amount,
++          amount, currency, status, completed_at)
++         VALUES (?, ?, ?, 'return', 'manual', FALSE, 100.00, 0.00,
++                 100.00, 'RSD', 'succeeded', CURRENT_TIMESTAMP)`,
++        [payment.insertId, `repair-refund-${randomUUID()}`, randomUUID()]
++    );
++    const refundKey = `refund-succeeded/${orderNumber}/${refund.insertId}`;
++
++    // Model the exact failure mode: the durable business rows exist, but the
++    // corresponding email_outbox INSERT never made it to the database.
++    await db.query(
++        "DELETE FROM email_outbox WHERE dedupe_key IN (?, ?)",
++        [fiscalKey, refundKey]
++    );
++
++    await until(async () => {
++        const [rows] = await db.query<RowDataPacket[]>(
++            `SELECT dedupe_key, COUNT(*) AS total
++             FROM email_outbox
++             WHERE dedupe_key IN (?, ?)
++             GROUP BY dedupe_key`,
++            [fiscalKey, refundKey]
++        );
++        const counts = new Map(
++            rows.map((row) => [String(row.dedupe_key), Number(row.total)])
++        );
++        return counts.get(fiscalKey) === 1 && counts.get(refundKey) === 1;
++    }, "Email obligation repair did not recreate missing outbox rows", 12_000);
++
++    const [rows] = await db.query<RowDataPacket[]>(
++        `SELECT dedupe_key, COUNT(*) AS total
++         FROM email_outbox
++         WHERE dedupe_key IN (?, ?)
++         GROUP BY dedupe_key`,
++        [fiscalKey, refundKey]
++    );
++    assert.deepEqual(
++        rows.map((row) => [String(row.dedupe_key), Number(row.total)]).sort(),
++        [[fiscalKey, 1], [refundKey, 1]].sort()
++    );
++});

@@ -33,6 +33,7 @@ import { UserService } from "./Services/UserService";
 import { AccountService } from "./Services/AccountService";
 import { MfaService } from "./Services/MfaService";
 import { EmailService } from "./Services/EmailService";
+import { EmailObligationRepairService } from "./Services/EmailObligationRepairService";
 import { ProductService } from "./Services/ProductService";
 import { ProductImageService } from "./Services/ProductImageService";
 import { OrderService } from "./Services/OrderService";
@@ -178,6 +179,13 @@ const shippingProvider =
 
 const emailService =
     new EmailService(emailOutboxRepository);
+
+const emailObligationRepairService =
+    new EmailObligationRepairService(
+        db,
+        orderRepository,
+        emailService
+    );
 
 const emailWorker =
     new EmailWorker(
@@ -789,15 +797,36 @@ const runFiscalWorker = async (): Promise<void> => {
     }
 };
 
+let emailWorkerRunning = false;
+
 const runEmailWorker = (): void => {
-    void emailWorker
-        .processPending(20)
-        .catch((error) => {
+    if (emailWorkerRunning) {
+        return;
+    }
+
+    emailWorkerRunning = true;
+
+    void (async () => {
+        try {
+            try {
+                await emailObligationRepairService.repairMissing(20);
+            } catch (error) {
+                console.error(
+                    "Email obligation repair failed",
+                    error
+                );
+            }
+
+            await emailWorker.processPending(20);
+        } catch (error) {
             console.error(
                 "Email worker failed",
                 error
             );
-        });
+        } finally {
+            emailWorkerRunning = false;
+        }
+    })();
 };
 
 // ==========================

@@ -23,11 +23,25 @@ import redWaftersDescriptionImage from "@/assets/product-details/red-wafters-des
 import pineappleOctopusDescriptionImage from "@/assets/product-details/pineapple-octopus-description-promo.webp";
 import seceracPineappleVanillaDescriptionImage from "@/assets/product-details/secerac-pineapple-vanilla-description-promo.webp";
 import waftersDescriptionPromoImage from "@/assets/product-details/wafters-description-promo.png";
-import waftersNaturalAromaDescriptionPromoImage from "@/assets/product-details/wafters-natural-aroma-description-promo.png";
+import FEED_ACTIVATOR_LIQUID_GOTHIC_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/feed-activator-liquid-gothic-description-promo.webp";
+import BOOSTED_CHEESE_VANILA_ONION_PINEAPPLE_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/boosted-cheese-vanila-onion-pineapple-description-promo.webp";
+import BOOSTED_MUSSEL_HONEY_MANGO_GOTHIC_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/boosted-mussel-honey-mango-gothic-description-promo.webp";
+import RED_BLOODLINE_GOTHIC_STRAWBERRY_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/red-bloodline-gothic-strawberry-description-promo.webp";
+import WHITE_CHOCOLATE_GARLIC_N_BUTYRIC_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/white-chocolate-garlic-n-butyric-description-promo.webp";
+import PURPLE_SQUID_OCTOPUS_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/purple-squid-octopus-description-promo.webp";
+import YELLOW_BLOODLINE_GOLD_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/yellow-bloodline-gold-description-promo.webp";
+import WAFTERS_PINEAPPLE_CHEESE_BANANA_CORN_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/wafters-pineapple-cheese-banana-corn-description-promo.webp";
+import PREMIUM_WAFTERS_GARLIC_WHITE_CHOCOLATE_N_BUTYRIC_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/premium-wafters-garlic-white-chocolate-n-butyric-description-promo.webp";
+import ORANGE_SMOKEBALL_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/orange-smokeball-premium-wafters-description-promo.webp";
+import RED_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/red-premium-wafters-description-promo.webp";
+import BROWN_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/brown-premium-wafters-description-promo.webp";
+import GREEN_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/green-premium-wafters-description-promo.webp";
+import PINK_PREMIUM_WAFTERS_10MM_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/pink-premium-wafters-10mm-description-promo.webp";
 
 const WAFTER_DESCRIPTION_10MM = `Wafter 10 mm je pažljivo balansiran mamac koji omogućava prirodnu i izuzetno efikasnu prezentaciju na dnu. Njegova kontrolisana plovnost rasterećuje težinu udice, pa riba lakše usisava mamac, što može doprineti sigurnijoj realizaciji ugriza. Prečnik od 10 mm predstavlja odličan izbor kada želite nešto uočljiviji zalogaj, a da pritom zadržite diskretnu i prirodnu prezentaciju. Pogodan je za ribolov šarana, babuške i drugih šaranskih vrsta, kako na komercijalnim vodama, tako i na jezerima i rekama. Wafter se može koristiti na dlaci, bait spike-u ili drugim savremenim montažama, a posebno dobre rezultate pruža u method feeder i feeder ribolovu. Njegova veličina i balans čine ga odličnim izborom za ribolovce koji traže pouzdan mamac za različite uslove na vodi.`;
 
 const WAFTER_DESCRIPTION_8MM = `Wafter 8 mm je odličan izbor za ribolovce koji žele prirodnu prezentaciju mamca i bržu reakciju ribe. Njegova balansirana plovnost smanjuje težinu udice, omogućavajući mamcu da se lagano podigne i ponaša prirodno prilikom hranjenja ribe. Dimenzija od 8 mm posebno je pogodna kada je riba oprezna ili kada manji mamci daju bolje rezultate. Idealan je za method feeder i klasičan feeder ribolov, kako na komercijalnim vodama, tako i na jezerima i rekama. Kompaktan, atraktivan i jednostavan za korišćenje, Wafter 8 mm je odličan izbor za šarana, babušku, deveriku i druge vrste bele ribe. Postavite ga na dlaku ili bait spike i spremni ste za efikasnu prezentaciju direktno na hranilištu.`;
+
 
 export function ProductDetailsPage() {
   const { theme } = useTheme();
@@ -214,20 +228,202 @@ export function ProductDetailsPage() {
   ]);
   const usesSeceracPineappleVanillaDescriptionImage =
     seceracPineappleVanillaDescriptionNames.has(normalizedProductName);
+  const feedActivatorLiquidGothicDescriptionNames = new Set([
+    "AM FEEDER ACTIVATOR - CARP&CARASSIO 250ML",
+    "AM FEEDER ACTIVATOR - BREAM&ROACH 250ML",
+    "AM FEEDER ACTIVATOR - BARBELL 250ML",
+    "AM FEEDER ACTIVATOR - BARBEL 250ML",
+    "AM BOOSTED LIQUID - WALNUT 250ML",
+    "AM PRELIVACI GOTHIC - TIGERNUTS 60ML",
+  ]);
+  const usesFeedActivatorLiquidGothicDescriptionImage =
+    feedActivatorLiquidGothicDescriptionNames.has(normalizedProductName);
+
+  const boostedCheeseVanilaOnionPineappleDescriptionNames = new Set([
+    "AM BOOSTED LIQUID - CHEESE 250ML",
+    "AM BOOSTED LIQUID - VANILA 250ML",
+    "AM BOOSTED LIQUID - ONION 250ML",
+    "AM PRELIVACI GOTHIC - PINEAPPLE N-BUTYRIC 60ML",
+    "AM PRELIVACI GOTHIC - PINEAPPLE N BUTYRIC 60ML",
+    "AM BOOSTED LIQUID - PINEAPPLE 250ML",
+  ]);
+  const usesBoostedCheeseVanilaOnionPineappleDescriptionImage =
+    boostedCheeseVanilaOnionPineappleDescriptionNames.has(normalizedProductName);
+
+  const boostedMusselHoneyMangoGothicDescriptionNames = new Set([
+    "AM BOOSTED LIQUID - MUSSEL 250ML",
+    "AM BOOSTED LIQUID - HONEY 250ML",
+    "AM BOOSTED LIQUID - MANGO 250ML",
+    "AM PRELIVACI GOTHIC - MANGO 60ML",
+    "AM PRELIVACI GOTHIC - CINNAMON ORANGE 60ML",
+    "M PRELIVACI GOTHIC - CINNAMON ORANGE 60ML",
+  ]);
+  const usesBoostedMusselHoneyMangoGothicDescriptionImage =
+    boostedMusselHoneyMangoGothicDescriptionNames.has(normalizedProductName)
+    || (normalizedProductName.includes("PRELIVACI GOTHIC")
+      && normalizedProductName.includes("CINNAMON ORANGE"));
+
+  const redBloodlineGothicStrawberryDescriptionNames = new Set([
+    "AM BLOODLINE ATTRACTOR - WIDOW 60ML",
+    "AM BLOODLINE ATTRACTOR - JUNGLE 60ML",
+    "AM PRELIVACI GOTHIC - RED FRUIT 60ML",
+    "AM BOOSTED LIQUID - STRAWBERRY 250ML",
+  ]);
+  const usesRedBloodlineGothicStrawberryDescriptionImage =
+    redBloodlineGothicStrawberryDescriptionNames.has(normalizedProductName);
+
+  const whiteChocolateGarlicNButyricDescriptionNames = new Set([
+    "AM BOOSTED LIQUID - WHITE CHOCOLATE 250ML",
+    "AM PRELIVACI GOTHIC - GARLIC 60ML",
+    "AM PRELIVACI GOTHIC - N-BUTYRIC 60ML",
+    "AM PRELIVACI GOTHIC - N BUTYRIC 60ML",
+  ]);
+  const usesWhiteChocolateGarlicNButyricDescriptionImage =
+    whiteChocolateGarlicNButyricDescriptionNames.has(normalizedProductName);
+
+  const yellowBloodlineGoldDescriptionNames = new Set([
+    "AM BLOODLINE ATTRACTOR - GOLD 60ML",
+  ]);
+  const usesYellowBloodlineGoldDescriptionImage =
+    yellowBloodlineGoldDescriptionNames.has(normalizedProductName)
+    || normalizedProductName.includes("BLOODLINE ATTRACTOR - GOLD");
+
+  const purpleSquidOctopusDescriptionNames = new Set([
+    "AM PRELIVACI GOTHIC - SQUID OCTOPUS 60ML",
+  ]);
+  const usesPurpleSquidOctopusDescriptionImage =
+    purpleSquidOctopusDescriptionNames.has(normalizedProductName)
+    || (normalizedProductName.includes("PRELIVACI GOTHIC")
+      && normalizedProductName.includes("SQUID OCTOPUS"));
+
+  const waftersPineappleCheeseBananaCornDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - PINEAPPLE N-BUTRYIC 10MM",
+    "AM PREMIUM WAFTERS - PINEAPPLE N-BUTYRIC 10MM",
+    "AM PREMIUM WAFTERS - CHEESE 8MM",
+    "AM PREMIUM WAFTERS - BANANA 8MM",
+    "AM PREMIUM WAFTERS - CORN 8MM",
+    "AM PREMIUM WAFTERS - PINEAPPLE 8MM",
+    "AM PREMIUM WAFTERS - OCTOPUS 8MM",
+    "AM PREMIUM WAFTERS - LEMON 8MM",
+    "AM PREMIUM WAFTERS - MELON 10MM",
+    "AM PREMIUM WAFTERS - CORN 10MM",
+    "AM PREMIUM WAFTERS - OCTOPUS 10MM",
+    "AM PREMIUM WAFTERS - PINEAPPLE 10MM",
+  ]);
+  const usesWaftersPineappleCheeseBananaCornDescriptionImage =
+    waftersPineappleCheeseBananaCornDescriptionNames.has(normalizedProductName);
+
+  const redPremiumWaftersDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - KRILL 8MM",
+    "AM PREMIUM WAFTERS - STRAWBERRY 8MM",
+    "AM PREMIUM WAFTERS - MULBERRY 8MM",
+    "AM PREMIUM WAFTERS - M1 8MM",
+    "AM PREMIUM WAFTERS - CHERRY 8MM",
+    "AM PREMIUM WAFTERS - APRICOT 8MM",
+    "AM PREMIUM WAFTERS - CHOCO CHERRY 8MM",
+    "AM PREMIUM WAFTERS - TUNA 8MM",
+    "AM PREMIUM WAFTERS - STRAWBERRY 10MM",
+  ]);
+  const usesRedPremiumWaftersDescriptionImage =
+    redPremiumWaftersDescriptionNames.has(normalizedProductName);
+
+  const brownPremiumWaftersDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - CHOCO ORANGE 8MM",
+    "AM PREMIUM WAFTERS - NJARI 8MM",
+    "AM PREMIUM WAFTERS - SALTED CARAMEL 8MM",
+    "AM PREMIUM WAFTERS - LIVER 8MM",
+    "AM PREMIUM WAFTERS - ALMOND GARLIC 8MM",
+    "AM PREMIUM WAFTERS - BISCUIT 8MM",
+    "AM PREMIUM WAFTERS - ALMOND 8MM",
+  ]);
+  const usesBrownPremiumWaftersDescriptionImage =
+    brownPremiumWaftersDescriptionNames.has(normalizedProductName);
+
   const naturalAromaWaftersDescriptionNames = new Set([
-    "AM PREMIUM WAFTERS - N BUTYRIC 10MM",
-    "AM PREMIUM WAFTERS - N-BUTYRIC 10MM",
+    "AM PREMIUM WAFTERS - GARLIC 8MM",
+    "AM PREMIUM WAFTERS - GARLIC N-BUTYRIC 8MM",
+    "AM PREMIUM WAFTERS - GARLIC N BUTYRIC 8MM",
+    "AM PREMIUM WAFTERS - YOGURT 8MM",
+    "AM PREMIUM WAFTERS - WHITE CHOCOLATE 8MM",
+    "AM PREMIUM WAFTERS - GARLIC 10MM",
     "AM PREMIUM WAFTERS - WHITE CHOCOLATE 10MM",
     "AM PREMIUM WAFTERS - N BUTYRIC 8MM",
     "AM PREMIUM WAFTERS - N-BUTYRIC 8MM",
-    "AM PREMIUM WAFTERS - GARLIC 10MM",
-    "AM PREMIUM WAFTERS - WHITE CHOCOLATE 8MM",
+    "AM PREMIUM WAFTERS - N BUTYRIC 10MM",
+    "AM PREMIUM WAFTERS - N-BUTYRIC 10MM",
   ]);
   const usesNaturalAromaWaftersDescriptionImage = naturalAromaWaftersDescriptionNames.has(normalizedCurrentName);
 
-  const descriptionPromoImage = usesNaturalAromaWaftersDescriptionImage
-    ? waftersNaturalAromaDescriptionPromoImage
-    : isWaftersProduct
+  const orangeSmokeballPremiumWaftersDescriptionNames = new Set([
+    "AM SMOKE BALL WAFTERS - CHILLI PEACH 8MM",
+    "AM SMOKE BALL WAFTERS - MANGO PAPAYA 8MM",
+    "AM PREMIUM WAFTERS - CHOCO ORANGE 10MM",
+    "AM PREMIUM WAFTERS - MANGO N-BUTYRIC 10MM",
+    "AM PREMIUM WAFTERS - MANGO N BUTYRIC 10MM",
+    "AM PREMIUM WAFTERS - CINNAMON ORANGE 10MM",
+    "AM PREMIUM WAFTERS - MANGO 10MM",
+    "AM PREMIUM WAFTERS - PEACH 8MM",
+    "AM PREMIUM WAFTERS - HONEY 10MM",
+    "AM PREMIUM WAFTERS - MANGO 8MM",
+    "AM PREMIUM WAFTERS - PAPAYA 8MM",
+    "AM PREMIUM WAFTERS - PEACH SQUID 8MM",
+    "AM PREMIUM WAFTERS - ORANGE 8MM",
+    "AM PREMIUM WAFTERS - HONEY 8MM",
+    "AM PREMIUM WAFTERS - MANGO N-BUTYRIC 8MM",
+    "AM PREMIUM WAFTERS - MANGO N BUTYRIC 8MM",
+    "AM PREMIUM WAFTERS - CINNAMON ORANGE 8MM",
+  ]);
+  const usesOrangeSmokeballPremiumWaftersDescriptionImage =
+    orangeSmokeballPremiumWaftersDescriptionNames.has(normalizedProductName);
+
+  const greenPremiumWaftersDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - 8MM",
+    "AM PREMIUM WAFTERS - KIWI 8MM",
+    "AM PREMIUM WAFTERS - MARZIPAN 8MM",
+    "AM PREMIUM WAFTERS - MINT PUNCH 8MM",
+    "AM PREMIUM WAFTERS - HONEY SCOPEX 8MM",
+    "AM PREMIUM WAFTERS - BANANA 10MM",
+  ]);
+  const usesGreenPremiumWaftersDescriptionImage =
+    greenPremiumWaftersDescriptionNames.has(normalizedProductName);
+
+  const pinkPremiumWafters10mmDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - STRAWBERRY 10MM",
+    "AM PREMIUM WAFTERS - M1 10MM",
+    "AM PREMIUM WAFTERS - KRILL 10MM",
+  ]);
+  const usesPinkPremiumWafters10mmDescriptionImage =
+    pinkPremiumWafters10mmDescriptionNames.has(normalizedProductName);
+
+  const descriptionPromoImage = usesPinkPremiumWafters10mmDescriptionImage
+    ? PINK_PREMIUM_WAFTERS_10MM_DESCRIPTION_PROMO_IMAGE
+    : usesGreenPremiumWaftersDescriptionImage
+      ? GREEN_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE
+    : usesYellowBloodlineGoldDescriptionImage
+    ? YELLOW_BLOODLINE_GOLD_DESCRIPTION_PROMO_IMAGE
+    : usesPurpleSquidOctopusDescriptionImage
+      ? PURPLE_SQUID_OCTOPUS_DESCRIPTION_PROMO_IMAGE
+    : usesWhiteChocolateGarlicNButyricDescriptionImage
+      ? WHITE_CHOCOLATE_GARLIC_N_BUTYRIC_DESCRIPTION_PROMO_IMAGE
+      : usesRedBloodlineGothicStrawberryDescriptionImage
+        ? RED_BLOODLINE_GOTHIC_STRAWBERRY_DESCRIPTION_PROMO_IMAGE
+        : usesBoostedMusselHoneyMangoGothicDescriptionImage
+          ? BOOSTED_MUSSEL_HONEY_MANGO_GOTHIC_DESCRIPTION_PROMO_IMAGE
+          : usesBoostedCheeseVanilaOnionPineappleDescriptionImage
+      ? BOOSTED_CHEESE_VANILA_ONION_PINEAPPLE_DESCRIPTION_PROMO_IMAGE
+      : usesFeedActivatorLiquidGothicDescriptionImage
+        ? FEED_ACTIVATOR_LIQUID_GOTHIC_DESCRIPTION_PROMO_IMAGE
+        : usesWaftersPineappleCheeseBananaCornDescriptionImage
+          ? WAFTERS_PINEAPPLE_CHEESE_BANANA_CORN_DESCRIPTION_PROMO_IMAGE
+          : usesOrangeSmokeballPremiumWaftersDescriptionImage
+            ? ORANGE_SMOKEBALL_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE
+            : usesRedPremiumWaftersDescriptionImage
+              ? RED_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE
+              : usesBrownPremiumWaftersDescriptionImage
+                ? BROWN_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE
+                : usesNaturalAromaWaftersDescriptionImage
+                  ? PREMIUM_WAFTERS_GARLIC_WHITE_CHOCOLATE_N_BUTYRIC_DESCRIPTION_PROMO_IMAGE
+                  : isWaftersProduct
     ? waftersDescriptionPromoImage
     : usesSeceracPineappleVanillaDescriptionImage
       ? seceracPineappleVanillaDescriptionImage
@@ -376,15 +572,15 @@ export function ProductDetailsPage() {
               </div>
 
               {descriptionPromoImage ? (
-                <div className="grid lg:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)]">
+                <div className="grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
                   <div className="px-5 py-6 sm:px-7 sm:py-7 lg:px-8 lg:py-8">
                     <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{detailedDescription}</p>
                   </div>
-                  <div className="min-h-[250px] overflow-hidden border-t border-[var(--border)] lg:min-h-[320px] lg:border-l lg:border-t-0">
+                  <div className="flex items-center overflow-hidden border-t border-[var(--border)] lg:border-l lg:border-t-0">
                     <img
                       src={descriptionPromoImage}
                       alt={`${currentName} — Angling Master`}
-                      className="h-full min-h-[250px] w-full object-cover object-center lg:min-h-[320px]"
+                      className="block h-auto w-full object-contain object-center"
                     />
                   </div>
                 </div>

@@ -46,6 +46,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
 
   const checkout = useCheckoutStore();
   const bindCheckoutAccount = useCheckoutStore((state) => state.bindAccount);
+  const updateCheckout = useCheckoutStore((state) => state.update);
   const resetCheckout = useCheckoutStore((state) => state.reset);
   const [activeStep, setActiveStep] = useState(initialStep);
   const submittingRef = useRef(false);

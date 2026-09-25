@@ -1,0 +1,45 @@
+diff --git a/client/src/pages/ProductDetailsPage.tsx b/client/src/pages/ProductDetailsPage.tsx
+index a97c02c..ccf84a9 100644
+--- a/client/src/pages/ProductDetailsPage.tsx
++++ b/client/src/pages/ProductDetailsPage.tsx
+@@ -24,6 +24,7 @@ import pineappleOctopusDescriptionImage from "@/assets/product-details/pineapple
+ import seceracPineappleVanillaDescriptionImage from "@/assets/product-details/secerac-pineapple-vanilla-description-promo.webp";
+ import waftersDescriptionPromoImage from "@/assets/product-details/wafters-description-promo.png";
+ import waftersNaturalAromaDescriptionPromoImage from "@/assets/product-details/wafters-natural-aroma-description-promo.png";
++import feedActivatorLiquidGothicDescriptionPromoImage from "@/assets/product-details/feed-activator-liquid-gothic-description-promo.png";
+ 
+ const WAFTER_DESCRIPTION_10MM = `Wafter 10 mm je pažljivo balansiran mamac koji omogućava prirodnu i izuzetno efikasnu prezentaciju na dnu. Njegova kontrolisana plovnost rasterećuje težinu udice, pa riba lakše usisava mamac, što može doprineti sigurnijoj realizaciji ugriza. Prečnik od 10 mm predstavlja odličan izbor kada želite nešto uočljiviji zalogaj, a da pritom zadržite diskretnu i prirodnu prezentaciju. Pogodan je za ribolov šarana, babuške i drugih šaranskih vrsta, kako na komercijalnim vodama, tako i na jezerima i rekama. Wafter se može koristiti na dlaci, bait spike-u ili drugim savremenim montažama, a posebno dobre rezultate pruža u method feeder i feeder ribolovu. Njegova veličina i balans čine ga odličnim izborom za ribolovce koji traže pouzdan mamac za različite uslove na vodi.`;
+ 
+@@ -214,6 +215,17 @@ export function ProductDetailsPage() {
+   ]);
+   const usesSeceracPineappleVanillaDescriptionImage =
+     seceracPineappleVanillaDescriptionNames.has(normalizedProductName);
++  const feedActivatorLiquidGothicDescriptionNames = new Set([
++    "AM FEEDER ACTIVATOR - CARP&CARASSIO 250ML",
++    "AM FEEDER ACTIVATOR - BREAM&ROACH 250ML",
++    "AM FEEDER ACTIVATOR - BARBELL 250ML",
++    "AM FEEDER ACTIVATOR - BARBEL 250ML",
++    "AM BOOSTED LIQUID - WALNUT 250ML",
++    "AM PRELIVACI GOTHIC - TIGERNUTS 60ML",
++  ]);
++  const usesFeedActivatorLiquidGothicDescriptionImage =
++    feedActivatorLiquidGothicDescriptionNames.has(normalizedProductName);
++
+   const naturalAromaWaftersDescriptionNames = new Set([
+     "AM PREMIUM WAFTERS - N BUTYRIC 10MM",
+     "AM PREMIUM WAFTERS - N-BUTYRIC 10MM",
+@@ -225,9 +237,11 @@ export function ProductDetailsPage() {
+   ]);
+   const usesNaturalAromaWaftersDescriptionImage = naturalAromaWaftersDescriptionNames.has(normalizedCurrentName);
+ 
+-  const descriptionPromoImage = usesNaturalAromaWaftersDescriptionImage
+-    ? waftersNaturalAromaDescriptionPromoImage
+-    : isWaftersProduct
++  const descriptionPromoImage = usesFeedActivatorLiquidGothicDescriptionImage
++    ? feedActivatorLiquidGothicDescriptionPromoImage
++    : usesNaturalAromaWaftersDescriptionImage
++      ? waftersNaturalAromaDescriptionPromoImage
++      : isWaftersProduct
+     ? waftersDescriptionPromoImage
+     : usesSeceracPineappleVanillaDescriptionImage
+       ? seceracPineappleVanillaDescriptionImage

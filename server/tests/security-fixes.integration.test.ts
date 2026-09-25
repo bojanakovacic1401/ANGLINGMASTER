@@ -536,3 +536,82 @@ securityTest("completed pickup cannot later be cancelled or restore sold stock",
     const final = await state(orderId, productId);
     assert.equal(final.status, "delivered"); assert.equal(final.stock, 4);
 });
+
+securityTest("email worker repairs missing fiscal and refund email obligations", async () => {
+    const customer = await createIdentity();
+    const created = await createOrder(
+        customer,
+        await createProduct(5),
+        "cash"
+    );
+    assert.equal(created.status, 201);
+
+    const orderId = Number(created.json.order.id);
+    const orderNumber = String(created.json.order.orderNumber);
+    const fiscalNumber = `TEST-FISCAL-${randomUUID()}`;
+    const fiscalKey = `fiscal-receipt/${orderNumber}/${fiscalNumber}`;
+
+    await db.query(
+        `INSERT INTO fiscal_receipts
+         (order_id, provider, receipt_type, idempotency_key, external_id,
+          fiscal_number, receipt_url, amount, currency, status, issued_at)
+         VALUES (?, 'mock', 'sale', ?, ?, ?, ?, 100.00, 'RSD', 'issued', CURRENT_TIMESTAMP)`,
+        [
+            orderId,
+            `repair-sale-${randomUUID()}`,
+            `external-${randomUUID()}`,
+            fiscalNumber,
+            "https://example.invalid/fiscal-receipt"
+        ]
+    );
+
+    const [payment] = await db.query<ResultSetHeader>(
+        `INSERT INTO payments
+         (order_id, provider, idempotency_key, amount, currency, status, paid_at)
+         VALUES (?, 'cash', ?, 100.00, 'RSD', 'paid', CURRENT_TIMESTAMP)`,
+        [orderId, `repair-payment-${randomUUID()}`]
+    );
+    const [refund] = await db.query<ResultSetHeader>(
+        `INSERT INTO refunds
+         (payment_id, idempotency_key, provider_request_id, operation,
+          execution_mode, fiscalization_required, items_amount, shipping_amount,
+          amount, currency, status, completed_at)
+         VALUES (?, ?, ?, 'return', 'manual', FALSE, 100.00, 0.00,
+                 100.00, 'RSD', 'succeeded', CURRENT_TIMESTAMP)`,
+        [payment.insertId, `repair-refund-${randomUUID()}`, randomUUID()]
+    );
+    const refundKey = `refund-succeeded/${orderNumber}/${refund.insertId}`;
+
+    // Model the exact failure mode: the durable business rows exist, but the
+    // corresponding email_outbox INSERT never made it to the database.
+    await db.query(
+        "DELETE FROM email_outbox WHERE dedupe_key IN (?, ?)",
+        [fiscalKey, refundKey]
+    );
+
+    await until(async () => {
+        const [rows] = await db.query<RowDataPacket[]>(
+            `SELECT dedupe_key, COUNT(*) AS total
+             FROM email_outbox
+             WHERE dedupe_key IN (?, ?)
+             GROUP BY dedupe_key`,
+            [fiscalKey, refundKey]
+        );
+        const counts = new Map(
+            rows.map((row) => [String(row.dedupe_key), Number(row.total)])
+        );
+        return counts.get(fiscalKey) === 1 && counts.get(refundKey) === 1;
+    }, "Email obligation repair did not recreate missing outbox rows", 12_000);
+
+    const [rows] = await db.query<RowDataPacket[]>(
+        `SELECT dedupe_key, COUNT(*) AS total
+         FROM email_outbox
+         WHERE dedupe_key IN (?, ?)
+         GROUP BY dedupe_key`,
+        [fiscalKey, refundKey]
+    );
+    assert.deepEqual(
+        rows.map((row) => [String(row.dedupe_key), Number(row.total)]).sort(),
+        [[fiscalKey, 1], [refundKey, 1]].sort()
+    );
+});
