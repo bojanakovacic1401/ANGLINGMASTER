@@ -880,7 +880,8 @@ export class AccountService {
             avatarUrl: user.avatarUrl,
             role: user.role,
             emailVerifiedAt: user.emailVerifiedAt,
-            mfaEnabled: user.mfaEnabled
+            mfaEnabled: user.mfaEnabled,
+            createdAt: user.createdAt
         };
     }
 }

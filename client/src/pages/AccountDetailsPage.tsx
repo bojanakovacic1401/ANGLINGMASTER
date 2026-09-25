@@ -1,6 +1,6 @@
 import { Check, Copy, ShieldCheck, Smartphone } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Container } from "@/components/layout/Container";
 import { PageHero } from "@/components/layout/PageHero";
 import { Button } from "@/components/ui/Button";
@@ -18,6 +18,7 @@ import { useAuthStore } from "@/features/auth/auth.store";
 
 export function AccountDetailsPage() {
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [searchParams] = useSearchParams();
   const mfaRequired = searchParams.get("mfa") === "required";
   const storedUser = useAuthStore((state) => state.user);
@@ -47,12 +48,12 @@ export function AccountDetailsPage() {
 
 
   useEffect(() => {
-    if (!mfaRequired) return;
+    if (!mfaRequired && hash !== "#mfa-setup") return;
     const timer = window.setTimeout(() => {
       document.getElementById("mfa-setup")?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [mfaRequired]);
+  }, [mfaRequired, hash]);
 
   useEffect(() => {
     let active = true;

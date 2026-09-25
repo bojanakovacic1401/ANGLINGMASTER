@@ -689,6 +689,11 @@ export class OrderService {
         return this.orderRepository.findByUserId(userId, limit, offset);
     }
 
+    public async getMyOrderSummary(userId: number) {
+        this.validateUserId(userId);
+        return this.orderRepository.getSummaryByUserId(userId);
+    }
+
     public async getAllOrdersForAdmin(
         page = 1,
         pageSize = 50

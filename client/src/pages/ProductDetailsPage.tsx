@@ -22,6 +22,12 @@ import yellowWaftersDescriptionImage from "@/assets/product-details/yellow-wafte
 import redWaftersDescriptionImage from "@/assets/product-details/red-wafters-description-promo.webp";
 import pineappleOctopusDescriptionImage from "@/assets/product-details/pineapple-octopus-description-promo.webp";
 import seceracPineappleVanillaDescriptionImage from "@/assets/product-details/secerac-pineapple-vanilla-description-promo.webp";
+import waftersDescriptionPromoImage from "@/assets/product-details/wafters-description-promo.png";
+import waftersNaturalAromaDescriptionPromoImage from "@/assets/product-details/wafters-natural-aroma-description-promo.png";
+
+const WAFTER_DESCRIPTION_10MM = `Wafter 10 mm je pažljivo balansiran mamac koji omogućava prirodnu i izuzetno efikasnu prezentaciju na dnu. Njegova kontrolisana plovnost rasterećuje težinu udice, pa riba lakše usisava mamac, što može doprineti sigurnijoj realizaciji ugriza. Prečnik od 10 mm predstavlja odličan izbor kada želite nešto uočljiviji zalogaj, a da pritom zadržite diskretnu i prirodnu prezentaciju. Pogodan je za ribolov šarana, babuške i drugih šaranskih vrsta, kako na komercijalnim vodama, tako i na jezerima i rekama. Wafter se može koristiti na dlaci, bait spike-u ili drugim savremenim montažama, a posebno dobre rezultate pruža u method feeder i feeder ribolovu. Njegova veličina i balans čine ga odličnim izborom za ribolovce koji traže pouzdan mamac za različite uslove na vodi.`;
+
+const WAFTER_DESCRIPTION_8MM = `Wafter 8 mm je odličan izbor za ribolovce koji žele prirodnu prezentaciju mamca i bržu reakciju ribe. Njegova balansirana plovnost smanjuje težinu udice, omogućavajući mamcu da se lagano podigne i ponaša prirodno prilikom hranjenja ribe. Dimenzija od 8 mm posebno je pogodna kada je riba oprezna ili kada manji mamci daju bolje rezultate. Idealan je za method feeder i klasičan feeder ribolov, kako na komercijalnim vodama, tako i na jezerima i rekama. Kompaktan, atraktivan i jednostavan za korišćenje, Wafter 8 mm je odličan izbor za šarana, babušku, deveriku i druge vrste bele ribe. Postavite ga na dlaku ili bait spike i spremni ste za efikasnu prezentaciju direktno na hranilištu.`;
 
 export function ProductDetailsPage() {
   const { theme } = useTheme();
@@ -127,19 +133,35 @@ export function ProductDetailsPage() {
   const currentSku = selectedVariant?.sku ?? product.sku;
   const currentName = productNameForVariant(product.name, selectedVariant);
   const isAvailable = currentStock > 0;
-  const shortOverview = product.shortDescription?.trim()
-    || (product.description
-      ? `${product.description.trim().slice(0, 220)}${product.description.trim().length > 220 ? "…" : ""}`
-      : "");
 
   const normalizedProductName = product.name
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toUpperCase();
-  const isPrimamaProduct = product.categories.some(
-    (category) => category.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === "primama",
-  );
+  const normalizedCurrentName = currentName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  const normalizedCategories = product.categories.map((category) => category.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+  const isPrimamaProduct = normalizedCategories.includes("primama");
   const isAmSecerac = normalizedProductName.includes("AM SECERAC");
+  const isSweetMethodCloudProduct = normalizedCurrentName.includes("SWEET METHOD CLOUD")
+    || normalizedCategories.includes("sweet method cloud");
+  const isWaftersProduct = !isSweetMethodCloudProduct
+    && (normalizedCurrentName.includes("WAFTERS") || normalizedCategories.includes("wafters"));
+  const resolvedSize = (selectedVariant?.size ?? baseSize ?? "").toUpperCase().replace(/\s+/g, "");
+  const isWafters10mm = isWaftersProduct && (resolvedSize === "10MM" || /\b10\s*MM\b/i.test(currentName));
+  const isWafters8mm = isWaftersProduct && (resolvedSize === "8MM" || /\b8\s*MM\b/i.test(currentName));
+  const detailedDescription = isWafters10mm
+    ? WAFTER_DESCRIPTION_10MM
+    : isWafters8mm
+      ? WAFTER_DESCRIPTION_8MM
+      : product.description?.trim() ?? "";
+  const shortOverview = product.shortDescription?.trim()
+    || (detailedDescription
+      ? `${detailedDescription.slice(0, 220)}${detailedDescription.length > 220 ? "…" : ""}`
+      : "");
+
   const boostedLiquidDescriptionNames = new Set([
     "AM BOOSTED LIQUID - ONION 250ML",
     "AM BOOSTED LIQUID - VANILA 250ML",
@@ -192,9 +214,21 @@ export function ProductDetailsPage() {
   ]);
   const usesSeceracPineappleVanillaDescriptionImage =
     seceracPineappleVanillaDescriptionNames.has(normalizedProductName);
+  const naturalAromaWaftersDescriptionNames = new Set([
+    "AM PREMIUM WAFTERS - N BUTYRIC 10MM",
+    "AM PREMIUM WAFTERS - N-BUTYRIC 10MM",
+    "AM PREMIUM WAFTERS - WHITE CHOCOLATE 10MM",
+    "AM PREMIUM WAFTERS - N BUTYRIC 8MM",
+    "AM PREMIUM WAFTERS - N-BUTYRIC 8MM",
+    "AM PREMIUM WAFTERS - GARLIC 10MM",
+    "AM PREMIUM WAFTERS - WHITE CHOCOLATE 8MM",
+  ]);
+  const usesNaturalAromaWaftersDescriptionImage = naturalAromaWaftersDescriptionNames.has(normalizedCurrentName);
 
-  const descriptionPromoImage = /AM PREMIUM WAFTERS\s*-\s*N[- ]?Butyric 8mm/i.test(product.name)
-    ? nButyricDescriptionImage
+  const descriptionPromoImage = usesNaturalAromaWaftersDescriptionImage
+    ? waftersNaturalAromaDescriptionPromoImage
+    : isWaftersProduct
+    ? waftersDescriptionPromoImage
     : usesSeceracPineappleVanillaDescriptionImage
       ? seceracPineappleVanillaDescriptionImage
       : usesPineappleOctopusDescriptionImage
@@ -333,18 +367,18 @@ export function ProductDetailsPage() {
         </section>
       </Container>
 
-      {product.description ? (
+      {detailedDescription ? (
         <Container className="pb-10 pt-10 sm:pb-12 lg:pb-14">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,620px)_minmax(380px,1fr)] lg:gap-8 xl:gap-10">
-            <section className={`relative overflow-hidden border border-[var(--border)] bg-transparent ${descriptionPromoImage ? "lg:col-span-2" : "lg:col-start-1"}`}>
-              <div className="absolute -top-10 left-[-1px] z-10 flex h-10 min-w-[112px] items-center justify-center border border-b-0 border-brand-500 bg-[var(--bg)] px-6 after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:bg-brand-500">
-                <span className="inline-flex h-full w-full items-center justify-center text-sm font-black text-brand-500">Opis</span>
+            <section aria-labelledby="product-description-heading" className={`relative overflow-visible border border-[var(--border)] bg-transparent ${descriptionPromoImage ? "lg:col-span-2" : "lg:col-start-1"}`}>
+              <div className="absolute -top-10 left-[-1px] z-10 flex h-10 min-w-[112px] items-center justify-center rounded-t-[3px] border border-b-0 border-brand-500 bg-[var(--bg)] px-6 after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:bg-brand-500">
+                <h2 id="product-description-heading" className="m-0 inline-flex h-full w-full items-center justify-center text-[13px] font-bold leading-none text-brand-500" style={{ fontFamily: "inherit" }}>Opis</h2>
               </div>
 
               {descriptionPromoImage ? (
                 <div className="grid lg:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)]">
                   <div className="px-5 py-6 sm:px-7 sm:py-7 lg:px-8 lg:py-8">
-                    <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{product.description}</p>
+                    <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{detailedDescription}</p>
                   </div>
                   <div className="min-h-[250px] overflow-hidden border-t border-[var(--border)] lg:min-h-[320px] lg:border-l lg:border-t-0">
                     <img
@@ -356,7 +390,7 @@ export function ProductDetailsPage() {
                 </div>
               ) : (
                 <div className="px-5 py-6 sm:px-7 sm:py-7">
-                  <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{product.description}</p>
+                  <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-muted)] sm:text-[15px]">{detailedDescription}</p>
                 </div>
               )}
             </section>

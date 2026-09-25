@@ -22,6 +22,7 @@ export class User {
 }
 
 export type PublicUser = {
+    createdAt?: Date | null;
     id: number;
     name: string;
     lastname: string;

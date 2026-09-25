@@ -2,6 +2,7 @@ import axios from "axios";
 import { api, changeSession } from "@/services/api";
 
 export type AuthUser = {
+  createdAt?: string | null;
   id: number;
   name: string;
   lastname: string;

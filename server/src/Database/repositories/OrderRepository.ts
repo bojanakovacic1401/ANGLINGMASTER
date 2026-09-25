@@ -1,7 +1,8 @@
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import {
     CreateOrderRecordInput,
-    IOrderRepository
+    IOrderRepository,
+    UserOrderSummary
 } from "../../Domain/repositories/IOrderRepository";
 import { Order } from "../../Domain/models/Order";
 import {
@@ -150,6 +151,21 @@ export class OrderRepository implements IOrderRepository {
         );
 
         return rows.map((row) => this.mapRowToOrder(row));
+    }
+
+    public async getSummaryByUserId(userId: number): Promise<UserOrderSummary> {
+        const [rows] = await this.db.query<RowDataPacket[]>(
+            `SELECT COUNT(*) AS total,
+                    COALESCE(SUM(status IN ('pending', 'confirmed', 'processing', 'shipped')), 0) AS active,
+                    COALESCE(SUM(status = 'delivered'), 0) AS delivered
+             FROM orders WHERE user_id = ?`,
+            [userId]
+        );
+        return {
+            total: Number(rows[0]?.total ?? 0),
+            active: Number(rows[0]?.active ?? 0),
+            delivered: Number(rows[0]?.delivered ?? 0)
+        };
     }
 
     public async findAll(limit = 50, offset = 0): Promise<Order[]> {

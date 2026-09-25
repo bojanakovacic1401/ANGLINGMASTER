@@ -248,8 +248,8 @@ export type ProductVariantPayload = {
   sortOrder?: number;
 };
 
-export async function getAdminDashboard() {
-  const { data } = await api.get<{ metrics: AdminDashboardMetrics }>("/admin/dashboard");
+export async function getAdminDashboard(signal?: AbortSignal) {
+  const { data } = await api.get<{ metrics: AdminDashboardMetrics }>("/admin/dashboard", { signal });
   return data.metrics;
 }
 
@@ -263,8 +263,8 @@ export async function getAdminUsers(params?: Record<string, string | number | bo
   return data;
 }
 
-export async function getAdminOrders(params?: Record<string, string | number | boolean | undefined>) {
-  const { data } = await api.get<Paginated<{ orders: AdminOrder[] }>>("/admin/orders", { params });
+export async function getAdminOrders(params?: Record<string, string | number | boolean | undefined>, signal?: AbortSignal) {
+  const { data } = await api.get<Paginated<{ orders: AdminOrder[] }>>("/admin/orders", { params, signal });
   return data;
 }
 

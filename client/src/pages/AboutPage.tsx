@@ -46,34 +46,31 @@ export function AboutPage() {
 
       <section className="border-b border-black/10 bg-[#f7f5f1] dark:border-white/10 dark:bg-[var(--bg)]">
         <Container className="py-14 sm:py-16 lg:py-20">
-          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.92fr)] lg:items-stretch lg:gap-14">
-            <div className="max-w-[720px]">
-              <p className="text-xs font-black uppercase tracking-[0.26em] text-brand-500">Filozofija osnivača</p>
-              <h2 className="font-brand mt-3 max-w-[13ch] text-4xl leading-[0.98] sm:text-5xl lg:text-6xl">
-                Više od brenda – život posvećen ribolovu.
-              </h2>
-              <div className="mt-6 space-y-4 text-[15px] leading-7 text-[#59616b] sm:text-base dark:text-white/70">
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.26em] text-brand-500">Filozofija osnivača</p>
+            <h2 className="font-brand mt-3 max-w-[18ch] text-4xl leading-[0.98] sm:text-5xl lg:text-6xl">
+              Više od brenda – život posvećen ribolovu.
+            </h2>
+
+            <div className="mt-8 grid gap-x-12 gap-y-5 text-[15px] leading-7 text-[#59616b] sm:text-base sm:leading-8 lg:grid-cols-2 lg:gap-x-16 dark:text-white/70">
+              <div className="space-y-5">
                 <p>
-                  Angling Master je nastao iz ljubavi prema ribolovu koju živi Aleksandar Mihailović – takmičar, entuzijasta i čovek koji veruje da se pravo znanje stiče na vodi.
+                  Aleksandar Mihailović iz Bogojeva odrastao je uz vodu i ribolov, a najveći deo svog iskustva gradio je kroz pecanje udicom na plovak i ozbiljan takmičarski rad. Tokom karijere postao je višestruki prvak države, nastupao za reprezentaciju i osvajao medalje na najvećim međunarodnim takmičenjima, uključujući i rezultat koji je ostao upisan kao prva svetska medalja za sportski ribolov u opštini Apatin.
                 </p>
                 <p>
-                  Naše iskustvo sa takmičarskih voda, godine testiranja i rada sa ribolovcima, pretočili smo u proizvode koji prave razliku. Naša misija je jednostavna – da svakom ribolovcu pružimo pouzdanu opremu, proverene mamce i iskren savet.
+                  Takmičenja su ga naučila da u ribolovu nema nevažnih detalja. Izbor mamca, primame, sistema i pribora mora da ima razlog, a prava vrednost opreme vidi se tek na vodi. Upravo to iskustvo danas stoji iza načina na koji bira proizvode i pristupa svakom ribolovcu kroz Angling Master.
                 </p>
-                <p className="font-bold text-[#111827] dark:text-white">Jer ribolov nije samo hobi. To je način života.</p>
+              </div>
+
+              <div className="space-y-5">
+                <p>
+                  Veza sa Apatinom godinama je postajala sve jača, pa je na marini nastao i Angling Master Shop — mesto zamišljeno da ribolovcima ponudi kvalitetnu opremu, žive mamce dostupne u svako doba i, jednako važno, konkretan savet iz prakse. Aleksandar okolne vode smatra jednim od najlepših ribolovačkih terena u Vojvodini i upravo tu svakodnevno nastavlja da testira, uči i prenosi iskustvo drugima.
+                </p>
+                <p className="font-bold text-[#111827] dark:text-white">
+                  Angling Master je zato više od prodavnice i brenda — to je nastavak života posvećenog ribolovu, takmičenju i ideji da se znanje stečeno na vodi deli sa ljudima koji imaju istu strast.
+                </p>
               </div>
             </div>
-
-            <aside className="flex items-end justify-end border-l border-black/10 px-2 py-6 text-right dark:border-white/10 sm:px-5 lg:px-8">
-              <div className="max-w-[420px]">
-                <div className="text-4xl font-semibold leading-none text-brand-500/75">“</div>
-                <blockquote className="mt-2 text-lg font-normal leading-8 text-[#4b5563] sm:text-xl dark:text-white/58">
-                  Na vodi sam naučio da su detalji najvažniji. Zato pravimo proizvode u koje i sami verujemo.
-                </blockquote>
-                <div className="ml-auto mt-5 h-px w-14 bg-brand-500/45" />
-                <p className="mt-4 text-sm font-semibold text-[#374151] dark:text-white/66">Aleksandar Mihailović</p>
-                <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.18em] text-[#8a929b] dark:text-white/32">Osnivač Angling Master-a</p>
-              </div>
-            </aside>
           </div>
         </Container>
       </section>

@@ -27,7 +27,10 @@ export type CreateOrderRecordInput = {
     termsVersion: string;
 };
 
+export type UserOrderSummary = { total: number; active: number; delivered: number };
+
 export interface IOrderRepository {
+    getSummaryByUserId(userId: number): Promise<UserOrderSummary>;
     create(order: CreateOrderRecordInput): Promise<Order>;
     findById(id: number): Promise<Order | null>;
     findByUserId(userId: number, limit?: number, offset?: number): Promise<Order[]>;

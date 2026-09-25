@@ -1,26 +1,11 @@
-import {
-  Bell,
-  Boxes,
-  ChevronRight,
-  ClipboardList,
-  Gauge,
-  LogOut,
-  Menu,
-  Moon,
-  PackageSearch,
-  ShieldCheck,
-  Store,
-  Sun,
-  Truck,
-  Users,
-  X,
-} from "lucide-react";
+import { Bell, Boxes, ChevronRight, ClipboardList, Gauge, LogOut, Menu, Moon, PackageSearch, ShieldCheck, Store, Sun, Truck, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { logout } from "@/features/auth/auth.service";
 import { useAuthStore } from "@/features/auth/auth.store";
 import { getAdminOrders } from "@/features/admin/admin.service";
 import { useTheme } from "@/hooks/useTheme";
+import "./admin-visual.css";
 
 const navigation = [
   { to: "/admin", label: "Pregled", icon: Gauge, end: true, group: "Glavno" },
@@ -30,284 +15,97 @@ const navigation = [
   { to: "/admin/korisnici", label: "Korisnici", icon: Users, end: false, group: "Operacije" },
   { to: "/admin/audit", label: "Audit log", icon: ShieldCheck, end: false, group: "Sistem" },
 ] as const;
-
-const pageNames: Record<string, string> = {
-  "/admin": "Pregled",
-  "/admin/porudzbine": "Porudžbine",
-  "/admin/proizvodi": "Proizvodi",
-  "/admin/isporuke": "Isporuke",
-  "/admin/korisnici": "Korisnici",
-  "/admin/audit": "Audit log",
-};
+type SyncState = "connecting" | "ready" | "paused" | "error";
+const syncLabels: Record<SyncState, string> = { connecting: "Povezivanje…", ready: "Porudžbine sinhronizovane", paused: "Osvežavanje pauzirano", error: "Proveri vezu sa serverom" };
 
 export function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const user = useAuthStore((state) => state.user);
-  const setUser = useAuthStore((state) => state.setUser);
+  const user = useAuthStore(state => state.user);
+  const setUser = useAuthStore(state => state.setUser);
+  const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [newOrderCount, setNewOrderCount] = useState(0);
   const [orderNotice, setOrderNotice] = useState<string | null>(null);
-  const latestOrderIdRef = useRef<number | null>(null);
-  const { theme, toggleTheme } = useTheme();
-
-  const currentPage = useMemo(() => {
-    const matched = Object.entries(pageNames).find(([path]) => path !== "/admin" && location.pathname.startsWith(path));
-    return matched?.[1] ?? pageNames[location.pathname] ?? "Administracija";
-  }, [location.pathname]);
+  const [sync, setSync] = useState<SyncState>("connecting");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const logoutInFlight = useRef(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const currentPage = useMemo(() => navigation.find(item => item.to !== "/admin" && location.pathname.startsWith(item.to))?.label ?? "Pregled", [location.pathname]);
 
   useEffect(() => {
     let cancelled = false;
-
+    let inFlight = false;
+    let latestOrderId: number | null = null;
+    const controller = new AbortController();
+    setNewOrderCount(0); setOrderNotice(null); setSync("connecting");
     const poll = async () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") { if (!cancelled) setSync("paused"); return; }
+      if (cancelled || inFlight) return;
+      inFlight = true;
       try {
-        const response = await getAdminOrders({ page: 1, pageSize: 20 });
-        if (cancelled || response.orders.length === 0) return;
-
-        const latestId = Math.max(...response.orders.map((order) => order.id));
-        if (latestOrderIdRef.current === null) {
-          latestOrderIdRef.current = latestId;
-          return;
+        const response = await getAdminOrders({ page: 1, pageSize: 20 }, controller.signal);
+        if (cancelled) return;
+        setSync("ready");
+        const latestId = Math.max(0, ...response.orders.map(order => order.id));
+        if (latestOrderId === null) { latestOrderId = latestId; return; }
+        if (latestId > latestOrderId) {
+          const arrived = response.orders.filter(order => order.id > (latestOrderId ?? 0));
+          setNewOrderCount(current => current + arrived.length);
+          setOrderNotice(arrived[0]?.orderNumber ?? "Nova porudžbina");
+          latestOrderId = latestId;
         }
-
-        if (latestId > latestOrderIdRef.current) {
-          const newlyArrived = response.orders.filter((order) => order.id > (latestOrderIdRef.current ?? 0));
-          setNewOrderCount((current) => current + newlyArrived.length);
-          setOrderNotice(newlyArrived[0]?.orderNumber ?? "Nova porudžbina");
-          latestOrderIdRef.current = latestId;
-        }
-      } catch {
-        // Operativne greške se prikazuju unutar konkretnih admin stranica.
-      }
+      } catch { if (!cancelled) setSync("error"); }
+      finally { inFlight = false; }
     };
-
     void poll();
     const timer = window.setInterval(() => void poll(), 15_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+    const onVisibility = () => { void poll(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { cancelled = true; controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisibility); };
+  }, [user?.id]);
 
-  function clearOrderAlerts() {
-    setNewOrderCount(0);
-    setOrderNotice(null);
-  }
+  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    const dialog = drawer.current;
+    if (!dialog) return;
+    if (!mobileOpen) { if (dialog.open) dialog.close(); return; }
+    if (!dialog.open) dialog.showModal();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => { if (desktop.matches) setMobileOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => { document.body.style.overflow = previous; desktop.removeEventListener("change", closeOnDesktop); };
+  }, [mobileOpen]);
 
+  function clearOrderAlerts() { setNewOrderCount(0); setOrderNotice(null); }
   async function handleLogout() {
-    try {
-      await logout();
-    } finally {
-      setUser(null);
-      navigate("/prijava");
-    }
+    if (logoutInFlight.current) return;
+    logoutInFlight.current = true; setLoggingOut(true); setLogoutError("");
+    try { await logout(); setUser(null); navigate("/prijava", { replace: true }); }
+    catch { setLogoutError("Odjava nije uspela. Pokušaj ponovo."); }
+    finally { logoutInFlight.current = false; setLoggingOut(false); }
   }
-
   const initials = `${user?.name?.[0] ?? "A"}${user?.lastname?.[0] ?? "M"}`.toUpperCase();
+  const sidebarProps = { onLogout: handleLogout, loggingOut, logoutError, orderAlertCount: newOrderCount, onOrdersOpen: clearOrderAlerts, sync };
 
-  return (
-    <div className="admin-shell min-h-screen bg-[var(--admin-bg)] text-[var(--admin-text)]">
-      <div
-        className="pointer-events-none fixed inset-0"
-        style={{
-          backgroundImage: "radial-gradient(circle at 70% -10%, var(--admin-grid-glow), transparent 32%), linear-gradient(var(--admin-grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--admin-grid-line) 1px, transparent 1px)",
-          backgroundSize: "auto, 36px 36px, 36px 36px",
-        }}
-      />
-
-      <div className="relative flex min-h-screen">
-        <aside className="hidden w-[258px] flex-none border-r border-[var(--admin-border)] bg-[var(--admin-sidebar)] lg:flex lg:flex-col">
-          <AdminSidebar
-            onNavigate={() => undefined}
-            onLogout={handleLogout}
-            orderAlertCount={newOrderCount}
-            onOrdersOpen={clearOrderAlerts}
-          />
-        </aside>
-
-        <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-40 h-16 border-b border-[var(--admin-border)] bg-[var(--admin-header)] backdrop-blur-xl">
-            <div className="flex h-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-              <div className="flex min-w-0 items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setMobileOpen(true)}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-3)] text-[var(--admin-soft)] lg:hidden"
-                  aria-label="Otvori admin meni"
-                >
-                  <Menu size={18} />
-                </button>
-                <div className="hidden items-center gap-2 text-xs text-[var(--admin-muted)] sm:flex">
-                  <span>Admin</span>
-                  <ChevronRight size={13} />
-                  <span className="font-bold text-[var(--admin-text)]">{currentPage}</span>
-                </div>
-                <p className="truncate text-sm font-black text-[var(--admin-text)] sm:hidden">{currentPage}</p>
-              </div>
-
-              <div className="flex items-center gap-2 sm:gap-3">
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="grid h-9 w-9 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-3)] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-500"
-                  aria-label={theme === "dark" ? "Prebaci na svetli režim" : "Prebaci na tamni režim"}
-                  title={theme === "dark" ? "Svetli režim" : "Tamni režim"}
-                >
-                  {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigate("/admin/porudzbine")}
-                  className="relative grid h-9 w-9 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-3)] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400"
-                  aria-label="Obaveštenja"
-                >
-                  <Bell size={16} />
-                  {newOrderCount > 0 ? <span className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[9px] font-black leading-4 text-black">{Math.min(newOrderCount, 99)}</span> : null}
-                </button>
-
-                <Link
-                  to="/"
-                  className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-3)] px-3 text-xs font-bold text-[var(--admin-soft)] transition hover:border-brand-500/40 hover:text-brand-400 sm:inline-flex"
-                >
-                  <Store size={14} /> Prodavnica
-                </Link>
-
-                <div className="ml-1 flex items-center gap-2.5 border-l border-[var(--admin-border)] pl-3">
-                  <div className="grid h-9 w-9 place-items-center rounded-lg border border-brand-500/20 bg-brand-500/10 text-xs font-black text-brand-700 dark:text-brand-300">{initials}</div>
-                  <div className="hidden max-w-[170px] leading-tight md:block">
-                    <p className="truncate text-xs font-black text-[var(--admin-text)]">{user?.name} {user?.lastname}</p>
-                    <p className="mt-0.5 truncate text-[10px] text-[var(--admin-muted)]">{user?.email}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </header>
-
-          <main className="px-4 py-6 sm:px-6 lg:px-8 lg:py-8 2xl:px-10">
-            <div className="mx-auto w-full max-w-[1580px]">
-              <Outlet />
-            </div>
-          </main>
-        </div>
-      </div>
-
-      {mobileOpen ? (
-        <div className="fixed inset-0 z-[90] lg:hidden">
-          <button type="button" className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => setMobileOpen(false)} aria-label="Zatvori meni" />
-          <aside className="absolute inset-y-0 left-0 w-[min(88vw,292px)] border-r border-[var(--admin-border)] bg-[var(--admin-sidebar)] shadow-2xl">
-            <button type="button" className="absolute right-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-3)] text-[var(--admin-muted)]" onClick={() => setMobileOpen(false)} aria-label="Zatvori meni">
-              <X size={17} />
-            </button>
-            <AdminSidebar
-              onNavigate={() => setMobileOpen(false)}
-              onLogout={handleLogout}
-              orderAlertCount={newOrderCount}
-              onOrdersOpen={clearOrderAlerts}
-            />
-          </aside>
-        </div>
-      ) : null}
-
-      {orderNotice ? (
-        <div className="fixed right-4 top-20 z-[100] w-[min(92vw,390px)] overflow-hidden rounded-xl border border-brand-500/25 bg-[var(--admin-surface-3)] shadow-[0_24px_70px_rgba(0,0,0,.55)]">
-          <div className="h-0.5 bg-brand-500" />
-          <div className="flex items-start gap-3 p-4">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-brand-500/20 bg-brand-500/10 text-brand-400"><Bell size={17} /></span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[9px] font-black uppercase tracking-[0.2em] text-brand-400">Nova porudžbina</p>
-              <p className="mt-1 truncate text-sm font-black text-[var(--admin-text)]">{orderNotice}</p>
-              <Link to="/admin/porudzbine" onClick={clearOrderAlerts} className="mt-3 inline-flex items-center gap-1 text-xs font-black text-[var(--admin-soft)] transition hover:text-brand-400">Otvori porudžbine <ChevronRight size={13} /></Link>
-            </div>
-            <button type="button" onClick={() => setOrderNotice(null)} className="grid h-7 w-7 place-items-center rounded-md text-[var(--admin-muted)] hover:bg-[var(--admin-subtle)] hover:text-[var(--admin-text)]" aria-label="Zatvori obaveštenje"><X size={13} /></button>
-          </div>
-        </div>
-      ) : null}
+  return <div className="admin-shell admin-visual">
+    <a className="av-skip" href="#admin-content">Preskoči na sadržaj</a>
+    <aside className="av-sidebar"><AdminSidebar {...sidebarProps} onNavigate={() => undefined} /></aside>
+    <div className="av-workspace">
+      <header className="av-topbar"><div className="av-breadcrumb"><button ref={menuButton} type="button" className="av-icon-button av-menu-toggle" onClick={() => setMobileOpen(true)} aria-label="Otvori admin meni" aria-expanded={mobileOpen} aria-controls="admin-menu"><Menu size={20} /></button><span className="av-admin-label">Admin</span><ChevronRight size={14} className="av-admin-label" /><strong>{currentPage}</strong></div>
+        <div className="av-topbar-actions"><button type="button" className="av-icon-button" onClick={toggleTheme} aria-label={theme === "dark" ? "Prebaci na svetli režim" : "Prebaci na tamni režim"}>{theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}</button><button type="button" className="av-icon-button av-bell" onClick={() => { clearOrderAlerts(); navigate("/admin/porudzbine"); }} aria-label={newOrderCount ? `Obaveštenja: ${newOrderCount} novih porudžbina` : "Obaveštenja"}><Bell size={19} />{newOrderCount > 0 && <span>{Math.min(newOrderCount,99)}</span>}</button><Link to="/" className="av-store-link"><Store size={17} />Prodavnica</Link><Link to="/nalog" className="av-account-link" aria-label="Moj nalog"><span className="av-avatar">{initials}</span><span><strong>{user?.name} {user?.lastname}</strong><small>Administrator</small></span></Link></div>
+      </header>
+      <main id="admin-content" className="av-content"><div className="av-content-inner"><Outlet /></div></main>
     </div>
-  );
+    <dialog id="admin-menu" className="av-drawer" ref={drawer} aria-label="Admin navigacija" onClose={() => { setMobileOpen(false); menuButton.current?.focus(); }} onCancel={() => setMobileOpen(false)} onClick={event => { if (event.target === event.currentTarget) { const box = event.currentTarget.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) setMobileOpen(false); } }}><button className="av-icon-button av-drawer-close" type="button" onClick={() => setMobileOpen(false)} aria-label="Zatvori meni"><X size={19} /></button><AdminSidebar {...sidebarProps} onNavigate={() => setMobileOpen(false)} /></dialog>
+    {orderNotice && <div className="av-order-notice" role="status"><span className="av-notice-icon"><Bell size={23} /></span><div><p>Nova porudžbina</p><strong>{orderNotice}</strong><Link to="/admin/porudzbine" onClick={clearOrderAlerts}>Otvori porudžbine <ChevronRight size={15} /></Link></div><button type="button" className="av-icon-button" onClick={() => setOrderNotice(null)} aria-label="Zatvori obaveštenje"><X size={17} /></button></div>}
+  </div>;
 }
 
-function AdminSidebar({
-  onNavigate,
-  onLogout,
-  orderAlertCount,
-  onOrdersOpen,
-}: {
-  onNavigate: () => void;
-  onLogout: () => void;
-  orderAlertCount: number;
-  onOrdersOpen: () => void;
-}) {
-  const groups = ["Glavno", "Prodaja", "Operacije", "Sistem"] as const;
-
-  return (
-    <>
-      <div className="flex h-16 items-center gap-3 border-b border-[var(--admin-border)] px-4">
-        <span className="grid h-9 w-9 place-items-center rounded-lg border border-brand-500/25 bg-brand-500/10 text-brand-400">
-          <PackageSearch size={18} />
-        </span>
-        <div className="min-w-0">
-          <p className="font-brand truncate text-[1.05rem] leading-none text-[var(--admin-text)]">Angling Master</p>
-          <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.24em] text-[var(--admin-muted)]">Control center</p>
-        </div>
-      </div>
-
-      <nav className="flex-1 overflow-y-auto px-3 py-5">
-        {groups.map((group) => {
-          const items = navigation.filter((item) => item.group === group);
-          return (
-            <div key={group} className="mb-5 last:mb-0">
-              <p className="mb-2 px-2 text-[9px] font-black uppercase tracking-[0.22em] text-[var(--admin-faint)]">{group}</p>
-              <div className="space-y-1">
-                {items.map(({ to, label, icon: Icon, end }) => (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    end={end}
-                    onClick={() => {
-                      if (to === "/admin/porudzbine") onOrdersOpen();
-                      onNavigate();
-                    }}
-                    className={({ isActive }) =>
-                      `group relative flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] font-bold transition ${
-                        isActive
-                          ? "bg-[var(--admin-subtle)] text-[var(--admin-text)]"
-                          : "text-[var(--admin-muted)] hover:bg-[var(--admin-subtle)] hover:text-[var(--admin-text)]"
-                      }`
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        {isActive ? <span className="absolute left-0 top-2 h-6 w-0.5 rounded-full bg-brand-500" /> : null}
-                        <Icon size={16} className={isActive ? "text-brand-400" : "text-[var(--admin-muted)] transition group-hover:text-[var(--admin-soft)]"} />
-                        <span className="flex-1">{label}</span>
-                        {to === "/admin/porudzbine" && orderAlertCount > 0 ? (
-                          <span className="grid min-w-5 place-items-center rounded-md bg-brand-500 px-1.5 py-0.5 text-[9px] font-black text-black">{Math.min(orderAlertCount, 99)}</span>
-                        ) : null}
-                      </>
-                    )}
-                  </NavLink>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </nav>
-
-      <div className="border-t border-[var(--admin-border)] p-3">
-        <div className="mb-2 flex items-center gap-2 rounded-lg border border-emerald-400/10 bg-emerald-400/[0.035] px-3 py-2.5">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.7)]" />
-          <div className="min-w-0">
-            <p className="text-[10px] font-black text-[var(--admin-text)]">Admin servis aktivan</p>
-            <p className="mt-0.5 text-[9px] text-[var(--admin-muted)]">Live sync porudžbina · 15s</p>
-          </div>
-        </div>
-        <button type="button" onClick={onLogout} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-[13px] font-bold text-[var(--admin-muted)] transition hover:bg-rose-400/[0.06] hover:text-rose-300">
-          <LogOut size={16} />
-          Odjavi se
-        </button>
-      </div>
-    </>
-  );
+function AdminSidebar({ onNavigate, onLogout, loggingOut, logoutError, orderAlertCount, onOrdersOpen, sync }: { onNavigate: () => void; onLogout: () => void; loggingOut: boolean; logoutError: string; orderAlertCount: number; onOrdersOpen: () => void; sync: SyncState }) {
+  return <div className="av-sidebar-inner"><Link to="/admin" className="av-brand" onClick={onNavigate}><span><PackageSearch size={23} /></span><span><strong>Angling Master</strong><small>ADMIN CONTROL CENTER</small></span></Link><nav aria-label="Administracija" className="av-navigation">{(["Glavno","Prodaja","Operacije","Sistem"] as const).map(group=><div className="av-nav-group" key={group}><p>{group}</p>{navigation.filter(item=>item.group===group).map(({to,label,icon:Icon,end})=><NavLink key={to} to={to} end={end} onClick={()=>{if(to==="/admin/porudzbine")onOrdersOpen();onNavigate();}} className={({isActive})=>`av-nav-link ${isActive?"is-active":""}`}><Icon size={20} /><span>{label}</span>{to==="/admin/porudzbine"&&orderAlertCount>0&&<b>{Math.min(orderAlertCount,99)}</b>}<ChevronRight size={14} className="av-nav-arrow" /></NavLink>)}</div>)}</nav><div className="av-sidebar-footer"><div className={`av-sync av-sync--${sync}`} role="status"><span aria-hidden="true" /><div><strong>{syncLabels[sync]}</strong><small>{sync==="ready"?"Provera novih porudžbina na 15s":sync==="paused"?"Nastavlja se kada otvoriš ovaj tab":"Automatska provera porudžbina"}</small></div></div><button type="button" onClick={onLogout} disabled={loggingOut} className="av-logout"><LogOut size={18} />{loggingOut?"Odjavljivanje…":"Odjavi se"}</button>{logoutError&&<p className="av-logout-error" role="alert">{logoutError}</p>}<p className="av-sidebar-caption">Od ribolovaca. Za ribolovce.</p></div></div>;
 }

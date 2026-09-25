@@ -43,7 +43,7 @@ export function AdminPageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-7 border-b border-[var(--admin-border)] pb-6">
+    <div className="av-page-header mb-7 border-b border-[var(--admin-border)] pb-6">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
           <p className="text-[10px] font-black uppercase tracking-[0.28em] text-brand-400/90">{eyebrow}</p>
@@ -58,7 +58,7 @@ export function AdminPageHeader({
 
 export function AdminPanel({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] shadow-[var(--admin-shadow)] ${className}`}>
+    <section className={`av-panel rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] shadow-[var(--admin-shadow)] ${className}`}>
       {children}
     </section>
   );
@@ -76,7 +76,7 @@ export function AdminPanelHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-b border-[var(--admin-border)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="av-panel-heading flex flex-col gap-3 border-b border-[var(--admin-border)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
         {eyebrow ? <p className="text-[9px] font-black uppercase tracking-[0.24em] text-brand-400/80">{eyebrow}</p> : null}
         <h2 className="mt-0.5 text-sm font-black tracking-[-0.01em] text-[var(--admin-text)]">{title}</h2>
@@ -113,7 +113,7 @@ export function AdminStatus({ value }: { value: string | boolean }) {
 
 export function AdminError({ message }: { message: string }) {
   return (
-    <div className="mb-5 rounded-lg border border-rose-500/20 bg-rose-500/[0.08] px-4 py-3 text-sm text-rose-700 dark:text-rose-200">
+    <div role="alert" className="mb-5 rounded-lg border border-rose-500/20 bg-rose-500/[0.08] px-4 py-3 text-sm text-rose-700 dark:text-rose-200">
       {message}
     </div>
   );
@@ -121,7 +121,7 @@ export function AdminError({ message }: { message: string }) {
 
 export function AdminLoading() {
   return (
-    <div className="grid min-h-[240px] place-items-center rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)]">
+    <div role="status" aria-live="polite" className="grid min-h-[240px] place-items-center rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)]">
       <div className="text-center">
         <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[var(--admin-border)] border-t-brand-500" />
         <p className="mt-3 text-xs font-semibold text-[var(--admin-muted)]">Učitavanje podataka...</p>
@@ -152,15 +152,15 @@ export function MetricCard({
         : "border-[var(--admin-border)] bg-[var(--admin-subtle)] text-[var(--admin-soft)]";
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-5 shadow-[var(--admin-shadow)]">
+    <div className={`av-metric av-metric--${accent} relative overflow-hidden rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-5 shadow-[var(--admin-shadow)]`}>
       <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--admin-muted)]">{label}</p>
-          <p className="mt-3 truncate text-[1.9rem] font-black tracking-[-0.035em] text-[var(--admin-text)]">{value}</p>
+          <p className="av-metric-value mt-3 text-[1.9rem] font-black tracking-[-0.035em] text-[var(--admin-text)]">{value}</p>
           {note ? <p className="mt-1.5 text-xs leading-5 text-[var(--admin-muted)]">{note}</p> : null}
         </div>
-        {Icon ? <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg border ${iconTone}`}><Icon size={18} /></span> : null}
+        {Icon ? <span className={`av-metric-icon grid h-10 w-10 shrink-0 place-items-center rounded-lg border ${iconTone}`}><Icon size={18} /></span> : null}
       </div>
     </div>
   );

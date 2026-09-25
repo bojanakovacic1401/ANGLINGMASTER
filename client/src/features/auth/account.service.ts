@@ -2,8 +2,8 @@ import axios from "axios";
 import { api } from "@/services/api";
 import type { AuthUser } from "./auth.service";
 
-export async function getProfile() {
-  const { data } = await api.get<{ user: AuthUser }>("/account/profile");
+export async function getProfile(signal?: AbortSignal) {
+  const { data } = await api.get<{ user: AuthUser }>("/account/profile", { signal });
   return data.user;
 }
 

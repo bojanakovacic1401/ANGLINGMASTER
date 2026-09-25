@@ -1,6 +1,10 @@
 import {
   AlertTriangle,
   ArrowUpRight,
+  ArrowRight,
+  RefreshCw,
+  ShieldCheck,
+  Truck,
   Boxes,
   CheckCircle2,
   Clock3,
@@ -11,12 +15,11 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AdminError,
   AdminLoading,
-  AdminPageHeader,
   AdminPanel,
   AdminPanelHeader,
   AdminStatus,
@@ -34,47 +37,68 @@ export function AdminDashboardPage() {
   const [data, setData] = useState<AdminDashboardMetrics | null>(null);
   const [recentOrders, setRecentOrders] = useState<AdminOrder[]>([]);
   const [error, setError] = useState("");
+  const [ordersError, setOrdersError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const refreshing = useRef(false);
 
   useEffect(() => {
-    Promise.all([
-      getAdminDashboard(),
-      getAdminOrders({ page: 1, pageSize: 6 }),
-    ])
-      .then(([metrics, orders]) => {
-        setData(metrics);
-        setRecentOrders(orders.orders);
-      })
-      .catch((e) => setError(adminErrorMessage(e)));
-  }, []);
+    const controller = new AbortController();
+    let active = true;
+    refreshing.current = true;
+    setLoading(true); setError(""); setOrdersError("");
+    Promise.allSettled([
+      getAdminDashboard(controller.signal),
+      getAdminOrders({ page: 1, pageSize: 6 }, controller.signal),
+    ]).then(([metrics, orders]) => {
+      if (!active) return;
+      if (metrics.status === "fulfilled") { setData(metrics.value); setUpdatedAt(new Date()); }
+      else setError(adminErrorMessage(metrics.reason));
+      if (orders.status === "fulfilled") setRecentOrders(orders.value.orders);
+      else setOrdersError(adminErrorMessage(orders.reason));
+      setLoading(false); refreshing.current = false;
+    });
+    return () => { active = false; controller.abort(); };
+  }, [reload]);
+
+  function refresh() {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    setLoading(true);
+    setReload(value => value + 1);
+  }
 
   const trend = useMemo(() => buildTrend(data?.orderTrend ?? []), [data?.orderTrend]);
   const trendValue = trend.reduce((sum, day) => sum + day.value, 0);
   const trendOrders = trend.reduce((sum, day) => sum + day.orders, 0);
 
   return (
-    <>
-      <AdminPageHeader
-        eyebrow="CONTROL CENTER"
-        title="Pregled poslovanja"
-        description="Operativni pregled prodaje, porudžbina, zaliha i sistemskih upozorenja na jednom mestu."
-        actions={(
-          <>
-            <Link to="/admin/porudzbine" className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-3)] px-4 text-xs font-black text-[var(--admin-text)] transition hover:border-brand-500/40 hover:text-brand-400">
-              Porudžbine <ArrowUpRight size={14} />
-            </Link>
-            <Link to="/admin/proizvodi" className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-xs font-black text-black transition hover:bg-brand-400">
-              <Boxes size={15} /> Upravljaj katalogom
-            </Link>
-          </>
-        )}
-      />
+    <div className="av-dashboard">
+      <section className="av-hero" aria-labelledby="admin-heading">
+        <div className="av-hero-copy">
+          <p className="av-eyebrow">ANGLING MASTER · ADMIN CENTAR</p>
+          <h1 id="admin-heading">Pregled poslovanja</h1>
+          <p>Svaka porudžbina. Svaki proizvod. Sve na jednom mestu.</p>
+          <div className="av-hero-actions">
+            <Link to="/admin/proizvodi" className="av-button av-button--primary"><Boxes size={17} /> Upravljaj katalogom <ArrowRight size={16} /></Link>
+            <Link to="/admin/porudzbine" className="av-button av-button--glass">Porudžbine <ArrowUpRight size={16} /></Link>
+          </div>
+        </div>
+        <span className="av-hero-label"><ShieldCheck size={15} /> Administratorski prostor</span>
+      </section>
 
+      <div className="av-dashboard-toolbar">
+        <span>{loading ? "Učitavanje pregleda…" : error ? "Pregled nije osvežen" : updatedAt ? `Pregled osvežen u ${new Intl.DateTimeFormat("sr-Latn-RS", { hour: "2-digit", minute: "2-digit" }).format(updatedAt)}` : "Pregled poslovanja"}{!loading && error && data ? " · prikazani su prethodno učitani podaci" : ""}</span>
+        <button type="button" className="av-refresh" disabled={loading} onClick={refresh}><RefreshCw size={14} className={loading ? "av-spinning" : ""} />{loading ? "Osvežavanje…" : "Osveži pregled"}</button>
+      </div>
       {error ? <AdminError message={error} /> : null}
-      {!data && !error ? <AdminLoading /> : null}
+      {!data && loading ? <AdminLoading /> : null}
+      {!data && !loading && error ? <button type="button" className="av-button av-button--primary" onClick={refresh}>Pokušaj ponovo <RefreshCw size={16} /></button> : null}
 
       {data ? (
         <div className="space-y-5">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="av-metrics">
             <MetricCard
               label="Porudžbine danas"
               value={data.orders.createdToday}
@@ -111,7 +135,14 @@ export function AdminDashboardPage() {
             />
           </div>
 
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
+          <nav className="av-shortcuts" aria-label="Brze admin prečice">
+            <Shortcut to="/admin/porudzbine" tone="orders" icon={ShoppingBag} title="Porudžbine" description="Prati kupovine i obradi porudžbine." />
+            <Shortcut to="/admin/proizvodi" tone="products" icon={Boxes} title="Katalog proizvoda" description="Uredi proizvode, cene i zalihe." />
+            <Shortcut to="/admin/isporuke" tone="shipments" icon={Truck} title="Isporuke" description="Prati pošiljke od slanja do dostave." />
+            <Shortcut to="/admin/korisnici" tone="users" icon={Users} title="Korisnici" description="Pregled naloga i pristupa prodavnici." />
+          </nav>
+
+          <div className="av-overview-grid">
             <AdminPanel className="overflow-hidden">
               <AdminPanelHeader
                 eyebrow="POSLEDNJIH 14 DANA"
@@ -145,19 +176,20 @@ export function AdminDashboardPage() {
                 <HealthRow icon={ReceiptText} label="Fiskalni poslovi sa greškom" value={data.operations.failedFiscalJobs} />
                 <HealthRow icon={PackageCheck} label="Problemi sa isporukom" value={data.operations.shipmentExceptions} />
                 <HealthRow icon={TrendingUp} label="Otvoreni refundi" value={data.operations.pendingRefunds} />
-                <HealthRow icon={CheckCircle2} label="Payment reconciliation" value={data.operations.unresolvedPaymentReconciliations} />
+                <HealthRow icon={CheckCircle2} label="Neusaglašena plaćanja" value={data.operations.unresolvedPaymentReconciliations} />
               </div>
             </AdminPanel>
           </div>
 
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,.65fr)]">
+          <div className="av-overview-grid">
             <AdminPanel className="overflow-hidden">
               <AdminPanelHeader
-                eyebrow="LIVE OPERACIJE"
+                eyebrow="PRODAJA"
                 title="Poslednje porudžbine"
-                description="Najnovije porudžbine iz baze."
+                description="Najnovije porudžbine u prodavnici."
                 action={<Link to="/admin/porudzbine" className="text-xs font-black text-brand-400 hover:text-brand-300">Sve porudžbine →</Link>}
               />
+              {ordersError ? <div className="p-5"><AdminError message={`Porudžbine nisu osvežene. ${ordersError}`} /><button type="button" disabled={loading} onClick={refresh} className="av-refresh"><RefreshCw size={14} /> Pokušaj ponovo</button></div> : null}
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-left text-sm">
                   <thead className="border-b border-[var(--admin-border)] bg-[var(--admin-subtle)] text-[9px] font-black uppercase tracking-[0.14em] text-[var(--admin-muted)]">
@@ -184,7 +216,7 @@ export function AdminDashboardPage() {
                   </tbody>
                 </table>
               </div>
-              {recentOrders.length === 0 ? <div className="p-8 text-center text-sm text-[var(--admin-muted)]">Još nema porudžbina.</div> : null}
+              {recentOrders.length === 0 && !ordersError ? <div className="p-8 text-center text-sm text-[var(--admin-muted)]">Još nema porudžbina.</div> : null}
             </AdminPanel>
 
             <AdminPanel className="overflow-hidden">
@@ -201,8 +233,12 @@ export function AdminDashboardPage() {
           </div>
         </div>
       ) : null}
-    </>
+    </div>
   );
+}
+
+function Shortcut({ to, tone, icon: Icon, title, description }: { to: string; tone: string; icon: LucideIcon; title: string; description: string }) {
+  return <Link to={to} className={`av-shortcut av-shortcut--${tone}`}><span className="av-shortcut-icon"><Icon size={23} /></span><h2>{title}</h2><p>{description}</p><span className="av-shortcut-link">Otvori <ArrowRight size={15} /></span></Link>;
 }
 
 type TrendPoint = { date: string; label: string; orders: number; value: number };
@@ -217,7 +253,7 @@ function buildTrend(raw: AdminDashboardMetrics["orderTrend"]): TrendPoint[] {
     const item = byDate.get(key);
     return {
       date: key,
-      label: new Intl.DateTimeFormat("sr-RS", { day: "2-digit", month: "short" }).format(date).replace(".", ""),
+      label: new Intl.DateTimeFormat("sr-Latn-RS", { day: "2-digit", month: "short" }).format(date).replace(".", ""),
       orders: item?.orders ?? 0,
       value: Number(item?.orderValue ?? 0) || 0,
     };
@@ -225,8 +261,17 @@ function buildTrend(raw: AdminDashboardMetrics["orderTrend"]): TrendPoint[] {
 }
 
 function SalesChart({ data }: { data: TrendPoint[] }) {
-  const width = 760;
-  const height = 250;
+  const container = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(760);
+  const height = 205;
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(240, entry.contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const labelStep = width < 500 ? 4 : 2;
   const padX = 22;
   const padTop = 18;
   const padBottom = 38;
@@ -242,7 +287,7 @@ function SalesChart({ data }: { data: TrendPoint[] }) {
   const area = `${line} L${points[points.length - 1]?.x ?? padX},${padTop + chartHeight} L${points[0]?.x ?? padX},${padTop + chartHeight} Z`;
 
   return (
-    <div className="relative h-[250px] w-full">
+    <div ref={container} className="av-chart relative w-full">
       <svg viewBox={`0 0 ${width} ${height}`} className="h-full w-full overflow-visible" role="img" aria-label="Graf vrednosti porudžbina za poslednjih 14 dana">
         <defs>
           <linearGradient id="admin-sales-area" x1="0" y1="0" x2="0" y2="1">
@@ -252,14 +297,14 @@ function SalesChart({ data }: { data: TrendPoint[] }) {
         </defs>
         {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
           const y = padTop + chartHeight * ratio;
-          return <line key={ratio} x1={padX} x2={width - padX} y1={y} y2={y} stroke="rgba(255,255,255,.06)" strokeWidth="1" />;
+          return <line key={ratio} x1={padX} x2={width - padX} y1={y} y2={y} stroke="var(--admin-border)" strokeWidth="1" />;
         })}
         <path d={area} fill="url(#admin-sales-area)" />
         <path d={line} fill="none" stroke="var(--brand)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
         {points.map((point, index) => (
-          <g key={point.date}>
+          <g key={point.date}><title>{point.label}: {money(String(point.value))}, {point.orders} porudžbina</title>
             <circle cx={point.x} cy={point.y} r={point.value > 0 ? 3.5 : 2} fill={point.value > 0 ? "#ff9a4d" : "var(--admin-faint)"} stroke="var(--admin-surface)" strokeWidth="2" />
-            {index % 2 === 0 || index === points.length - 1 ? (
+            {(index % labelStep === 0 && index < points.length - 2) || index === points.length - 1 ? (
               <text x={point.x} y={height - 10} fill="var(--admin-muted)" fontSize="9" textAnchor="middle" fontWeight="700">{point.label}</text>
             ) : null}
           </g>
@@ -303,7 +348,7 @@ function shortRef(value: string) {
 function money(value: string, currency = "RSD") {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return `${value} ${currency}`;
-  return new Intl.NumberFormat("sr-RS", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
+  return new Intl.NumberFormat("sr-Latn-RS", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
 }
 
 function relativeDate(value: string) {
@@ -314,5 +359,5 @@ function relativeDate(value: string) {
   if (diffMinutes < 60) return `pre ${diffMinutes} min`;
   const hours = Math.floor(diffMinutes / 60);
   if (hours < 24) return `pre ${hours} h`;
-  return new Intl.DateTimeFormat("sr-RS", { day: "2-digit", month: "2-digit", year: "2-digit" }).format(date);
+  return new Intl.DateTimeFormat("sr-Latn-RS", { day: "2-digit", month: "2-digit", year: "2-digit" }).format(date);
 }

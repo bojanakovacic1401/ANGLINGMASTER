@@ -61,7 +61,8 @@ export class OrderController {
                 pageSize
             );
 
-            res.status(200).json({ orders, page, pageSize });
+            const summary = await this.orderService.getMyOrderSummary(req.user.id);
+            res.status(200).json({ orders, page, pageSize, summary, accountId: req.user.id });
         } catch (error) {
             next(error);
         }
