@@ -171,7 +171,7 @@ export class OrderController {
         next: NextFunction
     ): Promise<void> => {
         try {
-            const actorUserId = await this.requireFinancialAdmin(req);
+            const actorUserId = this.requireAdmin(req);
             const orderId = Number(req.params.id);
 
             await this.orderService.markCashPaymentPaid(orderId);

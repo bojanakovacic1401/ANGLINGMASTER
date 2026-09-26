@@ -65,7 +65,7 @@ export function createOrderRoutes(
     router.patch(
         "/admin/:id/cash-paid",
         requireAdmin,
-        validateRequest(validateAdminFinancialOrderRequest),
+        validateRequest(validateOrderIdRequest),
         controller.markCashPaidForAdmin
     );
 

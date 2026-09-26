@@ -24,7 +24,7 @@ import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader
 
 const POLL_MS = 15_000;
 
-type FinancialAction = "cancel" | "paid" | "refund-create" | "refund-confirm";
+type FinancialAction = "cancel" | "refund-create" | "refund-confirm";
 type ShipmentStatus = "in_transit" | "out_for_delivery" | "delivered" | "exception" | "returned" | "cancelled";
 
 export function AdminOrdersPage() {
@@ -200,6 +200,7 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
   const [success, setSuccess] = useState("");
   const [financialAction, setFinancialAction] = useState<FinancialAction | null>(null);
   const [confirmOrderOpen, setConfirmOrderOpen] = useState(false);
+  const [cashPaidConfirmOpen, setCashPaidConfirmOpen] = useState(false);
   const carrier = "Pošta Srbije";
   const [trackingNumber, setTrackingNumber] = useState("");
 
@@ -249,6 +250,11 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
     await runAction(() => confirmAdminCod(orderId), "Porudžbina je potvrđena i prebačena u obradu.");
   }
 
+  async function confirmCashPaid() {
+    setCashPaidConfirmOpen(false);
+    await runAction(() => markAdminCashPaid(orderId), "Plaćanje pouzećem je evidentirano.");
+  }
+
   async function submitFinancial(stepUp: AdminStepUp) {
     if (!financialAction) return;
     const action = financialAction;
@@ -256,11 +262,6 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
 
     if (action === "cancel") {
       await runAction(() => cancelAdminOrder(orderId, stepUp), "Porudžbina je otkazana.");
-      return;
-    }
-
-    if (action === "paid") {
-      await runAction(() => markAdminCashPaid(orderId, stepUp), "Plaćanje pouzećem je evidentirano.");
       return;
     }
 
@@ -417,6 +418,7 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
                 shipment={currentShipment}
                 busy={busy}
                 onConfirm={() => setConfirmOrderOpen(true)}
+                onPaid={() => setCashPaidConfirmOpen(true)}
                 onFinancial={setFinancialAction}
                 onShipmentStatus={(status, message) => void setShipmentStatus(status, message)}
               />
@@ -507,8 +509,22 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
       {confirmOrderOpen ? (
         <ConfirmDialog
           busy={busy}
+          title="Potvrdi porudžbinu"
+          description="Jeste li sigurni da želite da potvrdite ovu porudžbinu? Porudžbina će odmah preći u obradu, a rezervisani lager će biti definitivno potvrđen."
+          confirmLabel="Da, potvrdi"
           onClose={() => setConfirmOrderOpen(false)}
           onConfirm={() => void confirmOrder()}
+        />
+      ) : null}
+
+      {cashPaidConfirmOpen ? (
+        <ConfirmDialog
+          busy={busy}
+          title="Evidentiraj naplatu"
+          description="Jeste li sigurni?"
+          confirmLabel="Da"
+          onClose={() => setCashPaidConfirmOpen(false)}
+          onConfirm={() => void confirmCashPaid()}
         />
       ) : null}
 
@@ -529,6 +545,7 @@ function WorkflowActions({
   shipment,
   busy,
   onConfirm,
+  onPaid,
   onFinancial,
   onShipmentStatus,
 }: {
@@ -536,6 +553,7 @@ function WorkflowActions({
   shipment: AdminShipmentDetail | null;
   busy: boolean;
   onConfirm: () => void;
+  onPaid: () => void;
   onFinancial: (action: FinancialAction) => void;
   onShipmentStatus: (status: ShipmentStatus, message: string) => void;
 }) {
@@ -580,7 +598,7 @@ function WorkflowActions({
         ) : null}
 
         {order.paymentMethod === "cash" && ["unpaid", "pending"].includes(order.paymentStatus) && order.status === "delivered" ? (
-          <ActionButton disabled={busy} onClick={() => onFinancial("paid")} primary>Evidentiraj pouzeće kao plaćeno</ActionButton>
+          <ActionButton disabled={busy} onClick={onPaid} primary>Evidentiraj pouzeće kao plaćeno</ActionButton>
         ) : null}
       </div>
     </AdminPanel>
@@ -750,16 +768,30 @@ function maskBuyerId(value: string | null) {
   return `${code}:${"•".repeat(Math.min(8, raw.length - 4))}${raw.slice(-4)}`;
 }
 
-function ConfirmDialog({ busy, onClose, onConfirm }: { busy: boolean; onClose: () => void; onConfirm: () => void }) {
+function ConfirmDialog({
+  busy,
+  title,
+  description,
+  confirmLabel,
+  onClose,
+  onConfirm,
+}: {
+  busy: boolean;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
   return (
     <div className="fixed inset-0 z-[130] grid place-items-center p-4">
       <button type="button" className="absolute inset-0 bg-black/75" onClick={onClose} aria-label="Zatvori potvrdu" />
-      <div role="dialog" aria-modal="true" aria-labelledby="confirm-order-title" className="relative w-full max-w-md rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-6 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={title} className="relative w-full max-w-md rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">Potvrda akcije</p>
-            <h3 id="confirm-order-title" className="mt-2 text-xl font-black text-[var(--admin-text)]">Potvrdi porudžbinu</h3>
-            <p className="mt-2 text-sm leading-6 text-[var(--admin-faint)]">Jeste li sigurni da želite da potvrdite ovu porudžbinu? Porudžbina će odmah preći u obradu, a rezervisani lager će biti definitivno potvrđen.</p>
+            <h3 className="mt-2 text-xl font-black text-[var(--admin-text)]">{title}</h3>
+            <p className="mt-2 text-sm leading-6 text-[var(--admin-faint)]">{description}</p>
           </div>
           <button type="button" onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--admin-border)] text-[var(--admin-muted)]" aria-label="Zatvori">
             <X size={16} />
@@ -767,7 +799,7 @@ function ConfirmDialog({ busy, onClose, onConfirm }: { busy: boolean; onClose: (
         </div>
         <div className="mt-6 flex justify-end gap-2">
           <ActionButton type="button" disabled={busy} onClick={onClose}>Odustani</ActionButton>
-          <ActionButton type="button" disabled={busy} onClick={onConfirm} primary>Da, potvrdi</ActionButton>
+          <ActionButton type="button" disabled={busy} onClick={onConfirm} primary>{confirmLabel}</ActionButton>
         </div>
       </div>
     </div>
@@ -779,7 +811,6 @@ function StepUpDialog({ action, busy, onClose, onSubmit }: { action: FinancialAc
   const [secondFactor, setSecondFactor] = useState("");
   const labels: Record<FinancialAction, { title: string; note: string; button: string }> = {
     cancel: { title: "Otkaži porudžbinu", note: "Rezervisani lager će biti vraćen ako backend stanje to dozvoljava.", button: "Otkaži" },
-    paid: { title: "Evidentiraj naplatu", note: "Evidentira da je kurir/poslovnica predala naplaćeni iznos. Fiskalni račun se za COD dostavu pokreće pri potvrđenoj isporuci.", button: "Evidentiraj" },
     "refund-create": { title: "Pripremi povraćaj", note: "Proveri stavke i identifikaciju kupca. Refund još nije završen dok ne potvrdiš stvarni povraćaj novca.", button: "Pripremi refund" },
     "refund-confirm": { title: "Potvrdi povraćaj novca", note: "Potvrdi tek kada je novac stvarno vraćen kupcu prenosom na račun. Sistem tada pokreće fiskalnu Promet-Refundaciju kao bezgotovinski povraćaj.", button: "Potvrdi povraćaj" },
   };
