@@ -1,5 +1,5 @@
-import { Banknote, CheckCircle2, PackageOpen, ShoppingBag, Trash2, Truck } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Banknote, CheckCircle2, LockKeyhole, PackageOpen, ShoppingBag, Trash2, Truck } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
@@ -91,13 +91,23 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   const shippingUnavailable = subtotal > 0 && calculatedShipping === null;
   const hasStockProblem = useMemo(() => cartProducts.some((item) => item.quantity > item.availableStock || item.availableStock <= 0), [cartProducts]);
 
-  const handleContinue = async () => {
-    if (submittingRef.current) return;
+  useEffect(() => {
+    if (!isCheckoutRoute || completedOrder || cartLoading || cartError || missingItems.length) return;
+    const state = useCheckoutStore.getState();
+    if (!state.scopeReady) return;
+
+    const validationError = validateCheckout(state, items.length, hasStockProblem, subtotal, totalWeightGrams);
+    if (validationError) {
+      navigate("/korpa", { replace: true });
+    }
+  }, [cartError, cartLoading, completedOrder, hasStockProblem, isCheckoutRoute, items.length, missingItems.length, navigate, subtotal, totalWeightGrams]);
+
+  const prepareCheckout = () => {
     setSubmitError(null);
 
     if (cartLoading || cartError || missingItems.length) {
       setSubmitError("Sačekaj da se sve stavke korpe uspešno učitaju.");
-      return;
+      return null;
     }
 
     const expectedAccountId = user?.id ?? null;
@@ -108,7 +118,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
         user ? { firstName: user.name, lastName: user.lastname, email: user.email } : undefined,
       );
       setSubmitError("Nalog je promenjen u drugom tabu. Proveri podatke za dostavu pre poručivanja.");
-      return;
+      return null;
     }
 
     const validationError = validateCheckout(
@@ -120,17 +130,28 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     );
     if (validationError) {
       setSubmitError(validationError);
-      return;
+      return null;
     }
 
-    // Prvi klik samo vodi na pregled. Porudžbina se kreira tek kada kupac
-    // na sledećem ekranu izričito klikne "Potvrdi porudžbinu".
-    if (!isCheckoutRoute) {
-      setActiveStep(3);
-      navigate("/porucivanje");
-      return;
-    }
+    return { expectedAccountId, currentCheckout };
+  };
 
+  const handleReviewOrder = () => {
+    if (submittingRef.current) return;
+    const prepared = prepareCheckout();
+    if (!prepared) return;
+
+    // Ovaj korak NIKADA ne kreira porudžbinu. Samo otvara read-only pregled.
+    setActiveStep(3);
+    navigate("/porucivanje");
+  };
+
+  const handleConfirmOrder = async () => {
+    if (submittingRef.current) return;
+    const prepared = prepareCheckout();
+    if (!prepared) return;
+
+    const { expectedAccountId, currentCheckout } = prepared;
     const expectedCart = useCartStore.getState();
     submittingRef.current = true;
     setSubmitting(true);
@@ -178,54 +199,110 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     }
   };
 
-  const orderSidebar = (
+  const deliveryPanel = (
+    <section className="checkout-panel p-5 sm:p-6">
+      <div className="mb-4 flex items-center gap-2">
+        <Truck size={21} className="text-brand-500" />
+        <h2 className="text-lg font-black text-[var(--text)]">Dostava</h2>
+      </div>
+      <CheckoutChoice
+        checked
+        onChange={() => undefined}
+        icon={<Truck size={20} />}
+        title="Pošta Srbije – CC / otkupni paket"
+        description={`Dostava na adresu · ukupna masa ${(totalWeightGrams / 1000).toFixed(2)} kg`}
+        trailing={
+          shippingUnavailable
+            ? <strong className="text-sm text-rose-500">Nije dostupno</strong>
+            : <strong className="text-sm text-[var(--text)]">{shipping === 0 && subtotal >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD ? "Besplatno" : `${shipping.toFixed(2)} RSD`}</strong>
+        }
+      />
+      <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
+        Za robu u vrednosti od 5.000 RSD i više dostava je besplatna. Ispod tog praga poštarina se obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.
+      </p>
+    </section>
+  );
+
+  const paymentPanel = (
+    <section className="checkout-panel p-5 sm:p-6">
+      <div className="mb-4 flex items-center gap-2">
+        <Banknote size={21} className="text-brand-500" />
+        <h2 className="text-lg font-black text-[var(--text)]">Način plaćanja</h2>
+      </div>
+      <CheckoutChoice
+        checked
+        onChange={() => undefined}
+        icon={<Banknote size={20} />}
+        title="Pouzećem"
+        description="Plaćanje kuriru / poštaru prilikom preuzimanja pošiljke"
+      />
+      <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Plaćanje se vrši prilikom preuzimanja pošiljke.</p>
+    </section>
+  );
+
+  const cartSidebar = (
     <aside className="space-y-4 self-start lg:sticky lg:top-28">
       <OrderSummary
         subtotal={subtotal}
         shipping={shipping}
-        onContinue={handleContinue}
-        actionLabel={isCheckoutRoute ? "Potvrdi porudžbinu" : "Pregledaj porudžbinu"}
-        loading={submitting}
+        onContinue={handleReviewOrder}
+        actionLabel="Pregledaj porudžbinu"
+        loading={false}
         disabled={hasStockProblem || shippingUnavailable}
         shippingUnavailable={shippingUnavailable}
       />
+      {deliveryPanel}
+      {paymentPanel}
+    </aside>
+  );
 
-      <section className="checkout-panel p-5 sm:p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <Truck size={21} className="text-brand-500" />
-          <h2 className="text-lg font-black text-[var(--text)]">Dostava</h2>
+  const reviewSidebar = (
+    <aside className="space-y-4 self-start lg:sticky lg:top-28">
+      <section className="checkout-panel border-brand-500/35 p-5 sm:p-6">
+        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-500">Finalna potvrda</p>
+        <h2 className="font-brand mt-1 text-2xl text-[var(--text)]">Sve je spremno</h2>
+        <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
+          Ovo je poslednji korak. Klik na dugme ispod sada stvarno kreira porudžbinu i rezerviše robu.
+        </p>
+
+        <div className="my-4 h-px bg-[var(--border)]" />
+        <dl className="space-y-3 text-sm">
+          <div className="flex items-center justify-between gap-4"><dt className="text-[var(--text-muted)]">Proizvodi</dt><dd className="font-bold text-[var(--text)]">{formatPrice(subtotal)}</dd></div>
+          <div className="flex items-center justify-between gap-4"><dt className="text-[var(--text-muted)]">Dostava</dt><dd className="font-bold text-[var(--text)]">{shippingUnavailable ? "Nije dostupno" : shipping === 0 ? "Besplatno" : formatPrice(shipping)}</dd></div>
+        </dl>
+        <div className="my-5 h-px bg-[var(--border)]" />
+        <div className="flex items-end justify-between gap-4">
+          <span className="text-base font-black text-[var(--text)]">Za plaćanje</span>
+          <span className="text-2xl font-black text-brand-500 sm:text-3xl">{formatPrice(subtotal + shipping)}</span>
         </div>
-        <CheckoutChoice
-          checked
-          onChange={() => undefined}
-          icon={<Truck size={20} />}
-          title="Pošta Srbije – CC / otkupni paket"
-          description={`Dostava na adresu · ukupna masa ${(totalWeightGrams / 1000).toFixed(2)} kg`}
-          trailing={
-            shippingUnavailable
-              ? <strong className="text-sm text-rose-500">Nije dostupno</strong>
-              : <strong className="text-sm text-[var(--text)]">{shipping === 0 && subtotal >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD ? "Besplatno" : `${shipping.toFixed(2)} RSD`}</strong>
-          }
-        />
-        <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
-          Za robu u vrednosti od 5.000 RSD i više dostava je besplatna. Ispod tog praga poštarina se obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.
+
+        {submitError ? <p className="mt-4 rounded-xl border border-rose-500/25 bg-rose-500/5 px-4 py-3 text-sm font-semibold leading-5 text-rose-500">{submitError}</p> : null}
+
+        <button
+          type="button"
+          onClick={handleConfirmOrder}
+          disabled={submitting || hasStockProblem || shippingUnavailable}
+          className="mt-5 inline-flex h-[52px] w-full items-center justify-center rounded-xl bg-brand-500 px-5 text-sm font-black text-white transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {submitting ? "Kreiranje porudžbine..." : "Potvrdi i kreiraj porudžbinu"}
+          {!submitting ? <span className="ml-2 text-xl">→</span> : null}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setSubmitError(null); navigate("/korpa"); }}
+          disabled={submitting}
+          className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-xl border border-[var(--border)] px-4 text-xs font-black text-[var(--text)] transition hover:border-brand-500 hover:text-brand-500 disabled:opacity-50"
+        >
+          ← Vrati se i izmeni podatke
+        </button>
+
+        <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-[var(--text-muted)]">
+          <LockKeyhole size={14} className="shrink-0 text-brand-500" /> Porudžbina se ne kreira pre ovog klika.
         </p>
       </section>
-
-      <section className="checkout-panel p-5 sm:p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <Banknote size={21} className="text-brand-500" />
-          <h2 className="text-lg font-black text-[var(--text)]">Način plaćanja</h2>
-        </div>
-        <CheckoutChoice
-          checked
-          onChange={() => undefined}
-          icon={<Banknote size={20} />}
-          title="Pouzećem"
-          description="Plaćanje kuriru / poštaru prilikom preuzimanja pošiljke"
-        />
-        <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Plaćanje se vrši prilikom preuzimanja pošiljke.</p>
-      </section>
+      {deliveryPanel}
+      {paymentPanel}
     </aside>
   );
 
@@ -249,8 +326,8 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
           <Breadcrumbs items={[{ label: "Početna", href: "/" }, { label: "Korpa i poručivanje" }]} />
           <div className="mt-3 max-w-[760px] sm:mt-4">
             <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.34em] text-brand-500 sm:text-xs">ANGLING MASTER</p>
-            <h1 className="font-brand text-4xl leading-[0.95] text-[var(--text)] sm:text-5xl lg:text-[56px]">Korpa i poručivanje</h1>
-            <p className="mt-2 max-w-[650px] text-sm font-medium text-[var(--text-muted)] sm:mt-3 sm:text-base lg:text-lg">Još samo par koraka do tvoje nove ribolovačke opreme.</p>
+            <h1 className="font-brand text-4xl leading-[0.95] text-[var(--text)] sm:text-5xl lg:text-[56px]">{isCheckoutRoute ? "Pregled porudžbine" : "Korpa i poručivanje"}</h1>
+            <p className="mt-2 max-w-[650px] text-sm font-medium text-[var(--text-muted)] sm:mt-3 sm:text-base lg:text-lg">{isCheckoutRoute ? "Proveri sve podatke. Porudžbina se kreira tek kada klikneš finalnu potvrdu." : "Unesi podatke za dostavu, pa pre slanja proveri celu porudžbinu."}</p>
           </div>
         </Container>
       </section>
@@ -374,11 +451,10 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                 <p className="mt-4 rounded-xl border border-brand-500/20 bg-brand-500/5 px-4 py-3 text-xs leading-5 text-[var(--text-muted)]">
                   Prihvaćeni su Uslovi online kupovine i Politika privatnosti. Dostava je Poštom Srbije, a plaćanje pouzećem.
                 </p>
-                {submitError ? <p className="mt-4 rounded-xl border border-rose-500/25 bg-rose-500/5 px-4 py-3 text-sm font-semibold text-rose-500">{submitError}</p> : null}
               </section>
             </div>
 
-            {orderSidebar}
+            {reviewSidebar}
           </div>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.58fr)_minmax(310px,0.92fr)] xl:gap-7">
@@ -420,13 +496,13 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                 </div>
                 <datalist id="serbia-cities">{cities.map((city) => <option key={city} value={city} />)}</datalist>
                 <div className="mt-5 border-t border-[var(--border)] pt-5">
-                  <Checkbox checked={checkout.termsAccepted} onChange={(event) => updateCheckout({ termsAccepted: event.target.checked })} label={<span>Prihvatam <Link to="/pravila-i-obrasci/uslovi-online-kupovine" className="font-bold text-brand-500">Uslove online kupovine</Link> i <Link to="/pravila-i-obrasci/politika-privatnosti" className="font-bold text-brand-500">Politiku privatnosti</Link>.</span>} />
+                  <Checkbox checked={checkout.termsAccepted} onChange={(event) => updateCheckout({ termsAccepted: event.target.checked })} label={<span>Prihvatam <Link to="/pravila-i-obrasci/uslovi-online-kupovine" target="_blank" rel="noopener noreferrer" onClick={(event) => event.stopPropagation()} className="font-bold text-brand-500">Uslove online kupovine</Link> i <Link to="/pravila-i-obrasci/politika-privatnosti" target="_blank" rel="noopener noreferrer" onClick={(event) => event.stopPropagation()} className="font-bold text-brand-500">Politiku privatnosti</Link>.</span>} />
                 </div>
                 {submitError ? <p className="mt-4 rounded-xl border border-rose-500/25 bg-rose-500/5 px-4 py-3 text-sm font-semibold text-rose-500">{submitError}</p> : null}
               </section>
             </div>
 
-            {orderSidebar}
+            {cartSidebar}
           </div>
         )}
       </Container>

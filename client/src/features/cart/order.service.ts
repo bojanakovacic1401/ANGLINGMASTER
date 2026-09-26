@@ -80,7 +80,12 @@ export async function getOrder(orderId: number) {
 export function checkoutErrorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
     const message = error.response?.data?.message;
-    if (typeof message === "string" && message.trim()) return message;
+    if (typeof message === "string" && message.trim()) {
+      if (message.includes("Too many active cash-on-delivery orders")) {
+        return "Već imaš maksimalan broj aktivnih porudžbina pouzećem. Završi ili otkaži neku postojeću porudžbinu pa pokušaj ponovo.";
+      }
+      return message;
+    }
     if (error.response?.status === 401) return "Sesija nije važeća. Osveži stranicu i pokušaj ponovo.";
     if (error.response?.status === 409) return "Stanje proizvoda se promenilo. Osveži korpu i pokušaj ponovo.";
     if (!error.response) return "Nije moguće povezati se sa serverom.";
