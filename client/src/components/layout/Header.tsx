@@ -19,6 +19,7 @@ const navItems = [
 
 export function Header() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
@@ -26,7 +27,11 @@ export function Header() {
   const favoriteCount = useWishlistStore((state) => state.productIds.length);
   const cartCount = useCartStore((state) => state.items.reduce((sum, item) => sum + item.quantity, 0));
 
-  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    setMobileOpen(false);
+    setMobileSearchOpen(false);
+  }, [location.pathname]);
+
   useEffect(() => {
     document.body.style.overflow = mobileOpen ? "hidden" : "";
     return () => { document.body.style.overflow = ""; };
@@ -35,6 +40,7 @@ export function Header() {
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     const q = search.trim();
+    setMobileSearchOpen(false);
     navigate(q ? `/proizvodi?q=${encodeURIComponent(q)}` : "/proizvodi");
   };
 
@@ -72,6 +78,19 @@ export function Header() {
                 {user.mfaEnabled ? "Admin" : "Podesi admin"}
               </NavLink>
             ) : null}
+            <button
+              type="button"
+              className="icon-button xl:hidden"
+              aria-label="Pretraga"
+              aria-expanded={mobileSearchOpen}
+              title="Pretraga"
+              onClick={() => {
+                setMobileOpen(false);
+                setMobileSearchOpen((open) => !open);
+              }}
+            >
+              <Search size={21} strokeWidth={1.9} />
+            </button>
             <NavLink to="/favoriti" className="icon-button relative" aria-label={`Favoriti (${favoriteCount})`} title="Favoriti">
               <Heart size={21} strokeWidth={1.9} />
               {favoriteCount > 0 && <span className="absolute right-0 top-0 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[var(--surface)]">{favoriteCount > 99 ? "99+" : favoriteCount}</span>}
@@ -81,9 +100,42 @@ export function Header() {
               <ShoppingCart size={22} strokeWidth={1.9} />
               <span className="absolute right-0 top-0 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[var(--surface)]">{cartCount}</span>
             </NavLink>
-            <button type="button" className="icon-button lg:hidden" aria-label="Otvori meni" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={22} /></button>
+            <button
+              type="button"
+              className="icon-button lg:hidden"
+              aria-label="Otvori meni"
+              aria-expanded={mobileOpen}
+              onClick={() => {
+                setMobileSearchOpen(false);
+                setMobileOpen(true);
+              }}
+            >
+              <Menu size={22} />
+            </button>
           </div>
         </Container>
+
+        {mobileSearchOpen ? (
+          <div className="mobile-header-search border-t border-[var(--border)] bg-[var(--surface)] xl:hidden">
+            <Container className="py-2.5">
+              <form role="search" aria-label="Pretraga proizvoda" onSubmit={submitSearch} className="flex h-11 items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 shadow-sm focus-within:border-brand-500">
+                <Search size={18} className="shrink-0 text-[var(--text-muted)]" />
+                <input
+                  type="search"
+                  autoFocus
+                  aria-label="Pretraži proizvode"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Pretraži proizvode..."
+                  className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
+                />
+                <button type="submit" className="rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-brand-600">
+                  Traži
+                </button>
+              </form>
+            </Container>
+          </div>
+        ) : null}
       </header>
       <MobileMenu open={mobileOpen} onClose={() => setMobileOpen(false)} />
     </>

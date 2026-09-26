@@ -8,6 +8,17 @@
 }
 .site-header, .site-topbar { font-family: "Site Roboto", Arial, sans-serif; }
 .site-header input { min-width: 0; }
+
 @media (max-width: 480px) {
-  .site-header .brand-logo { max-width: calc(100vw - 220px); height: auto; max-height: 29px; }
+  .site-header-inner { gap: 0.25rem; }
+  .site-header .site-header-actions { gap: 0; }
+  .site-header .site-header-actions .icon-button {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .site-header .brand-logo {
+    max-width: calc(100vw - 220px);
+    height: auto;
+    max-height: 29px;
+  }
 }
