@@ -225,6 +225,7 @@ export function ProductDetailsPage() {
   const baseLabel = baseSize ?? "Osnovna varijanta";
   const currentPrice = selectedVariant?.price ?? product.price;
   const currentOriginalPrice = selectedVariant?.originalPrice ?? product.originalPrice;
+  const hasDiscount = product.discountPercent > 0 && currentOriginalPrice > currentPrice;
   const currentStock = selectedVariant?.stock ?? product.stock;
   const currentSku = selectedVariant?.sku ?? product.sku;
   const currentName = productNameForVariant(product.name, selectedVariant);
@@ -565,16 +566,16 @@ export function ProductDetailsPage() {
                         className={`relative h-[68px] w-[68px] flex-none overflow-hidden rounded-xl border bg-transparent transition sm:h-[76px] sm:w-[76px] ${activeImage === index ? "border-brand-500 ring-1 ring-brand-500/80" : "border-[var(--border)] hover:border-brand-500/60"}`}
                         aria-label={`Fotografija ${index + 1}`}
                       >
-                        <img src={src} alt="" className="block h-full w-full object-cover" />
+                        <img src={src} alt="" className="block h-full w-full object-contain bg-white p-1" />
                       </button>
                     ))}
                   </div>
                 ) : null}
 
                 <div className="order-1 min-w-0 sm:order-2">
-                  <div className="relative mx-auto w-full max-w-[540px] overflow-hidden rounded-[6px]">
+                  <div className="relative mx-auto aspect-square w-full max-w-[540px] overflow-hidden rounded-[6px] border border-[var(--border)] bg-white">
                     {activeSrc ? (
-                      <img src={activeSrc} alt={currentName} className="block h-auto w-full" />
+                      <img src={activeSrc} alt={currentName} className="block h-full w-full object-contain p-4 sm:p-6" />
                     ) : (
                       <div className="product-image-placeholder grid aspect-[4/3] w-full place-items-center rounded-[6px] border border-[var(--border)]">
                         <span className="font-brand text-7xl text-[var(--text)]/45">AM</span>
@@ -607,10 +608,10 @@ export function ProductDetailsPage() {
                 >
                   {formatPrice(currentPrice)}
                 </p>
-                {product.discountPercent > 0 && currentOriginalPrice > currentPrice ? (
+                {hasDiscount ? (
                   <>
                     <span className="pb-0.5 text-sm font-bold text-[var(--text-muted)] line-through sm:text-base">{formatPrice(currentOriginalPrice)}</span>
-                    <span className="rounded-md bg-brand-500 px-2 py-1 text-[10px] font-black text-black">-{product.discountPercent}%</span>
+                    <span className="inline-flex items-center justify-center rounded-full border border-white/15 bg-gradient-to-r from-[#d80022] via-[#f12828] to-[#ff5a1f] px-3 py-1.5 text-[12px] font-black leading-none text-white shadow-[0_8px_20px_rgba(232,44,35,0.38)]">-{product.discountPercent}%</span>
                   </>
                 ) : null}
               </div>

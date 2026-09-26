@@ -38,7 +38,6 @@ export function ProductCard({
 }: ProductCardProps) {
   const addItem = useCartStore((state) => state.addItem);
 
-  // Admin convention: sort order 0 = LIGHT cover, 1 = DARK cover.
   const fallbackCover = images[0];
   const lightCover = coverLight ?? coverDark ?? fallbackCover;
   const darkCover = coverDark ?? coverLight ?? fallbackCover;
@@ -86,18 +85,6 @@ export function ProductCard({
             </div>
           )}
 
-          {hasDiscount ? (
-            <span
-              className={`absolute bottom-2.5 left-2.5 z-[3] inline-flex items-center justify-center rounded-full border border-white/20 bg-gradient-to-r from-[#ff2f2f] via-[#ff4d24] to-[#ff7a18] font-black leading-none text-white shadow-[0_6px_18px_rgba(255,64,32,0.42)] ring-1 ring-black/10 ${
-                compact
-                  ? "min-w-[54px] px-2.5 py-1.5 text-[11px]"
-                  : "min-w-[62px] px-3 py-2 text-[13px]"
-              }`}
-            >
-              -{discountPercent}%
-            </span>
-          ) : null}
-
           {!available ? (
             <span
               className={`absolute z-[3] rounded-full border border-rose-500/25 bg-[var(--surface-alpha)] font-black uppercase tracking-[0.12em] text-rose-500 backdrop-blur-sm ${
@@ -133,27 +120,42 @@ export function ProductCard({
           {hasVariants ? `${variants.length} varijanti` : `SKU: ${sku}`}
         </p>
 
-        <div className={`product-card-purchase mt-auto flex items-center justify-between ${compact ? "gap-2 pt-2.5" : "gap-3 pt-5"}`}>
+        <div className={`product-card-purchase mt-auto flex items-end justify-between ${compact ? "gap-2 pt-2.5" : "gap-3 pt-5"}`}>
           <div className="min-w-0">
             {hasDiscount && originalPrice !== undefined ? (
               <div className={`${compact ? "mb-1 text-[10px]" : "mb-1 text-xs"} font-bold text-[#8b949c] line-through`}>
                 {hasVariants ? "od " : ""}{formatPrice(originalPrice)}
               </div>
             ) : null}
-            <span
-              className={
-                hasDiscount
-                  ? compact
-                    ? "product-card-price text-[18px] font-black leading-none text-[#ff6a2a] drop-shadow-[0_0_10px_rgba(255,92,42,0.2)]"
-                    : "product-card-price text-xl font-black text-[#ff5a2f] drop-shadow-[0_0_14px_rgba(255,90,47,0.3)]"
-                  : compact
-                    ? "product-card-price text-[15px] font-bold leading-none text-white"
-                    : "product-card-price text-lg font-extrabold text-brand-500 drop-shadow-[0_0_10px_rgba(253,117,47,0.18)]"
-              }
-            >
-              {hasVariants ? "od " : ""}
-              {formatPrice(price)}
-            </span>
+
+            <div className={`flex flex-wrap items-center ${compact ? "gap-1.5" : "gap-2"}`}>
+              <span
+                className={
+                  hasDiscount
+                    ? compact
+                      ? "product-card-price text-[18px] font-black leading-none text-[#ff6a2a] drop-shadow-[0_0_10px_rgba(255,92,42,0.2)]"
+                      : "product-card-price text-xl font-black text-[#ff5a2f] drop-shadow-[0_0_14px_rgba(255,90,47,0.3)]"
+                    : compact
+                      ? "product-card-price text-[15px] font-bold leading-none text-white"
+                      : "product-card-price text-lg font-extrabold text-brand-500 drop-shadow-[0_0_10px_rgba(253,117,47,0.18)]"
+                }
+              >
+                {hasVariants ? "od " : ""}
+                {formatPrice(price)}
+              </span>
+
+              {hasDiscount ? (
+                <span
+                  className={`inline-flex items-center justify-center rounded-full border border-white/15 bg-gradient-to-r from-[#d80022] via-[#f12828] to-[#ff5a1f] font-black leading-none text-white shadow-[0_8px_20px_rgba(232,44,35,0.38)] ${
+                    compact
+                      ? "min-w-[50px] px-2 py-1 text-[10px]"
+                      : "min-w-[64px] px-3 py-1.5 text-[13px]"
+                  }`}
+                >
+                  -{discountPercent}%
+                </span>
+              ) : null}
+            </div>
           </div>
 
           {hasVariants ? (
