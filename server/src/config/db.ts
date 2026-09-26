@@ -29,6 +29,13 @@ export const db = createPool({
     enableKeepAlive: true,
     keepAliveInitialDelay: 0,
     decimalNumbers: false,
+    // Aiven's service URI uses ssl-mode=REQUIRED. In showcase/production mode
+    // require encrypted transport without certificate verification, matching
+    // MySQL SSL REQUIRED semantics. For a final production launch, prefer a
+    // verified CA/identity mode and configure Aiven's project CA certificate.
+    ssl: env.DB_SSL_MODE === "required"
+        ? { rejectUnauthorized: false }
+        : undefined,
     // mysql2 uses this when converting JS Date values to/from SQL. It does not
     // change MySQL's own per-connection time_zone, which is set below.
     timezone: "Z"

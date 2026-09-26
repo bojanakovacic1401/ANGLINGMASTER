@@ -736,6 +736,48 @@ app.use(
 );
 
 // ==========================
+// BUILT CLIENT (Azure / single-origin deployments)
+// ==========================
+
+const builtClientDir = path.resolve(process.cwd(), "public");
+
+app.use(
+    express.static(builtClientDir, {
+        index: false,
+        maxAge: "1h",
+        setHeaders: (res, filePath) => {
+            if (filePath.endsWith("index.html")) {
+                res.setHeader("Cache-Control", "no-cache");
+            }
+        }
+    })
+);
+
+// React Router SPA fallback. API and upload URLs deliberately continue to the
+// normal 404 handler instead of being answered with index.html. Using generic
+// middleware avoids Express 5 path-to-regexp catch-all syntax differences.
+app.use((req: Request, res: Response, next: NextFunction) => {
+    if (
+        req.method !== "GET" ||
+        req.path.startsWith("/api") ||
+        req.path.startsWith("/uploads") ||
+        !req.accepts("html")
+    ) {
+        next();
+        return;
+    }
+
+    res.sendFile(
+        path.join(builtClientDir, "index.html"),
+        (error) => {
+            if (error) {
+                next();
+            }
+        }
+    );
+});
+
+// ==========================
 // ERRORS
 // ==========================
 
@@ -876,6 +918,12 @@ async function startServer(): Promise<void> {
             console.log(
                 `Shipping provider: ${shippingProvider.name}`
             );
+
+            if (env.SHOWCASE_MODE) {
+                console.warn(
+                    "SHOWCASE MODE is enabled: mock fiscalization / console email / disabled persistent image storage may be used. Do not treat this deployment as production commerce."
+                );
+            }
         }
     );
 

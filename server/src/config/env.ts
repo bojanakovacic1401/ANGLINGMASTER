@@ -122,6 +122,8 @@ function looksLikePlaceholder(value: string): boolean {
 
 const nodeEnv = optional("NODE_ENV", "development").toLowerCase();
 
+const showcaseMode = optionalBoolean("SHOWCASE_MODE", false);
+
 if (!["development", "test", "production"].includes(nodeEnv)) {
     throw new Error("NODE_ENV must be development, test or production.");
 }
@@ -179,6 +181,14 @@ const dbUser = required("DB_USER");
 const dbPassword = process.env.DB_PASSWORD ?? "";
 const dbConnectionLimit = integerEnv("DB_CONNECTION_LIMIT", 10, 1, 50);
 const dbQueueLimit = integerEnv("DB_QUEUE_LIMIT", 100, 1, 2000);
+const dbSslMode = optional(
+    "DB_SSL_MODE",
+    nodeEnv === "production" ? "required" : "disabled"
+).toLowerCase();
+
+if (!['disabled', 'required'].includes(dbSslMode)) {
+    throw new Error("DB_SSL_MODE must be either 'disabled' or 'required'.");
+}
 
 if (nodeEnv === "production") {
     if (dbUser.trim().toLowerCase() === "root") {
@@ -471,20 +481,20 @@ if (nodeEnv === "production") {
         throw new Error("Mock payment provider is forbidden when card payments are enabled in production.");
     }
 
-    if (emailProvider === "console") {
-        throw new Error("Console email provider is forbidden in production.");
+    if (emailProvider === "console" && !showcaseMode) {
+        throw new Error("Console email provider is forbidden in production unless SHOWCASE_MODE=true.");
     }
 
-    if (!adminOrderNotificationEmail) {
-        throw new Error("ADMIN_ORDER_NOTIFICATION_EMAIL is required in production.");
+    if (!adminOrderNotificationEmail && !showcaseMode) {
+        throw new Error("ADMIN_ORDER_NOTIFICATION_EMAIL is required in production unless SHOWCASE_MODE=true.");
     }
 
-    if (fiscalProvider === "mock") {
-        throw new Error("Mock fiscal provider is forbidden in production.");
+    if (fiscalProvider === "mock" && !showcaseMode) {
+        throw new Error("Mock fiscal provider is forbidden in production unless SHOWCASE_MODE=true.");
     }
 
-    if (storageProvider === "disabled") {
-        throw new Error("Storage provider must be configured in production.");
+    if (storageProvider === "disabled" && !showcaseMode) {
+        throw new Error("Storage provider must be configured in production unless SHOWCASE_MODE=true.");
     }
 }
 
@@ -542,6 +552,7 @@ const reconciliationAlertIntervalSeconds = integerEnv(
 
 export const env = {
     NODE_ENV: nodeEnv,
+    SHOWCASE_MODE: showcaseMode,
     PORT: port,
 
     CLIENT_ORIGIN: clientOrigin,
@@ -554,6 +565,7 @@ export const env = {
     DB_NAME: required("DB_NAME"),
     DB_CONNECTION_LIMIT: dbConnectionLimit,
     DB_QUEUE_LIMIT: dbQueueLimit,
+    DB_SSL_MODE: dbSslMode as "disabled" | "required",
 
     JWT_SECRET: jwtSecret,
     DATA_ENCRYPTION_KEY: dataEncryptionKey,

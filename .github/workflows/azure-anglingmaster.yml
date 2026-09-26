@@ -1,0 +1,81 @@
+name: Build and deploy AnglingMaster to Azure
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AZURE_WEBAPP_NAME: anglingmaster
+  NODE_VERSION: '24.x'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install and build client
+        run: |
+          npm ci --prefix client --no-audit --no-fund
+          npm run build --prefix client
+        env:
+          VITE_API_BASE_URL: /api
+
+      - name: Install and build server
+        run: |
+          npm ci --prefix server --no-audit --no-fund
+          npm run build --prefix server
+          npm prune --prefix server --omit=dev --no-audit --no-fund
+
+      - name: Assemble Azure package
+        shell: bash
+        run: |
+          rm -rf azure-package
+          mkdir -p azure-package/public
+          cp server/package.json server/package-lock.json azure-package/
+          cp -R server/dist azure-package/dist
+          cp -R server/node_modules azure-package/node_modules
+          cp -R client/dist/. azure-package/public/
+
+      - name: Upload deployment artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: anglingmaster-azure-package
+          path: azure-package
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Download deployment artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: anglingmaster-azure-package
+          path: azure-package
+
+      - name: Sign in to Azure with GitHub OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to Azure App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
+          slot-name: Production
+          package: azure-package

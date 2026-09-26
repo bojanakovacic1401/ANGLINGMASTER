@@ -1,7 +1,7 @@
 import axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from "axios";
 import { withBrowserLock } from "@/utils/browserLock";
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5000/api";
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.PROD ? "/api" : "http://localhost:5000/api");
 const options = { baseURL: API_BASE_URL, withCredentials: true, timeout: 15_000, headers: { "Content-Type": "application/json" } };
 export const api = axios.create(options);
 const sessionApi = axios.create(options);
