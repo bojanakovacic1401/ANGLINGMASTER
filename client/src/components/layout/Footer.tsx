@@ -1,4 +1,4 @@
-import { Headphones, Heart, Mail, MapPin, Phone, ShieldCheck, Truck, Trophy } from "lucide-react";
+import { Headphones, Instagram, Mail, MapPin, Phone, ShieldCheck, Truck, Trophy } from "lucide-react";
 import { Link } from "react-router-dom";
 import logo from "@/assets/logos/angling-master-logo.png";
 import { BrandSignature } from "@/components/common/BrandSignature";
@@ -35,8 +35,8 @@ export function Footer() {
           <div className="footer-shortcuts">
             <a href="tel:+381693022235" className="social-button" aria-label="Pozovi Angling Master"><Phone size={17} /></a>
             <a href="mailto:office@anglingmaster.rs" className="social-button" aria-label="Pošalji email"><Mail size={17} /></a>
-            <Link to="/kontakt" className="social-button" aria-label="Naše lokacije"><MapPin size={17} /></Link>
-            <Link to="/favoriti" className="social-button" aria-label="Tvoji favoriti"><Heart size={17} /></Link>
+            <a href="https://www.instagram.com/angling.master/" target="_blank" rel="noopener noreferrer" className="social-button" aria-label="Angling Master Instagram"><Instagram size={17} /></a>
+            <a href="https://www.tiktok.com/@angling.master" target="_blank" rel="noopener noreferrer" className="social-button" aria-label="Angling Master TikTok"><TikTokIcon /></a>
           </div>
         </div>
         <FooterColumn title="Brzi linkovi" links={quickLinks} />
@@ -56,4 +56,8 @@ export function Footer() {
 }
 function FooterColumn({ title, links }: { title: string; links: readonly (readonly [string, string])[] }) {
   return <div><h3 className="footer-title">{title}</h3><ul>{links.map(([to, label]) => <li key={to}><Link to={to}>{label}</Link></li>)}</ul></div>;
+}
+
+function TikTokIcon() {
+  return <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4v9.2a4.2 4.2 0 1 1-3.2-4.08" /><path d="M14 4c.55 2.23 1.92 3.6 4 4" /></svg>;
 }
