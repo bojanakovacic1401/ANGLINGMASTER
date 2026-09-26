@@ -204,13 +204,24 @@ export function ProductsPage() {
             )}
 
             {pageCount > 1 ? (
-              <nav className="mt-8 flex justify-center gap-2" aria-label="Paginacija proizvoda">
-                {Array.from({ length: pageCount }).map((_, index) => {
-                  const pageNumber = index + 1;
-                  const active = pageNumber === currentPage;
-                  return <button key={pageNumber} type="button" onClick={() => goToPage(pageNumber)} aria-current={active ? "page" : undefined} className={`grid h-10 min-w-10 place-items-center rounded-lg border px-3 text-sm font-bold transition ${active ? "border-brand-500 bg-brand-500 text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-brand-500 hover:text-brand-500"}`}>{pageNumber}</button>;
-                })}
-              </nav>
+              <>
+                <nav className="mt-8 hidden justify-center gap-2 sm:flex" aria-label="Paginacija proizvoda">
+                  {Array.from({ length: pageCount }).map((_, index) => {
+                    const pageNumber = index + 1;
+                    const active = pageNumber === currentPage;
+                    return <PageButton key={pageNumber} pageNumber={pageNumber} active={active} onClick={goToPage} />;
+                  })}
+                </nav>
+                <nav className="mt-8 flex min-w-0 items-center justify-center gap-1.5 sm:hidden" aria-label="Paginacija proizvoda">
+                  {mobilePageItems(currentPage, pageCount).map((item, index) =>
+                    item === "ellipsis" ? (
+                      <span key={`ellipsis-${index}`} aria-hidden="true" className="grid h-9 min-w-5 place-items-center px-0.5 text-sm font-bold text-[var(--text-muted)]">…</span>
+                    ) : (
+                      <PageButton key={item} pageNumber={item} active={item === currentPage} onClick={goToPage} mobile />
+                    ),
+                  )}
+                </nav>
+              </>
             ) : null}
           </section>
         </div>
@@ -224,6 +235,32 @@ export function ProductsPage() {
       ) : null}
     </>
   );
+}
+
+
+function PageButton({ pageNumber, active, onClick, mobile = false }: { pageNumber: number; active: boolean; onClick: (pageNumber: number) => void; mobile?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onClick(pageNumber)}
+      aria-current={active ? "page" : undefined}
+      className={`grid place-items-center rounded-lg border font-bold transition ${mobile ? "h-9 min-w-9 px-2 text-xs" : "h-10 min-w-10 px-3 text-sm"} ${active ? "border-brand-500 bg-brand-500 text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-brand-500 hover:text-brand-500"}`}
+    >
+      {pageNumber}
+    </button>
+  );
+}
+
+function mobilePageItems(currentPage: number, pageCount: number): Array<number | "ellipsis"> {
+  if (pageCount <= 4) return Array.from({ length: pageCount }, (_, index) => index + 1);
+
+  const visible = [currentPage, currentPage + 1, currentPage + 2].filter((pageNumber) => pageNumber <= pageCount);
+  const items: Array<number | "ellipsis"> = [...visible];
+
+  if (visible[visible.length - 1] < pageCount - 1) items.push("ellipsis");
+  if (!visible.includes(pageCount)) items.push(pageCount);
+
+  return items;
 }
 
 function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
