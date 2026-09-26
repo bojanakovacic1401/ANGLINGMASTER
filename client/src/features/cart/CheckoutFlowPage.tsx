@@ -6,6 +6,9 @@ import { Container } from "@/components/layout/Container";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Input } from "@/components/ui/Input";
 import { useAuthStore } from "@/features/auth/auth.store";
+import { productNameForVariant, variantLabel } from "@/features/products/products.data";
+import { useTheme } from "@/hooks/useTheme";
+import { formatPrice } from "@/utils/formatPrice";
 import { submitCheckout } from "./checkoutSubmission";
 import { useCartStore } from "./cart.store";
 import { useCheckoutStore } from "./checkout.store";
@@ -36,6 +39,7 @@ const cities = [
 export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { theme } = useTheme();
   const isCheckoutRoute = location.pathname === "/porucivanje";
   const user = useAuthStore((state) => state.user);
   const items = useCartStore((state) => state.items);
@@ -90,12 +94,12 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   const handleContinue = async () => {
     if (submittingRef.current) return;
     setSubmitError(null);
-    if (!isCheckoutRoute) {
-      navigate("/porucivanje");
+
+    if (cartLoading || cartError || missingItems.length) {
+      setSubmitError("Sačekaj da se sve stavke korpe uspešno učitaju.");
       return;
     }
 
-    if (cartLoading || cartError || missingItems.length) { setSubmitError("Sačekaj da se sve stavke korpe uspešno učitaju."); return; }
     const expectedAccountId = user?.id ?? null;
     const currentCheckout = useCheckoutStore.getState();
     if (!currentCheckout.scopeReady || currentCheckout.accountId !== expectedAccountId) {
@@ -106,15 +110,31 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
       setSubmitError("Nalog je promenjen u drugom tabu. Proveri podatke za dostavu pre poručivanja.");
       return;
     }
-    const expectedCart = useCartStore.getState();
-    const validationError = validateCheckout(currentCheckout, items.length, hasStockProblem, subtotal, totalWeightGrams);
+
+    const validationError = validateCheckout(
+      currentCheckout,
+      items.length,
+      hasStockProblem,
+      subtotal,
+      totalWeightGrams,
+    );
     if (validationError) {
       setSubmitError(validationError);
       return;
     }
 
+    // Prvi klik samo vodi na pregled. Porudžbina se kreira tek kada kupac
+    // na sledećem ekranu izričito klikne "Potvrdi porudžbinu".
+    if (!isCheckoutRoute) {
+      setActiveStep(3);
+      navigate("/porucivanje");
+      return;
+    }
+
+    const expectedCart = useCartStore.getState();
     submittingRef.current = true;
     setSubmitting(true);
+
     try {
       const payload = {
         items: items.map((item) => ({
@@ -133,9 +153,15 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
         countryCode: "RS" as const,
         termsAccepted: true as const,
       };
+
       const created = await submitCheckout(payload, expectedAccountId, expectedCart);
 
-      try { sessionStorage.setItem("angling-master-last-order-reference", created.order.orderNumber); } catch { /* Order is already complete. */ }
+      try {
+        sessionStorage.setItem("angling-master-last-order-reference", created.order.orderNumber);
+      } catch {
+        /* Order is already complete. */
+      }
+
       resetCheckout();
       setActiveStep(4);
 
@@ -151,6 +177,57 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
       setSubmitting(false);
     }
   };
+
+  const orderSidebar = (
+    <aside className="space-y-4 self-start lg:sticky lg:top-28">
+      <OrderSummary
+        subtotal={subtotal}
+        shipping={shipping}
+        onContinue={handleContinue}
+        actionLabel={isCheckoutRoute ? "Potvrdi porudžbinu" : "Pregledaj porudžbinu"}
+        loading={submitting}
+        disabled={hasStockProblem || shippingUnavailable}
+        shippingUnavailable={shippingUnavailable}
+      />
+
+      <section className="checkout-panel p-5 sm:p-6">
+        <div className="mb-4 flex items-center gap-2">
+          <Truck size={21} className="text-brand-500" />
+          <h2 className="text-lg font-black text-[var(--text)]">Dostava</h2>
+        </div>
+        <CheckoutChoice
+          checked
+          onChange={() => undefined}
+          icon={<Truck size={20} />}
+          title="Pošta Srbije – CC / otkupni paket"
+          description={`Dostava na adresu · ukupna masa ${(totalWeightGrams / 1000).toFixed(2)} kg`}
+          trailing={
+            shippingUnavailable
+              ? <strong className="text-sm text-rose-500">Nije dostupno</strong>
+              : <strong className="text-sm text-[var(--text)]">{shipping === 0 && subtotal >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD ? "Besplatno" : `${shipping.toFixed(2)} RSD`}</strong>
+          }
+        />
+        <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
+          Za robu u vrednosti od 5.000 RSD i više dostava je besplatna. Ispod tog praga poštarina se obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.
+        </p>
+      </section>
+
+      <section className="checkout-panel p-5 sm:p-6">
+        <div className="mb-4 flex items-center gap-2">
+          <Banknote size={21} className="text-brand-500" />
+          <h2 className="text-lg font-black text-[var(--text)]">Način plaćanja</h2>
+        </div>
+        <CheckoutChoice
+          checked
+          onChange={() => undefined}
+          icon={<Banknote size={20} />}
+          title="Pouzećem"
+          description="Plaćanje kuriru / poštaru prilikom preuzimanja pošiljke"
+        />
+        <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Plaćanje se vrši prilikom preuzimanja pošiljke.</p>
+      </section>
+    </aside>
+  );
 
   return (
     <>
@@ -178,7 +255,18 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
         </Container>
       </section>
 
-      <Container className="py-7 sm:py-9"><CheckoutSteps activeStep={activeStep} onChange={setActiveStep} /></Container>
+      <Container className="py-7 sm:py-9">
+        <CheckoutSteps
+          activeStep={activeStep}
+          onChange={(step) => {
+            if (isCheckoutRoute && step <= 2) {
+              navigate("/korpa");
+              return;
+            }
+            if (!isCheckoutRoute && step <= 2) setActiveStep(step);
+          }}
+        />
+      </Container>
 
       <Container className="pb-12 lg:pb-16">
         {completedOrder ? (
@@ -209,6 +297,89 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
           <div className="checkout-panel brand-pattern grid min-h-[420px] place-items-center p-8 text-center">
             <div><PackageOpen size={44} className="mx-auto text-brand-500" /><h2 className="font-brand mt-4 text-3xl text-[var(--text)]">Tvoja korpa je prazna</h2><p className="mt-2 text-sm text-[var(--text-muted)]">Dodaj proizvode iz ponude i vrati se ovde da završiš kupovinu.</p><Link to="/proizvodi" className="mt-6 inline-flex h-12 items-center rounded-xl bg-brand-500 px-6 text-sm font-bold text-white hover:bg-brand-600">Pogledaj proizvode</Link></div>
           </div>
+        ) : isCheckoutRoute ? (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.58fr)_minmax(310px,0.92fr)] xl:gap-7">
+            <div className="min-w-0 space-y-6">
+              <section className="checkout-panel overflow-hidden">
+                <div className="border-b border-[var(--border)] px-5 py-5 sm:px-6">
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">Pregled pre potvrde</p>
+                  <h2 className="font-brand mt-1 text-2xl text-[var(--text)]">Proveri porudžbinu</h2>
+                  <p className="mt-2 text-sm leading-6 text-[var(--text-muted)]">
+                    Porudžbina još nije kreirana. Proveri proizvode i podatke, pa klikni <strong className="text-[var(--text)]">Potvrdi porudžbinu</strong>.
+                  </p>
+                </div>
+
+                <div className="divide-y divide-[var(--border)] px-4 sm:px-5">
+                  {cartProducts.map(({ product, variant, variantId, quantity, unitPrice }) => {
+                    const cover = theme === "dark"
+                      ? product.coverDark ?? product.coverLight ?? product.images[0] ?? product.image
+                      : product.coverLight ?? product.image ?? product.images[0] ?? product.coverDark;
+
+                    return (
+                      <article key={`${product.id}:${variantId ?? "base"}`} className="flex items-center gap-4 py-4">
+                        <div className="product-image-placeholder h-20 w-20 shrink-0 overflow-hidden rounded-xl">
+                          {cover
+                            ? <img src={cover} alt="" className="h-full w-full object-cover object-center" />
+                            : <span className="grid h-full w-full place-items-center text-xs font-black text-brand-500">AM</span>}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold leading-5 text-[var(--text)] sm:text-[15px]">{productNameForVariant(product.name, variant)}</p>
+                          {variant ? <p className="mt-1 text-xs font-semibold text-brand-500">{variantLabel(variant)}</p> : null}
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">SKU: {variant?.sku ?? product.sku}</p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="text-xs font-semibold text-[var(--text-muted)]">{quantity} × {formatPrice(unitPrice)}</p>
+                          <p className="mt-1 text-sm font-black text-brand-500">{formatPrice(unitPrice * quantity)}</p>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="checkout-panel p-5 sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">Podaci kupca</p>
+                    <h2 className="font-brand mt-1 text-2xl text-[var(--text)]">Dostava na unetu adresu</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/korpa")}
+                    className="rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-black text-[var(--text)] transition hover:border-brand-500 hover:text-brand-500"
+                  >
+                    ← Izmeni podatke
+                  </button>
+                </div>
+
+                <dl className="mt-5 grid gap-4 sm:grid-cols-2">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                    <dt className="text-[10px] font-black uppercase tracking-[0.14em] text-[var(--text-muted)]">Ime i prezime</dt>
+                    <dd className="mt-1 text-sm font-bold text-[var(--text)]">{checkout.firstName.trim()} {checkout.lastName.trim()}</dd>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                    <dt className="text-[10px] font-black uppercase tracking-[0.14em] text-[var(--text-muted)]">Telefon</dt>
+                    <dd className="mt-1 text-sm font-bold text-[var(--text)]">{checkout.phone.trim()}</dd>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                    <dt className="text-[10px] font-black uppercase tracking-[0.14em] text-[var(--text-muted)]">Email</dt>
+                    <dd className="mt-1 break-all text-sm font-bold text-[var(--text)]">{checkout.email.trim()}</dd>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                    <dt className="text-[10px] font-black uppercase tracking-[0.14em] text-[var(--text-muted)]">Adresa</dt>
+                    <dd className="mt-1 text-sm font-bold text-[var(--text)]">{checkout.address.trim()}, {checkout.postalCode.trim()} {checkout.city.trim()}</dd>
+                  </div>
+                </dl>
+
+                <p className="mt-4 rounded-xl border border-brand-500/20 bg-brand-500/5 px-4 py-3 text-xs leading-5 text-[var(--text-muted)]">
+                  Prihvaćeni su Uslovi online kupovine i Politika privatnosti. Dostava je Poštom Srbije, a plaćanje pouzećem.
+                </p>
+                {submitError ? <p className="mt-4 rounded-xl border border-rose-500/25 bg-rose-500/5 px-4 py-3 text-sm font-semibold text-rose-500">{submitError}</p> : null}
+              </section>
+            </div>
+
+            {orderSidebar}
+          </div>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.58fr)_minmax(310px,0.92fr)] xl:gap-7">
             <div className="min-w-0 space-y-6">
@@ -237,17 +408,15 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
 
               <section className="checkout-panel p-5 sm:p-6">
                 <h2 className="font-brand text-2xl text-[var(--text)]">Vaši podaci</h2>
-                {!user && isCheckoutRoute ? <div className="mt-4 rounded-xl border border-brand-500/25 bg-brand-500/8 p-4 text-sm text-[var(--text-muted)]">Možeš završiti porudžbinu bez kreiranja naloga. Potvrdu porudžbine dobićeš na uneti email.</div> : null}
+                {!user ? <div className="mt-4 rounded-xl border border-brand-500/25 bg-brand-500/8 p-4 text-sm text-[var(--text-muted)]">Možeš završiti porudžbinu bez kreiranja naloga. Potvrdu porudžbine dobićeš na uneti email.</div> : null}
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <Input label="Ime" name="firstName" value={checkout.firstName} onChange={(e) => updateCheckout({ firstName: e.target.value })} placeholder="Unesite ime" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
                   <Input label="Prezime" name="lastName" value={checkout.lastName} onChange={(e) => updateCheckout({ lastName: e.target.value })} placeholder="Unesite prezime" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
                   <Input label="Email" name="email" type="email" value={checkout.email} onChange={(e) => updateCheckout({ email: e.target.value })} placeholder="vas@email.com" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
                   <Input label="Telefon" name="phone" type="tel" value={checkout.phone} onChange={(e) => updateCheckout({ phone: e.target.value })} placeholder="+381 6X XXX XX XX" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
-                  <>
-                    <Input label="Adresa" name="address" value={checkout.address} onChange={(e) => updateCheckout({ address: e.target.value })} placeholder="Ulica i broj" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
-                    <Input label="Grad" name="city" list="serbia-cities" value={checkout.city} onChange={(e) => updateCheckout({ city: e.target.value })} placeholder="Unesite ili izaberite grad" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
-                    <Input label="Poštanski broj" name="postalCode" value={checkout.postalCode} onChange={(e) => updateCheckout({ postalCode: e.target.value })} placeholder="11000" required />
-                  </>
+                  <Input label="Adresa" name="address" value={checkout.address} onChange={(e) => updateCheckout({ address: e.target.value })} placeholder="Ulica i broj" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
+                  <Input label="Grad" name="city" list="serbia-cities" value={checkout.city} onChange={(e) => updateCheckout({ city: e.target.value })} placeholder="Unesite ili izaberite grad" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
+                  <Input label="Poštanski broj" name="postalCode" value={checkout.postalCode} onChange={(e) => updateCheckout({ postalCode: e.target.value })} placeholder="11000" required />
                 </div>
                 <datalist id="serbia-cities">{cities.map((city) => <option key={city} value={city} />)}</datalist>
                 <div className="mt-5 border-t border-[var(--border)] pt-5">
@@ -257,28 +426,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
               </section>
             </div>
 
-            <aside className="space-y-4 self-start lg:sticky lg:top-28">
-              <OrderSummary subtotal={subtotal} shipping={shipping} onContinue={handleContinue} actionLabel={isCheckoutRoute ? "Potvrdi porudžbinu" : "Nastavi na poručivanje"} loading={submitting} disabled={hasStockProblem || shippingUnavailable} shippingUnavailable={shippingUnavailable} />
-
-              <section className="checkout-panel p-5 sm:p-6">
-                <div className="mb-4 flex items-center gap-2"><Truck size={21} className="text-brand-500" /><h2 className="text-lg font-black text-[var(--text)]">Dostava</h2></div>
-                <CheckoutChoice
-                  checked
-                  onChange={() => setActiveStep((step) => Math.max(step, 3))}
-                  icon={<Truck size={20} />}
-                  title="Pošta Srbije – CC / otkupni paket"
-                  description={`Dostava na adresu · ukupna masa ${(totalWeightGrams / 1000).toFixed(2)} kg`}
-                  trailing={shippingUnavailable ? <strong className="text-sm text-rose-500">Nije dostupno</strong> : <strong className="text-sm text-[var(--text)]">{shipping === 0 && subtotal >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD ? "Besplatno" : `${shipping.toFixed(2)} RSD`}</strong>}
-                />
-                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Za robu u vrednosti od 5.000 RSD i više dostava je besplatna. Ispod tog praga poštarina se obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.</p>
-              </section>
-
-              <section className="checkout-panel p-5 sm:p-6">
-                <div className="mb-4 flex items-center gap-2"><Banknote size={21} className="text-brand-500" /><h2 className="text-lg font-black text-[var(--text)]">Način plaćanja</h2></div>
-                <CheckoutChoice checked onChange={() => setActiveStep(4)} icon={<Banknote size={20} />} title="Pouzećem" description="Plaćanje kuriru / poštaru prilikom preuzimanja pošiljke" />
-                <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Plaćanje se vrši prilikom preuzimanja pošiljke.</p>
-              </section>
-            </aside>
+            {orderSidebar}
           </div>
         )}
       </Container>

@@ -1,4 +1,4 @@
-const steps = ["Korpa", "Podaci", "Dostava", "Plaćanje"] as const;
+const steps = ["Korpa", "Podaci", "Pregled", "Potvrda"] as const;
 
 export function CheckoutSteps({ activeStep = 1, onChange }: { activeStep?: number; onChange?: (step: number) => void }) {
   return (

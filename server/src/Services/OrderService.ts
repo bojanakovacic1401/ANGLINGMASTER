@@ -392,7 +392,9 @@ export class OrderService {
             const subtotal = this.minorToDecimal(subtotalMinor);
             const shippingCost = this.minorToDecimal(shippingMinor);
             const totalAmount = this.minorToDecimal(totalMinor);
-            const orderNumber = randomUUID();
+            // The database still accepts the legacy CHAR(36) shape, but the public
+            // reference is shortened after INSERT when the numeric order id is known.
+            const temporaryOrderNumber = randomUUID();
 
             const paymentStatus =
                 input.paymentMethod === PaymentMethod.CARD
@@ -438,7 +440,7 @@ export class OrderService {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, ?, ?, ?, ?, ?, ?)
                 `,
                 [
-                    orderNumber,
+                    temporaryOrderNumber,
                     checkoutKey,
                     userId,
                     customerName,
@@ -462,6 +464,13 @@ export class OrderService {
             );
 
             const orderId = orderResult.insertId;
+            const orderNumber = this.createOrderNumber(orderId);
+
+            await connection.query<ResultSetHeader>(
+                `UPDATE orders SET order_number = ? WHERE order_id = ?`,
+                [orderNumber, orderId]
+            );
+
             const createdItems: OrderItem[] = [];
 
             for (const product of orderProducts) {
@@ -1774,6 +1783,14 @@ export class OrderService {
             `UPDATE product SET stock = stock + ? WHERE product_id = ?`,
             [quantity, productId]
         );
+    }
+
+    private createOrderNumber(orderId: number): string {
+        // Example: AM-260926-000147. This is much easier to read/type than a UUID,
+        // remains unique because the numeric order id is unique, and fits the
+        // existing orders.order_number CHAR(36) column without a migration.
+        const datePart = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+        return `AM-${datePart}-${String(orderId).padStart(6, "0")}`;
     }
 
     private decimalToMinor(value: string): bigint {
