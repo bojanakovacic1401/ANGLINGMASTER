@@ -43,6 +43,67 @@ const WAFTER_DESCRIPTION_10MM = `Wafter 10 mm je pažljivo balansiran mamac koji
 const WAFTER_DESCRIPTION_8MM = `Wafter 8 mm je odličan izbor za ribolovce koji žele prirodnu prezentaciju mamca i bržu reakciju ribe. Njegova balansirana plovnost smanjuje težinu udice, omogućavajući mamcu da se lagano podigne i ponaša prirodno prilikom hranjenja ribe. Dimenzija od 8 mm posebno je pogodna kada je riba oprezna ili kada manji mamci daju bolje rezultate. Idealan je za method feeder i klasičan feeder ribolov, kako na komercijalnim vodama, tako i na jezerima i rekama. Kompaktan, atraktivan i jednostavan za korišćenje, Wafter 8 mm je odličan izbor za šarana, babušku, deveriku i druge vrste bele ribe. Postavite ga na dlaku ili bait spike i spremni ste za efikasnu prezentaciju direktno na hranilištu.`;
 
 
+type RecentProductCard = {
+  id: number;
+  name: string;
+  sku: string;
+  price: number;
+  href: string;
+  images: string[];
+  coverLight: string | null;
+  coverDark: string | null;
+  available: boolean;
+  stock: number;
+  variants: Array<{ id: number }>;
+};
+
+const RECENT_PRODUCTS_STORAGE_KEY = "anglingmaster:recent-products:v1";
+const RECENT_PRODUCTS_LIMIT = 6;
+
+function toRecentProductCard(product: ShopProduct): RecentProductCard {
+  return {
+    id: product.id,
+    name: product.name,
+    sku: product.sku,
+    price: product.price,
+    href: product.href,
+    images: product.images,
+    coverLight: product.coverLight,
+    coverDark: product.coverDark,
+    available: product.available,
+    stock: product.stock,
+    variants: product.variants.map((variant) => ({ id: variant.id })),
+  };
+}
+
+function readRecentlyViewedProducts(): RecentProductCard[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_PRODUCTS_STORAGE_KEY) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is RecentProductCard => Boolean(
+        item
+        && typeof item === "object"
+        && typeof (item as RecentProductCard).id === "number"
+        && typeof (item as RecentProductCard).name === "string"
+        && typeof (item as RecentProductCard).href === "string",
+      ))
+      .slice(0, RECENT_PRODUCTS_LIMIT + 1);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentlyViewedProducts(products: RecentProductCard[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(RECENT_PRODUCTS_STORAGE_KEY, JSON.stringify(products));
+  } catch {
+    // Browsing still works if storage is unavailable.
+  }
+}
+
 export function ProductDetailsPage() {
   const { theme } = useTheme();
   const { slug = "" } = useParams();
@@ -55,6 +116,7 @@ export function ProductDetailsPage() {
   const [quantity, setQuantity] = useState(1);
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<ShopProduct[]>([]);
+  const [recentlyViewed, setRecentlyViewed] = useState<RecentProductCard[]>([]);
 
   const addItem = useCartStore((state) => state.addItem);
 
@@ -82,6 +144,21 @@ export function ProductDetailsPage() {
       .finally(() => active && setLoading(false));
     return () => { active = false; controller.abort(); };
   }, [productId]);
+
+  useEffect(() => {
+    if (!product) {
+      setRecentlyViewed([]);
+      return;
+    }
+
+    const stored = readRecentlyViewedProducts();
+    const previousProducts = stored
+      .filter((item) => item.id !== product.id)
+      .slice(0, RECENT_PRODUCTS_LIMIT);
+
+    setRecentlyViewed(previousProducts);
+    saveRecentlyViewedProducts([toRecentProductCard(product), ...previousProducts]);
+  }, [product?.id]);
 
   useEffect(() => {
     if (!product) return;
@@ -592,6 +669,40 @@ export function ProductDetailsPage() {
             </section>
           </div>
         </Container>
+      ) : null}
+
+      {recentlyViewed.length > 0 ? (
+        <section className="border-t border-[var(--border)] bg-[var(--surface-2)]/45 py-9 sm:py-11">
+          <Container>
+            <div className="w-full lg:w-fit lg:max-w-full">
+              <div className="mb-5">
+                <p className="text-[10px] font-black uppercase tracking-[0.24em] text-brand-500">Nedavno pregledano</p>
+                <h2 className="font-brand mt-1 text-2xl leading-none text-[var(--text)] sm:text-3xl">Poslednje gledani proizvodi</h2>
+              </div>
+
+              <div className="-mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0 lg:w-max lg:max-w-full lg:gap-3 lg:overflow-visible">
+                {recentlyViewed.map((item) => (
+                  <div key={item.id} className="w-[188px] flex-none snap-start sm:w-[196px] lg:w-[202px]">
+                    <ProductCard
+                      id={item.id}
+                      name={item.name}
+                      sku={item.sku}
+                      price={item.price}
+                      href={item.href}
+                      images={item.images}
+                      coverLight={item.coverLight}
+                      coverDark={item.coverDark}
+                      available={item.available}
+                      stock={item.stock}
+                      variants={item.variants}
+                      compact
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Container>
+        </section>
       ) : null}
 
       {relatedProducts.length > 0 ? (
