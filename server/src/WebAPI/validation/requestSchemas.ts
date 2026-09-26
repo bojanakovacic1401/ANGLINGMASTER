@@ -1986,6 +1986,25 @@ export const validateAdminAuditListRequest: RequestValidator = (req) => {
 };
 
 
+export const validateAdminCashPaidRequest: RequestValidator = (req) => {
+    const issues: ValidationIssue[] = [];
+    positiveRouteId(req, "id", issues);
+
+    // This action intentionally has no step-up payload. Accept either no body
+    // or an empty JSON object, but reject unexpected fields.
+    if (req.body === undefined || req.body === null) {
+        return issues;
+    }
+
+    if (!isRecord(req.body)) {
+        issues.push(issue("body", "", "Request body must be a JSON object."));
+        return issues;
+    }
+
+    rejectUnknownKeys("body", req.body, [], issues);
+    return issues;
+};
+
 export const validateAdminFinancialOrderRequest: RequestValidator = (req) => {
     const issues: ValidationIssue[] = [];
     positiveRouteId(req, "id", issues);

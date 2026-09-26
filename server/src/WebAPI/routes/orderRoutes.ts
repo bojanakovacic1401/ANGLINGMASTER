@@ -8,6 +8,7 @@ import {
 } from "../../Middleware/authMiddleware";
 import { validateRequest } from "../../Middleware/validateRequest";
 import {
+    validateAdminCashPaidRequest,
     validateAdminFinancialOrderRequest,
     validateCheckoutRequest,
     validateOrderIdRequest,
@@ -65,7 +66,7 @@ export function createOrderRoutes(
     router.patch(
         "/admin/:id/cash-paid",
         requireAdmin,
-        validateRequest(validateOrderIdRequest),
+        validateRequest(validateAdminCashPaidRequest),
         controller.markCashPaidForAdmin
     );
 

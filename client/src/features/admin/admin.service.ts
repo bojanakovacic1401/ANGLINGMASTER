@@ -291,7 +291,7 @@ export async function cancelAdminOrder(id: number, stepUp: AdminStepUp) {
 }
 
 export async function markAdminCashPaid(id: number) {
-  await api.patch(`/orders/admin/${id}/cash-paid`);
+  await api.patch(`/orders/admin/${id}/cash-paid`, {});
 }
 
 export async function updateAdminOrderStatus(id: number, status: "processing" | "delivered") {
