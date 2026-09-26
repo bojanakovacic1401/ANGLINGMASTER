@@ -852,7 +852,17 @@ export class AdminRepository implements IAdminRepository {
                 ${effectiveStock} AS stock,
                 p.product_category,
                 p.fiscal_tax_label,
-                p.product_image,
+                COALESCE(
+                    (
+                        SELECT pi.image_url
+                        FROM product_images pi
+                        WHERE pi.product_id = p.product_id
+                          AND pi.display_theme <> 'featured'
+                        ORDER BY pi.sort_order ASC, pi.product_image_id ASC
+                        LIMIT 1
+                    ),
+                    p.product_image
+                ) AS product_image,
                 p.is_featured,
                 p.featured_sort_order,
                 p.is_active,
