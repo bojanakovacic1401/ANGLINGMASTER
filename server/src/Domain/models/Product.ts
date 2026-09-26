@@ -5,8 +5,10 @@ export class Product {
         public id: number = 0,
         public sku: string = "",
         public name: string = "",
-        /** Base/fallback money value. Variant products use variant prices. */
+        /** Base/fallback regular money value. Variant products use variant prices. */
         public price: string = "0.00",
+        /** Product-wide percentage discount applied to base and variant prices. */
+        public discountPercent: number = 0,
         public description: string | null = null,
         public shortDescription: string | null = null,
         public image: string | null = null,

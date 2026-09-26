@@ -79,6 +79,7 @@ export type AdminProductListItem = {
     sku: string;
     name: string;
     price: string;
+    discountPercent: number;
     stock: number;
     category: string;
     fiscalTaxLabel: string | null;

@@ -23,7 +23,7 @@ import {
 } from "@/features/admin/admin.service";
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
 
-const emptyForm = { sku: "", name: "", price: "", shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A", isFeatured: false, featuredSortOrder: 0 };
+const emptyForm = { sku: "", name: "", price: "", discountPercent: 0, shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A", isFeatured: false, featuredSortOrder: 0 };
 type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean; originalStock?: number };
 type ImageTheme = "light" | "dark" | "shared" | "featured";
 type PendingImage = { id: string; file: File; previewUrl: string; sortOrder: number; displayTheme: ImageTheme };
@@ -135,7 +135,7 @@ export function AdminProductsPage() {
                 <tr key={product.id} className="transition hover:bg-[var(--admin-subtle)]">
                   <td className="px-5 py-3.5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] text-[9px] font-black text-[var(--admin-muted)]">{product.image ? <img src={product.image} alt="" className="h-full w-full object-cover" /> : "AM"}</div><div className="min-w-0"><p className="max-w-[340px] truncate font-black text-[var(--admin-text)]">{product.name}</p><p className="mt-1 font-mono text-[10px] text-[var(--admin-muted)]">{product.sku}</p></div></div></td>
                   <td className="px-4 py-3.5 text-xs font-bold text-[var(--admin-muted)]">{product.category}</td>
-                  <td className="px-4 py-3.5 font-black text-[var(--admin-text)]">{formatProductMoney(product.price)}</td>
+                  <td className="px-4 py-3.5">{(product.discountPercent ?? 0) > 0 ? <div><span className="text-[10px] font-bold text-[var(--admin-faint)] line-through">{formatProductMoney(product.price)}</span><div className="font-black text-brand-400">{formatProductMoney(discountedAdminPrice(product.price, product.discountPercent ?? 0))} <span className="ml-1 text-[9px]">-{product.discountPercent}%</span></div></div> : <span className="font-black text-[var(--admin-text)]">{formatProductMoney(product.price)}</span>}</td>
                   <td className="px-4 py-3.5"><span className={`font-black ${product.stock <= 0 ? "text-rose-700 dark:text-rose-300" : product.stock <= 5 ? "text-amber-700 dark:text-amber-200" : "text-[var(--admin-text)]"}`}>{product.stock}</span></td>
                   <td className="px-4 py-3.5">{product.isFeatured ? <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-500/30 bg-brand-500/10 px-2.5 py-1 text-[10px] font-black text-brand-400"><Star size={12} fill="currentColor" /> #{product.featuredSortOrder}</span> : <span className="text-xs text-[var(--admin-faint)]">—</span>}</td><td className="px-4 py-3.5"><AdminStatus value={product.isActive} /></td>
                   <td className="px-5 py-3.5"><div className="flex justify-end gap-2"><button type="button" onClick={() => setEditing(product)} className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400" title="Izmeni proizvod"><Pencil size={14} /></button><button type="button" onClick={async () => { try { await setProductActive(product.id, !product.isActive); setRefreshKey((v) => v + 1); } catch (e) { setError(adminErrorMessage(e)); } }} className="h-8 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-[10px] font-black uppercase tracking-[0.08em] text-[var(--admin-muted)] transition hover:border-brand-500/40 hover:text-brand-400">{product.isActive ? "Deaktiviraj" : "Aktiviraj"}</button><button type="button" disabled={deletingProductId === product.id} onClick={async () => { const confirmed = window.confirm(`Trajno obrisati proizvod "${product.name}"?\n\nOvo se ne može poništiti.`); if (!confirmed) return; try { setDeletingProductId(product.id); setError(""); await deleteProductPermanently(product.id); setRefreshKey((v) => v + 1); } catch (e) { setError(adminErrorMessage(e)); } finally { setDeletingProductId(null); } }} className="grid h-8 w-8 place-items-center rounded-lg border border-rose-400/20 bg-rose-400/[0.035] text-rose-300 transition hover:bg-rose-400/[0.1] disabled:cursor-wait disabled:opacity-45" title="Trajno obriši proizvod" aria-label={`Trajno obriši ${product.name}`}><Trash2 size={14} /></button></div></td>
@@ -162,6 +162,13 @@ export function AdminProductsPage() {
   </>;
 }
 
+function discountedAdminPrice(value: string, discountPercent: number) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return value;
+  const percent = Math.max(0, Math.min(100, Number(discountPercent || 0)));
+  return (Math.round(amount * (100 - percent)) / 100).toFixed(2);
+}
+
 function formatProductMoney(value: string) {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return `${value} RSD`;
@@ -185,7 +192,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setOriginalStock(null); setLoading(false); return; }
     Promise.all([getProductById(product.id), getProductImages(product.id)])
       .then(([details, productImages]) => {
-        setForm({ sku: details.sku, name: details.name, price: details.price, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A", isFeatured: details.isFeatured ?? false, featuredSortOrder: details.featuredSortOrder ?? 0 });
+        setForm({ sku: details.sku, name: details.name, price: details.price, discountPercent: details.discountPercent ?? 0, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A", isFeatured: details.isFeatured ?? false, featuredSortOrder: details.featuredSortOrder ?? 0 });
         setOriginalStock(details.stock);
         setVariants((details.variants ?? []).map((variant) => ({
           id: variant.id,
@@ -221,6 +228,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           sku: form.sku,
           name: form.name,
           price: form.price,
+          discountPercent: Number(form.discountPercent),
           shortDescription: form.shortDescription.trim() || null,
           description: form.description.trim() || null,
           stock: Number(form.stock),
@@ -239,6 +247,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           sku: form.sku,
           name: form.name,
           price: form.price,
+          discountPercent: Number(form.discountPercent),
           shortDescription: form.shortDescription.trim() || null,
           description: form.description.trim() || null,
           shippingWeightGrams: Number(form.shippingWeightGrams),
@@ -383,7 +392,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
   return <div className="fixed inset-0 z-[100]"><button type="button" className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} aria-label="Zatvori editor" /><aside className="absolute inset-y-0 right-0 w-full max-w-[820px] overflow-y-auto border-l border-[var(--admin-border)] bg-[var(--admin-surface)] shadow-2xl">
     <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--admin-border)] bg-[var(--admin-surface)] px-5 py-4 backdrop-blur-xl sm:px-7"><div><p className="text-[10px] font-black uppercase tracking-[0.22em] text-brand-500">{product ? `PROIZVOD #${product.id}` : "NOVI PROIZVOD"}</p><h2 className="mt-1 text-xl font-black text-[var(--admin-text)]">{product ? "Izmeni proizvod" : "Dodaj proizvod"}</h2></div><button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-xl border border-[var(--admin-border)] text-[var(--admin-muted)] hover:border-brand-500 hover:text-brand-500"><X size={18} /></button></div>
     {loading ? <AdminLoading /> : <form onSubmit={submit} className="space-y-6 p-5 sm:p-7">{error ? <AdminError message={error} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2"><AdminField label="Naziv proizvoda" value={form.name} onChange={(value) => setForm({ ...form, name: value })} required className="sm:col-span-2" /><AdminField label="Osnovni SKU" value={form.sku} onChange={(value) => setForm({ ...form, sku: value })} required /><AdminField label="Osnovna cena (RSD)" value={form.price} onChange={(value) => setForm({ ...form, price: value })} required placeholder="590.00" /><AdminField label="Osnovni lager" type="number" value={String(form.stock)} onChange={(value) => setForm({ ...form, stock: Math.max(0, Number(value || 0)) })} required /><AdminField label="Težina za dostavu (g)" type="number" value={String(form.shippingWeightGrams)} onChange={(value) => setForm({ ...form, shippingWeightGrams: Math.max(1, Math.min(31500, Number(value || 500))) })} required /><AdminField label="Fiskalna poreska oznaka" value={form.fiscalTaxLabel} onChange={(value) => setForm({ ...form, fiscalTaxLabel: value })} required /></div>
+      <div className="grid gap-4 sm:grid-cols-2"><AdminField label="Naziv proizvoda" value={form.name} onChange={(value) => setForm({ ...form, name: value })} required className="sm:col-span-2" /><AdminField label="Osnovni SKU" value={form.sku} onChange={(value) => setForm({ ...form, sku: value })} required /><AdminField label="Redovna cena (RSD)" value={form.price} onChange={(value) => setForm({ ...form, price: value })} required placeholder="590.00" /><AdminField label="Popust (%)" type="number" value={String(form.discountPercent)} onChange={(value) => setForm({ ...form, discountPercent: Math.max(0, Math.min(100, Number(value || 0))) })} placeholder="0" /><div className="sm:col-span-2 rounded-xl border border-brand-500/20 bg-brand-500/[0.05] px-4 py-3 text-xs text-[var(--admin-muted)]"><span className="font-black text-[var(--admin-text)]">Cena koja se prikazuje kupcu:</span> {formatProductMoney(discountedAdminPrice(form.price, form.discountPercent))}{form.discountPercent > 0 ? <span className="ml-2 font-black text-brand-400">(-{form.discountPercent}%)</span> : null}<span className="mt-1 block text-[10px] text-[var(--admin-faint)]">Popust važi i za sve varijante proizvoda. 0% znači bez popusta.</span></div><AdminField label="Osnovni lager" type="number" value={String(form.stock)} onChange={(value) => setForm({ ...form, stock: Math.max(0, Number(value || 0)) })} required /><AdminField label="Težina za dostavu (g)" type="number" value={String(form.shippingWeightGrams)} onChange={(value) => setForm({ ...form, shippingWeightGrams: Math.max(1, Math.min(31500, Number(value || 500))) })} required /><AdminField label="Fiskalna poreska oznaka" value={form.fiscalTaxLabel} onChange={(value) => setForm({ ...form, fiscalTaxLabel: value })} required /></div>
 
       <div className="rounded-xl border border-brand-500/25 bg-brand-500/[0.045] p-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

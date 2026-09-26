@@ -6,6 +6,8 @@ type Product = {
   name: string;
   sku: string;
   price: number;
+  originalPrice?: number;
+  discountPercent?: number;
   href: string;
   images?: string[];
   coverLight?: string | null;

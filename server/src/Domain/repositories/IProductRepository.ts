@@ -5,6 +5,7 @@ export type CreateProductInput = {
     sku: string;
     name: string;
     price: string;
+    discountPercent: number;
     description: string | null;
     shortDescription: string | null;
     image: string | null;
@@ -21,6 +22,7 @@ export type UpdateProductDetailsInput = {
     sku: string;
     name: string;
     price: string;
+    discountPercent: number;
     description: string | null;
     shortDescription: string | null;
     image: string | null;

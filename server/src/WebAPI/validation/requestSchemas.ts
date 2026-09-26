@@ -685,13 +685,14 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "shortDescription", "stock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
+        ["sku", "name", "price", "discountPercent", "description", "shortDescription", "stock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
         issues
     );
 
     requiredString("body", body, "sku", issues, { pattern: SKU_PATTERN });
     requiredString("body", body, "name", issues, { min: 1, max: 120 });
     requiredString("body", body, "price", issues, { pattern: MONEY_PATTERN });
+    optionalInteger("body", body, "discountPercent", issues, 0, 100);
     optionalString("body", body, "description", issues, {
         max: 20_000,
         nullable: true
@@ -723,7 +724,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "description", "shortDescription", "stock", "expectedStock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
+        ["sku", "name", "price", "discountPercent", "description", "shortDescription", "stock", "expectedStock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
         issues
     );
 
@@ -734,6 +735,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     optionalString("body", body, "sku", issues, { pattern: SKU_PATTERN });
     optionalString("body", body, "name", issues, { min: 1, max: 120 });
     optionalString("body", body, "price", issues, { pattern: MONEY_PATTERN });
+    optionalInteger("body", body, "discountPercent", issues, 0, 100);
     optionalString("body", body, "description", issues, {
         max: 20_000,
         nullable: true

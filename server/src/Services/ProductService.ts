@@ -22,6 +22,7 @@ export class ProductService {
         const category = categories[0];
         const fiscalTaxLabel = this.normalizeFiscalTaxLabel(input.fiscalTaxLabel);
         const price = this.normalizeMoney(input.price);
+        const discountPercent = this.normalizeDiscountPercent(input.discountPercent);
 
         if (!sku || !SKU_PATTERN.test(sku)) throw new HttpError(400, "Invalid SKU.");
         if (!name || name.length > 120) throw new HttpError(400, "Invalid product name.");
@@ -35,6 +36,7 @@ export class ProductService {
             sku,
             name,
             price,
+            discountPercent,
             description: input.description?.trim() || null,
             shortDescription: input.shortDescription?.trim() || null,
             image: null,
@@ -89,6 +91,7 @@ export class ProductService {
             : current.categories.length ? current.categories : [current.category];
         const category = categories[0];
         const price = input.price === undefined ? current.price : this.normalizeMoney(input.price);
+        const discountPercent = input.discountPercent === undefined ? current.discountPercent : this.normalizeDiscountPercent(input.discountPercent);
         const fiscalTaxLabel = this.normalizeFiscalTaxLabel(input.fiscalTaxLabel ?? current.fiscalTaxLabel ?? "");
         const shippingWeightGrams = input.shippingWeightGrams ?? current.shippingWeightGrams;
         const isFeatured = input.isFeatured ?? current.isFeatured;
@@ -119,6 +122,7 @@ export class ProductService {
             sku,
             name,
             price,
+            discountPercent,
             description,
             shortDescription,
             image: current.image,
@@ -266,6 +270,14 @@ export class ProductService {
     private normalizeFiscalTaxLabel(value: string): string {
         const normalized = String(value ?? "").trim();
         if (!FISCAL_TAX_LABEL_PATTERN.test(normalized)) throw new HttpError(400, "A valid fiscal tax label is required for every product.");
+        return normalized;
+    }
+
+    private normalizeDiscountPercent(value: number | undefined): number {
+        const normalized = Number(value ?? 0);
+        if (!Number.isInteger(normalized) || normalized < 0 || normalized > 100) {
+            throw new HttpError(400, "Discount percent must be an integer from 0 to 100.");
+        }
         return normalized;
     }
 

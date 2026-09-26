@@ -18,6 +18,7 @@ export type ApiProduct = {
   sku: string;
   name: string;
   price: string;
+  discountPercent: number;
   description: string | null;
   shortDescription: string | null;
   image: string | null;
@@ -53,6 +54,7 @@ export type ShopProductVariant = {
   size: string | null;
   packageLabel: string | null;
   price: number;
+  originalPrice: number;
   stock: number;
   available: boolean;
   sortOrder: number;
@@ -63,6 +65,8 @@ export type ShopProduct = {
   sku: string;
   name: string;
   price: number;
+  originalPrice: number;
+  discountPercent: number;
   description: string | null;
   shortDescription: string | null;
   stock: number;
@@ -129,6 +133,10 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
     .filter(Boolean);
   const galleryLight = Array.from(new Set([...lightGallery, ...sharedGallery]));
   const galleryDark = Array.from(new Set([...darkGallery, ...sharedGallery]));
+  const discountPercent = Math.max(0, Math.min(100, Number(product.discountPercent ?? 0)));
+  const discountedPrice = (value: number) => discountPercent > 0
+    ? Math.round(value * (100 - discountPercent)) / 100
+    : value;
   const variants = (product.variants ?? [])
     .filter((variant) => variant.isActive)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
@@ -139,14 +147,17 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
       aroma: variant.aroma,
       size: variant.size,
       packageLabel: variant.packageLabel,
-      price: Number(variant.price),
+      price: discountedPrice(Number(variant.price)),
+      originalPrice: Number(variant.price),
       stock: variant.stock,
       available: variant.stock > 0,
       sortOrder: variant.sortOrder,
     }));
-  const basePrice = Number(product.price);
+  const baseRegularPrice = Number(product.price);
+  const variantRegularPrices = (product.variants ?? []).filter((variant) => variant.isActive).map((variant) => Number(variant.price));
+  const displayOriginalPrice = Math.min(baseRegularPrice, ...variantRegularPrices);
   const variantPrices = variants.map((variant) => variant.price);
-  const displayPrice = Math.min(basePrice, ...variantPrices);
+  const displayPrice = Math.min(discountedPrice(baseRegularPrice), ...variantPrices);
   const displayStock = product.stock + variants.reduce((sum, variant) => sum + variant.stock, 0);
   const categories = Array.from(new Set([...(product.categories ?? []), product.category].map((value) => value?.trim()).filter(Boolean))) as string[];
 
@@ -155,6 +166,8 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
     sku: product.sku,
     name: product.name,
     price: displayPrice,
+    originalPrice: displayOriginalPrice,
+    discountPercent,
     description: product.description,
     shortDescription: product.shortDescription,
     stock: displayStock,

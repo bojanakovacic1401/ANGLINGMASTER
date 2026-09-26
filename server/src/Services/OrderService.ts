@@ -58,6 +58,7 @@ type ProductRow = RowDataPacket & {
     sku: string;
     product_name: string;
     product_price: string;
+    discount_percent: number;
     fiscal_tax_label: string | null;
     stock: number;
     shipping_weight_grams: number;
@@ -300,6 +301,7 @@ export class OrderService {
                         sku,
                         product_name,
                         product_price,
+                        discount_percent,
                         fiscal_tax_label,
                         stock,
                         shipping_weight_grams,
@@ -360,7 +362,8 @@ export class OrderService {
                     throw new HttpError(409, `Not enough stock for ${selectedName}.`);
                 }
 
-                const unitMinor = this.decimalToMinor(selectedPrice);
+                const regularUnitMinor = this.decimalToMinor(selectedPrice);
+                const unitMinor = this.applyDiscountMinor(regularUnitMinor, Number(product.discount_percent ?? 0));
                 subtotalMinor += unitMinor * BigInt(item.quantity);
 
                 orderProducts.push({
@@ -392,9 +395,7 @@ export class OrderService {
             const subtotal = this.minorToDecimal(subtotalMinor);
             const shippingCost = this.minorToDecimal(shippingMinor);
             const totalAmount = this.minorToDecimal(totalMinor);
-            // The database still accepts the legacy CHAR(36) shape, but the public
-            // reference is shortened after INSERT when the numeric order id is known.
-            const temporaryOrderNumber = randomUUID();
+            const orderNumber = randomUUID();
 
             const paymentStatus =
                 input.paymentMethod === PaymentMethod.CARD
@@ -440,7 +441,7 @@ export class OrderService {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, ?, ?, ?, ?, ?, ?)
                 `,
                 [
-                    temporaryOrderNumber,
+                    orderNumber,
                     checkoutKey,
                     userId,
                     customerName,
@@ -464,13 +465,6 @@ export class OrderService {
             );
 
             const orderId = orderResult.insertId;
-            const orderNumber = this.createOrderNumber(orderId);
-
-            await connection.query<ResultSetHeader>(
-                `UPDATE orders SET order_number = ? WHERE order_id = ?`,
-                [orderNumber, orderId]
-            );
-
             const createdItems: OrderItem[] = [];
 
             for (const product of orderProducts) {
@@ -1785,12 +1779,10 @@ export class OrderService {
         );
     }
 
-    private createOrderNumber(orderId: number): string {
-        // Example: AM-260926-000147. This is much easier to read/type than a UUID,
-        // remains unique because the numeric order id is unique, and fits the
-        // existing orders.order_number CHAR(36) column without a migration.
-        const datePart = new Date().toISOString().slice(2, 10).replace(/-/g, "");
-        return `AM-${datePart}-${String(orderId).padStart(6, "0")}`;
+    private applyDiscountMinor(value: bigint, discountPercent: number): bigint {
+        if (!Number.isInteger(discountPercent) || discountPercent <= 0) return value;
+        if (discountPercent >= 100) return 0n;
+        return (value * BigInt(100 - discountPercent) + 50n) / 100n;
     }
 
     private decimalToMinor(value: string): bigint {

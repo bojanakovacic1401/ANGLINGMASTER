@@ -120,6 +120,7 @@ type AdminProductRow = RowDataPacket & {
     sku: string;
     product_name: string;
     product_price: string;
+    discount_percent: number;
     stock: number;
     product_category: string;
     fiscal_tax_label: string | null;
@@ -849,6 +850,7 @@ export class AdminRepository implements IAdminRepository {
                 p.sku,
                 p.product_name,
                 COALESCE((SELECT MIN(pvp.price) FROM product_variants pvp WHERE pvp.product_id = p.product_id AND pvp.is_active = TRUE), p.product_price) AS product_price,
+                p.discount_percent,
                 ${effectiveStock} AS stock,
                 p.product_category,
                 p.fiscal_tax_label,
@@ -886,6 +888,7 @@ export class AdminRepository implements IAdminRepository {
                 sku: row.sku,
                 name: row.product_name,
                 price: row.product_price,
+                discountPercent: Number(row.discount_percent ?? 0),
                 stock: row.stock,
                 category: row.product_category,
                 fiscalTaxLabel: row.fiscal_tax_label,

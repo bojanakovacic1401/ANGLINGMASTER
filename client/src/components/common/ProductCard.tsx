@@ -9,6 +9,8 @@ type ProductCardProps = {
   name: string;
   sku: string;
   price: number;
+  originalPrice?: number;
+  discountPercent?: number;
   href: string;
   images?: string[];
   coverLight?: string | null;
@@ -24,6 +26,8 @@ export function ProductCard({
   name,
   sku,
   price,
+  originalPrice,
+  discountPercent = 0,
   href,
   images = [],
   coverLight,
@@ -40,6 +44,7 @@ export function ProductCard({
   const darkCover = coverDark ?? coverLight ?? fallbackCover;
   const hasDistinctThemeCovers = Boolean(lightCover && darkCover && lightCover !== darkCover);
   const hasVariants = variants.length > 0;
+  const hasDiscount = discountPercent > 0 && originalPrice !== undefined && originalPrice > price;
 
   return (
     <article
@@ -81,6 +86,12 @@ export function ProductCard({
             </div>
           )}
 
+          {hasDiscount ? (
+            <span className={`absolute bottom-2 left-2 z-[3] rounded-md bg-brand-500 px-2 py-1 font-black text-black shadow-lg ${compact ? "text-[9px]" : "text-[10px]"}`}>
+              -{discountPercent}%
+            </span>
+          ) : null}
+
           {!available ? (
             <span
               className={`absolute z-[3] rounded-full border border-rose-500/25 bg-[var(--surface-alpha)] font-black uppercase tracking-[0.12em] text-rose-500 backdrop-blur-sm ${
@@ -117,16 +128,23 @@ export function ProductCard({
         </p>
 
         <div className={`product-card-purchase mt-auto flex items-center justify-between ${compact ? "gap-2 pt-2.5" : "gap-3 pt-5"}`}>
-          <span
-            className={
-              compact
-                ? "product-card-price text-[15px] font-bold leading-none text-white"
-                : "product-card-price text-lg font-extrabold text-brand-500 drop-shadow-[0_0_10px_rgba(253,117,47,0.18)]"
-            }
-          >
-            {hasVariants ? "od " : ""}
-            {formatPrice(price)}
-          </span>
+          <div className="min-w-0">
+            {hasDiscount && originalPrice !== undefined ? (
+              <div className={`${compact ? "mb-1 text-[10px]" : "mb-1 text-xs"} font-bold text-[#8b949c] line-through`}>
+                {hasVariants ? "od " : ""}{formatPrice(originalPrice)}
+              </div>
+            ) : null}
+            <span
+              className={
+                compact
+                  ? "product-card-price text-[15px] font-bold leading-none text-white"
+                  : "product-card-price text-lg font-extrabold text-brand-500 drop-shadow-[0_0_10px_rgba(253,117,47,0.18)]"
+              }
+            >
+              {hasVariants ? "od " : ""}
+              {formatPrice(price)}
+            </span>
+          </div>
 
           {hasVariants ? (
             <Link

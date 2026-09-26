@@ -29,6 +29,7 @@ export type AdminProduct = {
   sku: string;
   name: string;
   price: string;
+  discountPercent?: number;
   stock: number;
   shippingWeightGrams: number;
   category: string;
@@ -226,6 +227,7 @@ export type ProductPayload = {
   sku: string;
   name: string;
   price: string;
+  discountPercent?: number;
   description: string | null;
   shortDescription: string | null;
   stock: number;

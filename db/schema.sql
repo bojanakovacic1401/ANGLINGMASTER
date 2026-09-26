@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS product (
     sku VARCHAR(80) NOT NULL UNIQUE,
     product_name VARCHAR(120) NOT NULL,
     product_price DECIMAL(12,2) NOT NULL,
+    discount_percent TINYINT UNSIGNED NOT NULL DEFAULT 0,
     product_description TEXT NULL,
     product_short_description VARCHAR(600) NULL,
     product_image VARCHAR(500) NULL,
@@ -179,6 +180,7 @@ CREATE TABLE IF NOT EXISTS product (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     CHECK (product_price >= 0),
+    CHECK (discount_percent BETWEEN 0 AND 100),
     CHECK (shipping_weight_grams BETWEEN 1 AND 31500)
 );
 

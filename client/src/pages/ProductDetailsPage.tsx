@@ -48,6 +48,8 @@ type RecentProductCard = {
   name: string;
   sku: string;
   price: number;
+  originalPrice?: number;
+  discountPercent?: number;
   href: string;
   images: string[];
   coverLight: string | null;
@@ -66,6 +68,8 @@ function toRecentProductCard(product: ShopProduct): RecentProductCard {
     name: product.name,
     sku: product.sku,
     price: product.price,
+    originalPrice: product.originalPrice,
+    discountPercent: product.discountPercent,
     href: product.href,
     images: product.images,
     coverLight: product.coverLight,
@@ -220,6 +224,7 @@ export function ProductDetailsPage() {
   const baseSize = extractSizeFromProductName(product.name);
   const baseLabel = baseSize ?? "Osnovna varijanta";
   const currentPrice = selectedVariant?.price ?? product.price;
+  const currentOriginalPrice = selectedVariant?.originalPrice ?? product.originalPrice;
   const currentStock = selectedVariant?.stock ?? product.stock;
   const currentSku = selectedVariant?.sku ?? product.sku;
   const currentName = productNameForVariant(product.name, selectedVariant);
@@ -595,12 +600,20 @@ export function ProductDetailsPage() {
                 <span className="text-[var(--text-muted)]">SKU: {currentSku}</span>
               </div>
 
-              <p
-                className="mt-5 text-3xl leading-none text-[var(--text)] sm:text-4xl"
-                style={{ fontFamily: '"Manifold CF Heavy", "Manifold CF", "Arial Black", sans-serif', fontWeight: 900 }}
-              >
-                {formatPrice(currentPrice)}
-              </p>
+              <div className="mt-5 flex flex-wrap items-end gap-3">
+                <p
+                  className="text-3xl leading-none text-[var(--text)] sm:text-4xl"
+                  style={{ fontFamily: '"Manifold CF Heavy", "Manifold CF", "Arial Black", sans-serif', fontWeight: 900 }}
+                >
+                  {formatPrice(currentPrice)}
+                </p>
+                {product.discountPercent > 0 && currentOriginalPrice > currentPrice ? (
+                  <>
+                    <span className="pb-0.5 text-sm font-bold text-[var(--text-muted)] line-through sm:text-base">{formatPrice(currentOriginalPrice)}</span>
+                    <span className="rounded-md bg-brand-500 px-2 py-1 text-[10px] font-black text-black">-{product.discountPercent}%</span>
+                  </>
+                ) : null}
+              </div>
               {shortOverview ? (
                 <p className="mt-4 max-w-xl whitespace-pre-line text-sm leading-6 text-[var(--text-muted)] sm:text-[15px]">
                   {shortOverview}
@@ -688,6 +701,8 @@ export function ProductDetailsPage() {
                       name={item.name}
                       sku={item.sku}
                       price={item.price}
+                      originalPrice={item.originalPrice}
+                      discountPercent={item.discountPercent}
                       href={item.href}
                       images={item.images}
                       coverLight={item.coverLight}
@@ -727,6 +742,8 @@ export function ProductDetailsPage() {
                       name={item.name}
                       sku={item.sku}
                       price={item.price}
+                      originalPrice={item.originalPrice}
+                      discountPercent={item.discountPercent}
                       href={item.href}
                       images={item.images}
                       coverLight={item.coverLight}
