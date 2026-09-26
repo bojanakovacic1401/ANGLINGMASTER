@@ -252,13 +252,15 @@ function PageButton({ pageNumber, active, onClick, mobile = false }: { pageNumbe
 }
 
 function mobilePageItems(currentPage: number, pageCount: number): Array<number | "ellipsis"> {
-  if (pageCount <= 4) return Array.from({ length: pageCount }, (_, index) => index + 1);
+  if (pageCount <= 5) return Array.from({ length: pageCount }, (_, index) => index + 1);
 
-  const visible = [currentPage, currentPage + 1, currentPage + 2].filter((pageNumber) => pageNumber <= pageCount);
+  const start = Math.max(1, currentPage - 1);
+  const end = Math.min(pageCount, currentPage + 2);
+  const visible = Array.from({ length: end - start + 1 }, (_, index) => start + index);
   const items: Array<number | "ellipsis"> = [...visible];
 
-  if (visible[visible.length - 1] < pageCount - 1) items.push("ellipsis");
-  if (!visible.includes(pageCount)) items.push(pageCount);
+  if (end < pageCount - 1) items.push("ellipsis");
+  if (end < pageCount) items.push(pageCount);
 
   return items;
 }
