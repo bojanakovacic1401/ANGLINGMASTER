@@ -566,16 +566,16 @@ export function ProductDetailsPage() {
                         className={`relative h-[68px] w-[68px] flex-none overflow-hidden rounded-xl border bg-transparent transition sm:h-[76px] sm:w-[76px] ${activeImage === index ? "border-brand-500 ring-1 ring-brand-500/80" : "border-[var(--border)] hover:border-brand-500/60"}`}
                         aria-label={`Fotografija ${index + 1}`}
                       >
-                        <img src={src} alt="" className="block h-full w-full object-contain bg-white p-1" />
+                        <img src={src} alt="" className="block h-full w-full object-contain bg-[var(--surface)]" />
                       </button>
                     ))}
                   </div>
                 ) : null}
 
                 <div className="order-1 min-w-0 sm:order-2">
-                  <div className="relative mx-auto aspect-square w-full max-w-[540px] overflow-hidden rounded-[6px] border border-[var(--border)] bg-white">
+                  <div className="relative mx-auto aspect-square w-full max-w-[540px] overflow-hidden rounded-[6px] bg-[var(--surface)]">
                     {activeSrc ? (
-                      <img src={activeSrc} alt={currentName} className="block h-full w-full object-contain p-4 sm:p-6" />
+                      <img src={activeSrc} alt={currentName} className="block h-full w-full object-contain" />
                     ) : (
                       <div className="product-image-placeholder grid aspect-[4/3] w-full place-items-center rounded-[6px] border border-[var(--border)]">
                         <span className="font-brand text-7xl text-[var(--text)]/45">AM</span>

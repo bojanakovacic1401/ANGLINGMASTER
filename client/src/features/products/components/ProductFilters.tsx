@@ -18,6 +18,7 @@ type ProductFiltersProps = {
   onMinPriceChange: (value: number) => void;
   onMaxPriceChange: (value: number) => void;
   onReset: () => void;
+  onApply?: () => void;
   onClose?: () => void;
 };
 
@@ -35,6 +36,7 @@ export function ProductFilters({
   onMinPriceChange,
   onMaxPriceChange,
   onReset,
+  onApply,
   onClose,
 }: ProductFiltersProps) {
   const safeLimit = Math.max(500, priceLimit);
@@ -118,7 +120,17 @@ export function ProductFilters({
         </div>
       </FilterSection>
 
-      <button type="button" onClick={onReset} className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] transition hover:border-brand-500 hover:text-brand-500">
+      {onApply ? (
+        <button
+          type="button"
+          onClick={onApply}
+          className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-black text-white shadow-[0_8px_22px_rgba(253,117,47,0.25)] transition hover:bg-brand-600"
+        >
+          Primeni filtere
+        </button>
+      ) : null}
+
+      <button type="button" onClick={onReset} className={`${onApply ? "mt-3" : "mt-5"} inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] transition hover:border-brand-500 hover:text-brand-500`}>
         <RotateCcw size={16} /> Obriši filtere
       </button>
     </div>

@@ -35,6 +35,10 @@ export function ProductsPage() {
   });
   const [page, setPage] = useState(1);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [mobileDraftCategories, setMobileDraftCategories] = useState<string[]>([]);
+  const [mobileDraftAvailability, setMobileDraftAvailability] = useState<Availability[]>([]);
+  const [mobileDraftMinPrice, setMobileDraftMinPrice] = useState(0);
+  const [mobileDraftMaxPrice, setMobileDraftMaxPrice] = useState(5000);
 
   useEffect(() => {
     let active = true;
@@ -118,6 +122,33 @@ export function ProductsPage() {
     window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
   };
 
+  const openMobileFilters = () => {
+    setMobileDraftCategories(categories);
+    setMobileDraftAvailability(availability);
+    setMobileDraftMinPrice(minPrice);
+    setMobileDraftMaxPrice(maxPrice);
+    setMobileFiltersOpen(true);
+  };
+
+  const closeMobileFilters = () => {
+    setMobileFiltersOpen(false);
+  };
+
+  const applyMobileFilters = () => {
+    setCategories(mobileDraftCategories);
+    setAvailability(mobileDraftAvailability);
+    setMinPrice(mobileDraftMinPrice);
+    setMaxPrice(mobileDraftMaxPrice);
+    setMobileFiltersOpen(false);
+  };
+
+  const resetMobileDraftFilters = () => {
+    setMobileDraftCategories([]);
+    setMobileDraftAvailability([]);
+    setMobileDraftMinPrice(0);
+    setMobileDraftMaxPrice(priceLimit);
+  };
+
   const filtersProps = {
     availableCategories,
     categories,
@@ -132,6 +163,23 @@ export function ProductsPage() {
     onMinPriceChange: (value: number) => setMinPrice(Math.min(value, maxPrice - 50)),
     onMaxPriceChange: (value: number) => setMaxPrice(Math.max(value, minPrice + 50)),
     onReset: resetFilters,
+  };
+
+  const mobileFiltersProps = {
+    availableCategories,
+    categories: mobileDraftCategories,
+    availability: mobileDraftAvailability,
+    minPrice: mobileDraftMinPrice,
+    maxPrice: mobileDraftMaxPrice,
+    priceLimit,
+    categoryCounts,
+    availabilityCounts,
+    onToggleCategory: (value: string) => setMobileDraftCategories((current) => toggleArrayItem(current, value)),
+    onToggleAvailability: (value: Availability) => setMobileDraftAvailability((current) => toggleArrayItem(current, value)),
+    onMinPriceChange: (value: number) => setMobileDraftMinPrice(Math.min(value, mobileDraftMaxPrice - 50)),
+    onMaxPriceChange: (value: number) => setMobileDraftMaxPrice(Math.max(value, mobileDraftMinPrice + 50)),
+    onReset: resetMobileDraftFilters,
+    onApply: applyMobileFilters,
   };
 
   return (
@@ -153,7 +201,7 @@ export function ProductsPage() {
           <section className="min-w-0">
             <div className="catalog-toolbar mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
-                <button type="button" onClick={() => setMobileFiltersOpen(true)} className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] lg:hidden">
+                <button type="button" onClick={openMobileFilters} className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] lg:hidden">
                   <SlidersHorizontal size={17} /> Filteri
                   {activeFilterCount > 0 ? <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand-500 px-1 text-[10px] text-white">{activeFilterCount}</span> : null}
                 </button>
@@ -229,8 +277,8 @@ export function ProductsPage() {
 
       {mobileFiltersOpen ? (
         <div className="fixed inset-0 z-[80] lg:hidden" role="dialog" aria-modal="true" aria-label="Filteri proizvoda">
-          <button type="button" aria-label="Zatvori filtere" className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={() => setMobileFiltersOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[min(90vw,360px)] overflow-y-auto border-r border-[var(--border)] bg-[var(--surface-filter)] p-5 shadow-2xl"><ProductFilters {...filtersProps} onClose={() => setMobileFiltersOpen(false)} /></aside>
+          <button type="button" aria-label="Zatvori filtere" className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={closeMobileFilters} />
+          <aside className="absolute inset-y-0 left-0 w-[min(90vw,360px)] overflow-y-auto border-r border-[var(--border)] bg-[var(--surface-filter)] p-5 shadow-2xl"><ProductFilters {...mobileFiltersProps} onClose={closeMobileFilters} /></aside>
         </div>
       ) : null}
     </>
