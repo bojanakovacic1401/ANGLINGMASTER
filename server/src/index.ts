@@ -457,6 +457,26 @@ app.use(
             "camera=(), microphone=(), geolocation=()"
         );
 
+        res.setHeader(
+            "Content-Security-Policy",
+            [
+                "default-src 'self'",
+                "base-uri 'self'",
+                "object-src 'none'",
+                "frame-ancestors 'none'",
+                "form-action 'self'",
+                "script-src 'self'",
+                "style-src 'self' 'unsafe-inline'",
+                "font-src 'self' data:",
+                "img-src 'self' data: blob: https:",
+                "connect-src 'self' https:",
+                "frame-src https://maps.google.com https://www.google.com",
+                "media-src 'self'",
+                "worker-src 'self' blob:",
+                "manifest-src 'self'"
+            ].join("; ")
+        );
+
         if (env.NODE_ENV === "production") {
             res.setHeader(
                 "Strict-Transport-Security",
