@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useTheme } from "@/hooks/useTheme";
 
 type CategoryCardProps = {
   title: string;
@@ -9,9 +10,10 @@ type CategoryCardProps = {
 };
 
 export function CategoryCard({ title, href, backgroundLight, backgroundDark }: CategoryCardProps) {
-  const lightBackground = backgroundLight ?? backgroundDark;
-  const darkBackground = backgroundDark ?? backgroundLight;
-  const hasDistinctBackgrounds = Boolean(lightBackground && darkBackground && lightBackground !== darkBackground);
+  const { theme } = useTheme();
+  const background = theme === "dark"
+    ? backgroundDark ?? backgroundLight
+    : backgroundLight ?? backgroundDark;
 
   return (
     <Link
@@ -19,20 +21,16 @@ export function CategoryCard({ title, href, backgroundLight, backgroundDark }: C
       className="category-card group overflow-hidden rounded-[22px] border border-[var(--border)] bg-[var(--surface)] shadow-soft transition duration-300 hover:-translate-y-1 hover:border-brand-500 dark:shadow-soft-dark"
     >
       <div className="relative aspect-[4/3] overflow-hidden bg-[var(--surface-2)]">
-        {lightBackground ? (
+        {background ? (
           <img
-            src={lightBackground}
+            src={background}
             alt=""
             aria-hidden="true"
-            className={`absolute inset-0 h-full w-full select-none object-cover object-center transition duration-500 group-hover:scale-[1.015] ${hasDistinctBackgrounds ? "dark:hidden" : ""}`}
-          />
-        ) : null}
-        {hasDistinctBackgrounds && darkBackground ? (
-          <img
-            src={darkBackground}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 hidden h-full w-full select-none object-cover object-center transition duration-500 group-hover:scale-[1.015] dark:block"
+            width={1200}
+            height={900}
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 h-full w-full select-none object-cover object-center transition duration-500 group-hover:scale-[1.015]"
           />
         ) : null}
       </div>

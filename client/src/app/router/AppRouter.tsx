@@ -1,75 +1,98 @@
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, createBrowserRouter, RouterProvider } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { AboutPage } from "@/pages/AboutPage";
-import { AccountDetailsPage } from "@/pages/AccountDetailsPage";
-import { CartPage } from "@/pages/CartPage";
-import { CheckoutPage } from "@/pages/CheckoutPage";
-import { ContactPage } from "@/pages/ContactPage";
-import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { HomePage } from "@/pages/HomePage";
-import { LegalPage } from "@/pages/LegalPage";
-import { LoginPage } from "@/pages/LoginPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
-import { OrdersPage } from "@/pages/OrdersPage";
-import { ProductDetailsPage } from "@/pages/ProductDetailsPage";
-import { ProductsPage } from "@/pages/ProductsPage";
-import { ProfilePage } from "@/pages/ProfilePage";
-import { RegisterPage } from "@/pages/RegisterPage";
-import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
-import { ConfirmEmailChangePage } from "@/pages/ConfirmEmailChangePage";
-import { WishlistPage } from "@/pages/WishlistPage";
-import { VerifyEmailPage } from "@/pages/VerifyEmailPage";
 import { AdminGuard } from "@/features/admin/components/AdminGuard";
-import { AdminLayout } from "@/features/admin/components/AdminLayout";
-import { AdminDashboardPage } from "@/features/admin/pages/AdminDashboardPage";
-import { AdminProductsPage } from "@/features/admin/pages/AdminProductsPage";
-import { AdminAuditPage, AdminShipmentsPage, AdminUsersPage } from "@/features/admin/pages/AdminDataPages";
-import { AdminOrdersPage } from "@/features/admin/pages/AdminOrdersPage";
 
+const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
+  loader: () => Promise<T>,
+  name: K,
+) => lazy(async () => {
+  const module = await loader();
+  return { default: module[name] as ComponentType };
+});
+
+const AboutPage = lazyNamed(() => import("@/pages/AboutPage"), "AboutPage");
+const AccountDetailsPage = lazyNamed(() => import("@/pages/AccountDetailsPage"), "AccountDetailsPage");
+const CartPage = lazyNamed(() => import("@/pages/CartPage"), "CartPage");
+const CheckoutPage = lazyNamed(() => import("@/pages/CheckoutPage"), "CheckoutPage");
+const ContactPage = lazyNamed(() => import("@/pages/ContactPage"), "ContactPage");
+const ForgotPasswordPage = lazyNamed(() => import("@/pages/ForgotPasswordPage"), "ForgotPasswordPage");
+const LegalPage = lazyNamed(() => import("@/pages/LegalPage"), "LegalPage");
+const LoginPage = lazyNamed(() => import("@/pages/LoginPage"), "LoginPage");
+const OrdersPage = lazyNamed(() => import("@/pages/OrdersPage"), "OrdersPage");
+const ProductDetailsPage = lazyNamed(() => import("@/pages/ProductDetailsPage"), "ProductDetailsPage");
+const ProductsPage = lazyNamed(() => import("@/pages/ProductsPage"), "ProductsPage");
+const ProfilePage = lazyNamed(() => import("@/pages/ProfilePage"), "ProfilePage");
+const RegisterPage = lazyNamed(() => import("@/pages/RegisterPage"), "RegisterPage");
+const ResetPasswordPage = lazyNamed(() => import("@/pages/ResetPasswordPage"), "ResetPasswordPage");
+const ConfirmEmailChangePage = lazyNamed(() => import("@/pages/ConfirmEmailChangePage"), "ConfirmEmailChangePage");
+const WishlistPage = lazyNamed(() => import("@/pages/WishlistPage"), "WishlistPage");
+const VerifyEmailPage = lazyNamed(() => import("@/pages/VerifyEmailPage"), "VerifyEmailPage");
+
+const AdminLayout = lazyNamed(() => import("@/features/admin/components/AdminLayout"), "AdminLayout");
+const AdminDashboardPage = lazyNamed(() => import("@/features/admin/pages/AdminDashboardPage"), "AdminDashboardPage");
+const AdminProductsPage = lazyNamed(() => import("@/features/admin/pages/AdminProductsPage"), "AdminProductsPage");
+const AdminOrdersPage = lazyNamed(() => import("@/features/admin/pages/AdminOrdersPage"), "AdminOrdersPage");
+const AdminUsersPage = lazyNamed(() => import("@/features/admin/pages/AdminDataPages"), "AdminUsersPage");
+const AdminShipmentsPage = lazyNamed(() => import("@/features/admin/pages/AdminDataPages"), "AdminShipmentsPage");
+const AdminAuditPage = lazyNamed(() => import("@/features/admin/pages/AdminDataPages"), "AdminAuditPage");
+
+function PageFallback() {
+  return (
+    <div role="status" className="grid min-h-[320px] place-items-center bg-[var(--bg)]">
+      <span className="sr-only">Učitavanje stranice</span>
+      <div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--border)] border-t-brand-500" />
+    </div>
+  );
+}
+
+function deferred(element: ReactNode) {
+  return <Suspense fallback={<PageFallback />}>{element}</Suspense>;
+}
 
 const router = createBrowserRouter([
-
   {
     element: <AdminGuard />,
     children: [
       {
-        element: <AdminLayout />,
+        element: deferred(<AdminLayout />),
         children: [
-          { path: "/admin", element: <AdminDashboardPage /> },
-          { path: "/admin/proizvodi", element: <AdminProductsPage /> },
-          { path: "/admin/porudzbine", element: <AdminOrdersPage /> },
-          { path: "/admin/korisnici", element: <AdminUsersPage /> },
-          { path: "/admin/isporuke", element: <AdminShipmentsPage /> },
-          { path: "/admin/audit", element: <AdminAuditPage /> },
+          { path: "/admin", element: deferred(<AdminDashboardPage />) },
+          { path: "/admin/proizvodi", element: deferred(<AdminProductsPage />) },
+          { path: "/admin/porudzbine", element: deferred(<AdminOrdersPage />) },
+          { path: "/admin/korisnici", element: deferred(<AdminUsersPage />) },
+          { path: "/admin/isporuke", element: deferred(<AdminShipmentsPage />) },
+          { path: "/admin/audit", element: deferred(<AdminAuditPage />) },
         ],
       },
     ],
   },
-
   {
     element: <AppLayout />,
     errorElement: <NotFoundPage />,
     children: [
       { path: "/", element: <HomePage /> },
-      { path: "/proizvodi", element: <ProductsPage /> },
+      { path: "/proizvodi", element: deferred(<ProductsPage />) },
       { path: "/kategorije", element: <Navigate to="/proizvodi" replace /> },
-      { path: "/proizvodi/:slug", element: <ProductDetailsPage /> },
-      { path: "/o-nama", element: <AboutPage /> },
-      { path: "/kontakt", element: <ContactPage /> },
-      { path: "/korpa", element: <CartPage /> },
-      { path: "/porucivanje", element: <CheckoutPage /> },
-      { path: "/prijava", element: <LoginPage /> },
-      { path: "/registracija", element: <RegisterPage /> },
-      { path: "/verify-email", element: <VerifyEmailPage /> },
-      { path: "/reset-password", element: <ResetPasswordPage /> },
-      { path: "/confirm-email-change", element: <ConfirmEmailChangePage /> },
-      { path: "/zaboravljena-lozinka", element: <ForgotPasswordPage /> },
-      { path: "/nalog", element: <ProfilePage /> },
-      { path: "/nalog/porudzbine", element: <OrdersPage /> },
-      { path: "/nalog/detalji", element: <AccountDetailsPage /> },
-      { path: "/favoriti", element: <WishlistPage /> },
+      { path: "/proizvodi/:slug", element: deferred(<ProductDetailsPage />) },
+      { path: "/o-nama", element: deferred(<AboutPage />) },
+      { path: "/kontakt", element: deferred(<ContactPage />) },
+      { path: "/korpa", element: deferred(<CartPage />) },
+      { path: "/porucivanje", element: deferred(<CheckoutPage />) },
+      { path: "/prijava", element: deferred(<LoginPage />) },
+      { path: "/registracija", element: deferred(<RegisterPage />) },
+      { path: "/verify-email", element: deferred(<VerifyEmailPage />) },
+      { path: "/reset-password", element: deferred(<ResetPasswordPage />) },
+      { path: "/confirm-email-change", element: deferred(<ConfirmEmailChangePage />) },
+      { path: "/zaboravljena-lozinka", element: deferred(<ForgotPasswordPage />) },
+      { path: "/nalog", element: deferred(<ProfilePage />) },
+      { path: "/nalog/porudzbine", element: deferred(<OrdersPage />) },
+      { path: "/nalog/detalji", element: deferred(<AccountDetailsPage />) },
+      { path: "/favoriti", element: deferred(<WishlistPage />) },
       { path: "/nalog/liste-zelja", element: <Navigate to="/favoriti" replace /> },
-      { path: "/pravila-i-obrasci/:slug", element: <LegalPage /> },
+      { path: "/pravila-i-obrasci/:slug", element: deferred(<LegalPage />) },
       { path: "*", element: <NotFoundPage /> },
     ],
   },

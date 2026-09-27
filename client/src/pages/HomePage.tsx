@@ -6,20 +6,21 @@ import { Container } from "@/components/layout/Container";
 import { CategoryCard } from "@/features/home/components/CategoryCard";
 import { listAllProducts } from "@/features/products/product.service";
 import { categoryHref, type ShopProduct } from "@/features/products/products.data";
-import homeHeroLight from "@/assets/lifestyle/home-hero-light-2048x555.png";
-import homeHeroDark from "@/assets/lifestyle/home-hero-dark-exact-user-20260922.png";
+import homeHeroLight from "@/assets/lifestyle/home-hero-light-optimized.webp";
+import homeHeroDark from "@/assets/lifestyle/home-hero-dark-optimized.webp";
 import { OfferBanner } from "@/components/common/OfferBanner";
 import { BrandSignature } from "@/components/common/BrandSignature";
-import waftersCategoryLight from "@/assets/categories/wafters-light.png";
-import waftersCategoryDark from "@/assets/categories/wafters-dark.png";
-import additivesCategoryLight from "@/assets/categories/additives-light.png";
-import additivesCategoryDark from "@/assets/categories/additives-dark.png";
-import prihranaCategoryLight from "@/assets/categories/prihrana-light.png";
-import prihranaCategoryDark from "@/assets/categories/prihrana-dark.png";
-import kuvaneZitariceLight from "@/assets/categories/kuvane-zitarice-light.png";
-import kuvaneZitariceDark from "@/assets/categories/kuvane-zitarice-dark.png";
-import aromeAditiviLight from "@/assets/categories/arome-i-aditivi-light.png";
-import aromeAditiviDark from "@/assets/categories/arome-i-aditivi-dark.png";
+import { useTheme } from "@/hooks/useTheme";
+import waftersCategoryLight from "@/assets/categories/wafters-light-optimized.webp";
+import waftersCategoryDark from "@/assets/categories/wafters-dark-optimized.webp";
+import additivesCategoryLight from "@/assets/categories/additives-light-optimized.webp";
+import additivesCategoryDark from "@/assets/categories/additives-dark-optimized.webp";
+import prihranaCategoryLight from "@/assets/categories/prihrana-light-optimized.webp";
+import prihranaCategoryDark from "@/assets/categories/prihrana-dark-optimized.webp";
+import kuvaneZitariceLight from "@/assets/categories/kuvane-zitarice-light-optimized.webp";
+import kuvaneZitariceDark from "@/assets/categories/kuvane-zitarice-dark-optimized.webp";
+import aromeAditiviLight from "@/assets/categories/arome-i-aditivi-light-optimized.webp";
+import aromeAditiviDark from "@/assets/categories/arome-i-aditivi-dark-optimized.webp";
 
 const representativeCategories: Array<{ title: string; href: string; backgroundLight?: string; backgroundDark?: string }> = [
   {
@@ -55,6 +56,7 @@ const representativeCategories: Array<{ title: string; href: string; backgroundL
 ];
 
 export function HomePage() {
+  const { theme } = useTheme();
   const [products, setProducts] = useState<ShopProduct[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -92,8 +94,16 @@ export function HomePage() {
   return (
     <div className="home-page">
       <section className="home-hero">
-        <img src={homeHeroLight} alt="" aria-hidden="true" className="home-hero-photo dark:hidden" />
-        <img src={homeHeroDark} alt="" aria-hidden="true" className="home-hero-photo hidden dark:block" />
+        <img
+          src={theme === "dark" ? homeHeroDark : homeHeroLight}
+          alt=""
+          aria-hidden="true"
+          className="home-hero-photo"
+          width={2048}
+          height={555}
+          fetchPriority="high"
+          decoding="async"
+        />
         <Container className="home-hero-content">
           <div className="home-hero-copy">
             <p className="section-eyebrow">VIŠE OD RIBOLOVA</p>
