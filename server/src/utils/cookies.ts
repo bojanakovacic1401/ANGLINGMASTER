@@ -23,7 +23,7 @@ export function setAccessCookie(res: Response, token: string): void {
     res.cookie(ACCESS_COOKIE_NAME, token, {
         httpOnly: true,
         secure: env.NODE_ENV === "production",
-        sameSite: "lax",
+        sameSite: "none",
         path: "/api",
         maxAge: 15 * 60 * 1000
     });
@@ -37,7 +37,7 @@ export function setRefreshCookie(
     res.cookie(REFRESH_COOKIE_NAME, token, {
         httpOnly: true,
         secure: env.NODE_ENV === "production",
-        sameSite: "lax",
+        sameSite: "none",
         path: "/api/auth",
         expires: expiresAt
     });
@@ -49,14 +49,14 @@ export function clearAuthCookies(res: Response): void {
     res.clearCookie(ACCESS_COOKIE_NAME, {
         httpOnly: true,
         secure,
-        sameSite: "lax",
+        sameSite: "none",
         path: "/api"
     });
 
     res.clearCookie(REFRESH_COOKIE_NAME, {
         httpOnly: true,
         secure,
-        sameSite: "lax",
+        sameSite: "none",
         path: "/api/auth"
     });
 }
