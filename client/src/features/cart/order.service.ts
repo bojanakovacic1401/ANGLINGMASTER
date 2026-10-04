@@ -1,8 +1,11 @@
 import axios, { type AxiosInstance } from "axios";
 import { api } from "@/services/api";
 
+import type { CartLine } from "./cart.store";
+import type { WholesaleOrderSnapshot } from "@/features/wholesale/wholesale.types";
+
 export type CheckoutPayload = {
-  items: Array<{ productId: number; variantId?: number | null; quantity: number }>;
+  items: CartLine[];
   paymentMethod: "cash";
   shippingMethod: "store" | "delivery";
   customerName: string;
@@ -16,6 +19,7 @@ export type CheckoutPayload = {
 };
 
 export type OrderRecord = {
+  wholesale?: WholesaleOrderSnapshot | null;
   id: number;
   orderNumber: string;
   userId: number | null;

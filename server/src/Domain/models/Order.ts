@@ -5,7 +5,10 @@ import {
     ShippingMethod
 } from "../enums/OrderStatus";
 
+import { WholesaleOrderSnapshot } from "../wholesale";
+
 export class Order {
+    public wholesale: WholesaleOrderSnapshot | null = null;
     public constructor(
         public id: number = 0,
         public orderNumber: string = "",

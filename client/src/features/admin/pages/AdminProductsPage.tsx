@@ -175,6 +175,8 @@ function formatProductMoney(value: string) {
   return new Intl.NumberFormat("sr-RS", { style: "currency", currency: "RSD", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
 }
 
+import { WholesaleRuleEditor } from "@/features/wholesale/WholesaleRuleEditor";
+
 function ProductEditor({ product, knownCategories, onClose, onSaved }: { product: AdminProduct | null; knownCategories: string[]; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState(emptyForm);
   const [categoryInput, setCategoryInput] = useState("");
@@ -422,6 +424,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
         <div className="mt-4 space-y-3">{variants.map((variant, index) => <div key={variant.id} className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><AdminField label="SKU varijante" value={variant.sku} onChange={(value) => updateVariantLocal(variant.id, { sku: value })} required /><AdminField label="Aroma" value={variant.aroma ?? ""} onChange={(value) => updateVariantLocal(variant.id, { aroma: value || null })} placeholder="Pineapple Banana" /><AdminField label="Veličina" value={variant.size ?? ""} onChange={(value) => updateVariantLocal(variant.id, { size: value || null })} placeholder="8mm" /><AdminField label="Pakovanje" value={variant.packageLabel ?? ""} onChange={(value) => updateVariantLocal(variant.id, { packageLabel: value || null })} placeholder="50g" /><AdminField label="Cena (RSD)" value={variant.price} onChange={(value) => updateVariantLocal(variant.id, { price: value })} required /><AdminField label="Lager" type="number" value={String(variant.stock)} onChange={(value) => updateVariantLocal(variant.id, { stock: Math.max(0, Number(value || 0)) })} required /></div><div className="mt-3 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--admin-faint)]">Varijanta {index + 1}</span><button type="button" onClick={async () => { const targetProductId = product?.id ?? createdProductId; if (!variant.isNew && targetProductId) await deactivateProductVariant(targetProductId, variant.id); setVariants((current) => current.filter((item) => item.id !== variant.id)); }} className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-400 hover:text-rose-300"><Trash2 size={14} /> Ukloni</button></div></div>)}</div>
       </div>
 
+      {product?.id ? <WholesaleRuleEditor productId={product.id} variants={variants.filter(v => !v.isNew)} /> : <p className="text-sm text-[var(--admin-muted)]">Prvo sačuvajte proizvod i varijante, zatim ga ponovo otvorite da podesite B2B cene i pakovanja.</p>}
       <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4">
         <div>
           <p className="text-sm font-black text-[var(--admin-text)]">Fotografije</p>

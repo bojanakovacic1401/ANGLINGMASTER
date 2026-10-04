@@ -22,6 +22,8 @@ import { calculatePostaCcCodShipping, POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD, POST
 import checkoutHeroDark from "@/assets/lifestyle/cart-hero-dark.png";
 import checkoutHeroLight from "@/assets/lifestyle/cart-hero-light.png";
 
+import { WholesaleCartPacks } from "@/features/wholesale/WholesaleCartPacks";
+
 const cities = [
   "Aleksandrovac", "Aleksinac", "Aranđelovac", "Apatin", "Arilje", "Bačka Palanka", "Bačka Topola", "Bački Petrovac", "Bajina Bašta", "Batočina",
   "Bečej", "Bela Crkva", "Beograd", "Blace", "Bogatić", "Boljevac", "Bor", "Bosilegrad", "Brus", "Bujanovac", "Čačak", "Čajetina",
@@ -42,6 +44,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   const { theme } = useTheme();
   const isCheckoutRoute = location.pathname === "/porucivanje";
   const user = useAuthStore((state) => state.user);
+  const isWholesale = user?.customerType === "wholesale" && Boolean(user.wholesale);
   const items = useCartStore((state) => state.items);
   const adjustQuantity = useCartStore((state) => state.adjustQuantity);
   const removeItem = useCartStore((state) => state.removeItem);
@@ -86,21 +89,26 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     (sum, item) => sum + item.product.shippingWeightGrams * item.quantity,
     0,
   );
-  const calculatedShipping = calculatePostaCcCodShipping(subtotal, totalWeightGrams);
+  const calculatedShipping = isWholesale ? Number(user!.wholesale!.shippingCost) : calculatePostaCcCodShipping(subtotal, totalWeightGrams);
   const shipping = calculatedShipping ?? 0;
   const shippingUnavailable = subtotal > 0 && calculatedShipping === null;
-  const hasStockProblem = useMemo(() => cartProducts.some((item) => item.quantity > item.availableStock || item.availableStock <= 0), [cartProducts]);
+  const hasPackProblem = cartProducts.some(line => isWholesale
+    ? !line.pack || !line.product.wholesale?.enabled || line.pack.size !== line.product.wholesale.packSize || !line.product.wholesale.allowedVariantIds.includes(line.variantId) || (line.product.wholesale.mode !== "both" && line.pack.mode !== line.product.wholesale.mode)
+    : Boolean(line.pack));
+  const hasStockProblem = useMemo(() => hasPackProblem || cartProducts.some(item =>
+    cartProducts.filter(line => line.productId === item.productId && line.variantId === item.variantId).reduce((sum, line) => sum + line.quantity, 0) > item.availableStock || item.availableStock <= 0
+  ), [cartProducts, hasPackProblem]);
 
   useEffect(() => {
     if (!isCheckoutRoute || completedOrder || cartLoading || cartError || missingItems.length) return;
     const state = useCheckoutStore.getState();
     if (!state.scopeReady) return;
 
-    const validationError = validateCheckout(state, items.length, hasStockProblem, subtotal, totalWeightGrams);
+    const validationError = validateCheckout(state, items.length, hasStockProblem, subtotal, totalWeightGrams, isWholesale);
     if (validationError) {
       navigate("/korpa", { replace: true });
     }
-  }, [cartError, cartLoading, completedOrder, hasStockProblem, isCheckoutRoute, items.length, missingItems.length, navigate, subtotal, totalWeightGrams]);
+  }, [cartError, cartLoading, completedOrder, hasStockProblem, isCheckoutRoute, items.length, missingItems.length, navigate, subtotal, totalWeightGrams, isWholesale]);
 
   const prepareCheckout = () => {
     setSubmitError(null);
@@ -127,6 +135,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
       hasStockProblem,
       subtotal,
       totalWeightGrams,
+      isWholesale,
     );
     if (validationError) {
       setSubmitError(validationError);
@@ -160,7 +169,8 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
       const payload = {
         items: items.map((item) => ({
           productId: item.productId,
-          ...(item.variantId != null ? { variantId: item.variantId } : {}),
+          variantId: item.variantId,
+          ...(item.pack ? { pack: item.pack } : {}),
           quantity: item.quantity,
         })),
         paymentMethod: "cash" as const,
@@ -209,16 +219,16 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
         checked
         onChange={() => undefined}
         icon={<Truck size={20} />}
-        title="Pošta Srbije – CC / otkupni paket"
+        title={isWholesale ? "Dogovorena B2B dostava" : "Pošta Srbije – CC / otkupni paket"}
         description={`Dostava na adresu · ukupna masa ${(totalWeightGrams / 1000).toFixed(2)} kg`}
         trailing={
           shippingUnavailable
             ? <strong className="text-sm text-rose-500">Nije dostupno</strong>
-            : <strong className="text-sm text-[var(--text)]">{shipping === 0 && subtotal >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD ? "Besplatno" : `${shipping.toFixed(2)} RSD`}</strong>
+            : <strong className="text-sm text-[var(--text)]">{shipping === 0 && (isWholesale || subtotal >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD) ? "Bez naplate" : `${shipping.toFixed(2)} RSD`}</strong>
         }
       />
       <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
-        Za robu u vrednosti od 5.000 RSD i više dostava je besplatna. Ispod tog praga poštarina se obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti.
+        {isWholesale ? "Za vašu firmu važi unapred dogovoren iznos dostave po porudžbini, prikazan iznad. Organizaciju prevoza potvrđujemo direktno sa vama." : "Za robu u vrednosti od 5.000 RSD i više dostava je besplatna. Ispod tog praga poštarina se obračunava prema masi korpe, vrednosti pošiljke i naknadi za pouzeće. Maksimum za ovu uslugu je 31,5 kg i 50.000 RSD označene vrednosti."}
       </p>
     </section>
   );
@@ -233,8 +243,8 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
         checked
         onChange={() => undefined}
         icon={<Banknote size={20} />}
-        title="Pouzećem"
-        description="Plaćanje kuriru / poštaru prilikom preuzimanja pošiljke"
+        title={isWholesale ? "Plaćanje pri preuzimanju" : "Pouzećem"}
+        description={isWholesale ? "Plaćanje prilikom dogovorene isporuke / preuzimanja robe" : "Plaćanje kuriru / poštaru prilikom preuzimanja pošiljke"}
       />
       <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Plaćanje se vrši prilikom preuzimanja pošiljke.</p>
     </section>
@@ -364,9 +374,9 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
           <section className="checkout-panel p-7" role="alert">
             <h2 className="font-brand text-2xl">Korpa je sačuvana</h2>
             <p className="mt-3">{cartError ?? "Neke stavke više nisu dostupne. Ukloni ih pre nastavka poručivanja."}</p>
-            {missingItems.map(item => <div key={`${item.productId}:${item.variantId}`} className="mt-3 flex items-center gap-4">
+            {missingItems.map(item => <div key={`${item.productId}:${item.variantId}:${item.pack?.id ?? "retail"}`} className="mt-3 flex items-center gap-4">
               <span>Proizvod #{item.productId}{item.variantId ? `, varijanta #${item.variantId}` : ""}</span>
-              <button type="button" onClick={() => removeItem(item.productId, item.variantId)} className="text-brand-500">Ukloni nedostupnu stavku</button>
+              <button type="button" onClick={() => item.pack ? useCartStore.getState().removePack(item.pack.id) : removeItem(item.productId, item.variantId)} className="text-brand-500">Ukloni nedostupnu stavku</button>
             </div>)}
             <button type="button" onClick={retryCart} className="mt-5 rounded-lg bg-brand-500 px-5 py-3 font-bold">Pokušaj ponovo</button>
           </section>
@@ -387,13 +397,13 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                 </div>
 
                 <div className="divide-y divide-[var(--border)] px-4 sm:px-5">
-                  {cartProducts.map(({ product, variant, variantId, quantity, unitPrice }) => {
+                  {cartProducts.map(({ product, variant, variantId, quantity, unitPrice, pack }) => {
                     const cover = theme === "dark"
                       ? product.coverDark ?? product.coverLight ?? product.images[0] ?? product.image
                       : product.coverLight ?? product.image ?? product.images[0] ?? product.coverDark;
 
                     return (
-                      <article key={`${product.id}:${variantId ?? "base"}`} className="flex items-center gap-4 py-4">
+                      <article key={`${product.id}:${variantId ?? "base"}:${pack?.id ?? "retail"}`} className="flex items-center gap-4 py-4">
                         <div className="product-image-placeholder h-20 w-20 shrink-0 overflow-hidden rounded-xl">
                           {cover
                             ? <img src={cover} alt="" className="h-full w-full object-cover object-center" />
@@ -405,7 +415,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                           <p className="mt-1 text-xs text-[var(--text-muted)]">SKU: {variant?.sku ?? product.sku}</p>
                         </div>
                         <div className="shrink-0 text-right">
-                          <p className="text-xs font-semibold text-[var(--text-muted)]">{quantity} × {formatPrice(unitPrice)}</p>
+                          <p className="text-xs font-semibold text-[var(--text-muted)]">{quantity} × {formatPrice(unitPrice)}{pack ? ` · ${pack.count} paketa (${quantity / pack.count} kom/paket)` : ""}</p>
                           <p className="mt-1 text-sm font-black text-brand-500">{formatPrice(unitPrice * quantity)}</p>
                         </div>
                       </article>
@@ -449,7 +459,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                 </dl>
 
                 <p className="mt-4 rounded-xl border border-brand-500/20 bg-brand-500/5 px-4 py-3 text-xs leading-5 text-[var(--text-muted)]">
-                  Prihvaćeni su Uslovi online kupovine i Politika privatnosti. Dostava je Poštom Srbije, a plaćanje pouzećem.
+                  {isWholesale ? "Prihvaćeni su Uslovi online kupovine i Politika privatnosti. Primenjuju se dogovorena B2B dostava i plaćanje pri preuzimanju." : "Prihvaćeni su Uslovi online kupovine i Politika privatnosti. Dostava je Poštom Srbije, a plaćanje pouzećem."}
                 </p>
               </section>
             </div>
@@ -465,7 +475,8 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                   <button type="button" onClick={clearCart} className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] transition hover:text-brand-500"><Trash2 size={15} /> Obriši korpu</button>
                 </div>
                 <div className="px-4 sm:px-5">
-                  {cartProducts.map(({ product, variant, variantId, quantity, unitPrice, availableStock }) => (
+                  <WholesaleCartPacks lines={cartProducts} />
+                  {cartProducts.filter(line => !line.pack).map(({ product, variant, variantId, quantity, unitPrice, availableStock }) => (
                     <CartItemRow
                       key={`${product.id}:${variantId ?? "base"}`}
                       product={product}
@@ -479,11 +490,12 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
                   ))}
                 </div>
                 {cartError ? <p className="border-t border-[var(--border)] px-5 py-3 text-xs font-semibold text-rose-500">{cartError}</p> : null}
-                {hasStockProblem ? <p className="border-t border-[var(--border)] px-5 py-3 text-xs font-semibold text-rose-500">Neki proizvod više nema dovoljnu količinu na stanju. Smanji količinu ili ukloni proizvod.</p> : null}
+                {hasStockProblem ? <p className="border-t border-[var(--border)] px-5 py-3 text-xs font-semibold text-rose-500">{hasPackProblem ? "Korpa ne odgovara B2B pravilima vašeg naloga. Uklonite stare stavke i izaberite pakovanja na stranici proizvoda." : "Neki proizvod više nema dovoljnu količinu na stanju. Smanjite broj paketa ili uklonite proizvod."}</p> : null}
               </section>
 
               <section className="checkout-panel p-5 sm:p-6">
                 <h2 className="font-brand text-2xl text-[var(--text)]">Vaši podaci</h2>
+                {isWholesale && <div className="mt-4 rounded-xl border border-brand-500/25 p-4 text-sm"><strong>B2B · {user!.wholesale!.companyName}</strong><p>PIB {user!.wholesale!.pib} · MB {user!.wholesale!.registrationNumber}</p><p>{user!.wholesale!.address}, {user!.wholesale!.postalCode} {user!.wholesale!.city}</p><p className="mt-2 text-xs">Podaci firme su odobreni u adminu. Ispod možete uneti kontakt i adresu isporuke.</p></div>}
                 {!user ? <div className="mt-4 rounded-xl border border-brand-500/25 bg-brand-500/8 p-4 text-sm text-[var(--text-muted)]">Možeš završiti porudžbinu bez kreiranja naloga. Potvrdu porudžbine dobićeš na uneti email.</div> : null}
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <Input label="Ime" name="firstName" value={checkout.firstName} onChange={(e) => updateCheckout({ firstName: e.target.value })} placeholder="Unesite ime" required onFocus={() => setActiveStep((step) => Math.max(step, 2))} />
@@ -516,11 +528,12 @@ function validateCheckout(
   stockProblem: boolean,
   subtotal: number,
   totalWeightGrams: number,
+  isWholesale = false,
 ) {
   if (!itemCount) return "Korpa je prazna.";
   if (stockProblem) return "Ispravi količine proizvoda pre poručivanja.";
-  if (subtotal > POSTA_CC_MAX_VALUE_RSD) return "CC / otkupni paket Pošte podržava označenu vrednost do 50.000 RSD.";
-  if (totalWeightGrams > POSTA_CC_MAX_WEIGHT_GRAMS) return "Pošiljka prelazi maksimalnih 31,5 kg za CC paket.";
+  if (!isWholesale && subtotal > POSTA_CC_MAX_VALUE_RSD) return "CC / otkupni paket Pošte podržava označenu vrednost do 50.000 RSD.";
+  if (!isWholesale && totalWeightGrams > POSTA_CC_MAX_WEIGHT_GRAMS) return "Pošiljka prelazi maksimalnih 31,5 kg za CC paket.";
   if (!checkout.firstName.trim() || !checkout.lastName.trim()) return "Unesi ime i prezime.";
   if (!/^\S+@\S+\.\S+$/.test(checkout.email.trim())) return "Unesi ispravnu email adresu.";
   if (!checkout.phone.trim()) return "Unesi broj telefona.";

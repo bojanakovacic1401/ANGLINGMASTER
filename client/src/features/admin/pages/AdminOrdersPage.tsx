@@ -22,6 +22,8 @@ import {
 } from "@/features/admin/admin.service";
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
 
+import { WholesaleOrderDetails } from "@/features/wholesale/WholesaleOrderDetails";
+
 const POLL_MS = 15_000;
 
 type FinancialAction = "cancel" | "refund-create" | "refund-confirm";
@@ -151,7 +153,7 @@ export function AdminOrdersPage() {
                 {filteredOrders.map((order) => (
                   <tr key={order.id} className="transition hover:bg-[var(--admin-subtle)]">
                     <td className="px-5 py-4"><p className="font-mono text-[11px] font-bold text-[var(--admin-text)]">{shortOrderRef(order.orderNumber)}</p></td>
-                    <td className="px-4 py-4"><p className="font-black text-[var(--admin-text)]">{order.customerName}</p><p className="mt-1 text-[11px] text-[var(--admin-muted)]">{order.customerPhone}</p></td>
+                    <td className="px-4 py-4"><p className="font-black text-[var(--admin-text)]">{order.customerName}{order.wholesale ? " · B2B" : ""}</p><p className="mt-1 text-[11px] text-[var(--admin-muted)]">{order.customerPhone}</p></td>
                     <td className="px-4 py-4 font-black text-[var(--admin-text)]">{money(order.totalAmount, order.currency)}</td>
                     <td className="px-4 py-4"><AdminStatus value={order.status} /></td>
                     <td className="px-4 py-4"><AdminStatus value={order.paymentStatus} /></td>
@@ -376,6 +378,7 @@ function OrderDrawer({ orderId, onClose, onChanged }: { orderId: number; onClose
                 </div>
               </AdminPanel>
 
+              <WholesaleOrderDetails value={order.wholesale} />
               <div className="grid gap-5 md:grid-cols-2">
                 <AdminPanel className="p-5">
                   <h3 className="text-xs font-black uppercase tracking-[0.16em] text-[var(--admin-faint)]">Kupac</h3>

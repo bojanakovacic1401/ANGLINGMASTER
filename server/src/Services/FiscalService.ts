@@ -385,6 +385,8 @@ export class FiscalService {
             currency: order.currency,
             paymentMethod,
             customerEmail: order.customerEmail,
+            // PURS buyer identification: code 10 denotes a domestic buyer PIB.
+            buyerId: order.wholesale ? `10:${order.wholesale.company.pib}` : null,
             items: fiscalItems,
             recoveryLookupFirst: Boolean(existing)
         };

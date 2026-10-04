@@ -1,3 +1,5 @@
+import type { WholesaleRule } from "@/features/wholesale/wholesale.types";
+
 export type ApiProductVariant = {
   id: number;
   productId: number;
@@ -14,6 +16,8 @@ export type ApiProductVariant = {
 };
 
 export type ApiProduct = {
+  customerType?: "retail" | "wholesale";
+  wholesale?: WholesaleRule | null;
   id: number;
   sku: string;
   name: string;
@@ -61,6 +65,10 @@ export type ShopProductVariant = {
 };
 
 export type ShopProduct = {
+  baseStock: number;
+  basePrice: number;
+  customerType?: "retail" | "wholesale";
+  wholesale?: WholesaleRule | null;
   id: number;
   sku: string;
   name: string;
@@ -157,11 +165,20 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
   const variantRegularPrices = (product.variants ?? []).filter((variant) => variant.isActive).map((variant) => Number(variant.price));
   const displayOriginalPrice = Math.min(baseRegularPrice, ...variantRegularPrices);
   const variantPrices = variants.map((variant) => variant.price);
-  const displayPrice = Math.min(discountedPrice(baseRegularPrice), ...variantPrices);
+  const wholesaleOptions = product.wholesale?.allowedVariantIds;
+  const allowedPrices = wholesaleOptions ? [
+    ...(wholesaleOptions.includes(null) ? [Number(product.price)] : []),
+    ...variants.filter(v => wholesaleOptions.includes(v.id)).map(v => v.price),
+  ] : [];
+  const displayPrice = allowedPrices.length ? Math.min(...allowedPrices) : Math.min(discountedPrice(baseRegularPrice), ...variantPrices);
   const displayStock = product.stock + variants.reduce((sum, variant) => sum + variant.stock, 0);
   const categories = Array.from(new Set([...(product.categories ?? []), product.category].map((value) => value?.trim()).filter(Boolean))) as string[];
 
   return {
+    baseStock: product.stock,
+    basePrice: discountedPrice(Number(product.price)),
+    customerType: product.customerType,
+    wholesale: product.wholesale,
     id: product.id,
     sku: product.sku,
     name: product.name,

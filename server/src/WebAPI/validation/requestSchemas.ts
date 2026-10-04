@@ -915,7 +915,7 @@ export const validateCheckoutRequest: RequestValidator = (req) => {
             rejectUnknownKeys(
                 "body",
                 value,
-                ["productId", "variantId", "quantity"],
+                ["productId", "variantId", "quantity", "pack"],
                 issues
             );
             requiredInteger(
@@ -926,6 +926,16 @@ export const validateCheckoutRequest: RequestValidator = (req) => {
                 1,
                 4_294_967_295
             );
+            if (value.pack !== undefined) {
+                if (!isRecord(value.pack)) issues.push(issue("body", `items.${index}.pack`, "Must be an object."));
+                else {
+                    rejectUnknownKeys("body", value.pack, ["id", "mode", "size", "count"], issues);
+                    requiredString("body", value.pack, "id", issues, { min: 36, max: 36 });
+                    requiredString("body", value.pack, "mode", issues, { allowed: ["fixed", "mixed"] });
+                    requiredInteger("body", value.pack, "size", issues, 1, 1000);
+                    requiredInteger("body", value.pack, "count", issues, 1, 1000);
+                }
+            }
             // Base products legitimately have no variant. Accept both an omitted
             // variantId and an explicit null for backwards-compatible checkout clients.
             if (value.variantId !== null) {

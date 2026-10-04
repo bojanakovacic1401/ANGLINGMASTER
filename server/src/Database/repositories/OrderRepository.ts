@@ -13,6 +13,7 @@ import {
 } from "../../Domain/enums/OrderStatus";
 
 type OrderRow = RowDataPacket & {
+    wholesale_snapshot: unknown;
     order_id: number;
     order_number: string;
     user_id: number | null;
@@ -251,12 +252,13 @@ export class OrderRepository implements IOrderRepository {
                 terms_accepted_at,
                 created_at,
                 updated_at
+                , (SELECT snapshot FROM b2b_order_details b WHERE b.order_id = orders.order_id) AS wholesale_snapshot
             FROM orders
         `;
     }
 
     private mapRowToOrder(row: OrderRow): Order {
-        return new Order(
+        const order = new Order(
             row.order_id,
             row.order_number,
             row.user_id,
@@ -286,5 +288,7 @@ export class OrderRepository implements IOrderRepository {
             row.created_at,
             row.updated_at
         );
+        order.wholesale = typeof row.wholesale_snapshot === "string" ? JSON.parse(row.wholesale_snapshot) : row.wholesale_snapshot as Order["wholesale"] ?? null;
+        return order;
     }
 }

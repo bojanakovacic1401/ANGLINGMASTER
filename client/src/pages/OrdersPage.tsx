@@ -8,6 +8,8 @@ import { checkoutErrorMessage, getMyOrders, type OrderRecord } from "@/features/
 import { withSessionScope } from "@/services/api";
 import { formatPrice } from "@/utils/formatPrice";
 
+import { WholesaleOrderDetails } from "@/features/wholesale/WholesaleOrderDetails";
+
 const statusLabels: Record<string, string> = {
   pending: "Na čekanju",
   confirmed: "Potvrđena",
@@ -91,6 +93,7 @@ export function OrdersPage() {
                   <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-500">Porudžbina</p><h2 className="mt-1 break-all text-lg font-black text-[var(--text)]">{order.orderNumber}</h2><p className="mt-1 text-xs text-[var(--text-muted)]">{order.createdAt ? new Date(order.createdAt).toLocaleString("sr-RS") : ""}</p></div>
                   <div className="sm:text-right"><p className="text-2xl font-black text-brand-500">{formatPrice(Number(order.totalAmount))}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{order.paymentMethod === "cash" ? "Pouzećem" : "Plaćanje"} · {order.shippingMethod === "delivery" ? "Dostava" : "Preuzimanje"}</p></div>
                 </div>
+                <WholesaleOrderDetails value={order.wholesale} />
                 <div className="mt-5 grid gap-3 sm:grid-cols-3"><Info label="Status" value={statusLabels[order.status] ?? order.status} /><Info label="Plaćanje" value={paymentLabels[order.paymentStatus] ?? order.paymentStatus} /><Info label="Dostava" value={Number(order.shippingCost) === 0 ? "Besplatno" : formatPrice(Number(order.shippingCost))} /></div>
               </article>
             ))}

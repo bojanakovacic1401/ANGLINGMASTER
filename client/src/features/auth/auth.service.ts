@@ -1,7 +1,11 @@
 import axios from "axios";
 import { api, changeSession } from "@/services/api";
 
+import type { WholesaleAccount } from "@/features/wholesale/wholesale.types";
+
 export type AuthUser = {
+  customerType?: "retail" | "wholesale";
+  wholesale?: WholesaleAccount | null;
   createdAt?: string | null;
   id: number;
   name: string;

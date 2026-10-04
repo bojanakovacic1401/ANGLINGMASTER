@@ -143,3 +143,31 @@ test('profile update is refused before PATCH when another account owns the sessi
  await a.updateProfile(2,{name:'Novi nalog'});assert.equal(patches,1);
 });
 
+
+test('mixed packages retain composition across tabs and concurrent package increments',async()=>{
+ const env=environment(c=>response(c,{})),a=env.tab(),b=env.tab();
+ await a.useCartStore.getState().addPack(1,'mixed',12,[{variantId:11,quantity:4},{variantId:12,quantity:8}],1);
+ const id=a.readCartSnapshot().items[0].pack.id;
+ await Promise.all([a.useCartStore.getState().adjustPackCount(id,1),b.useCartStore.getState().adjustPackCount(id,1)]);
+ const items=a.readCartSnapshot().items;
+ assert.deepEqual(JSON.parse(JSON.stringify(items.map(x=>x.quantity))),[12,24]);assert.ok(items.every(x=>x.pack.count===3&&x.pack.id===id));
+ await b.useCartStore.getState().removePack(id);assert.equal(a.readCartSnapshot().items.length,0);
+});
+test('B2B checkout preserves pack grouping in the submitted payload and retry identity',async()=>{
+ const backend=ordersBackend(),env=environment(backend.adapter),a=env.tab(),b=env.tab();
+ await a.useCartStore.getState().addPack(1,'mixed',12,[{variantId:11,quantity:4},{variantId:12,quantity:8}],2);
+ const snapshot=a.readCartSnapshot(),payload={...body(),items:snapshot.items};
+ backend.dropResponse();await assert.rejects(a.submitCheckout(payload,1,snapshot));
+ await b.submitCheckout(payload,1,b.readCartSnapshot());
+ const requests=backend.requests.filter(c=>c.url==='/orders');
+ const sent=JSON.parse(requests[0].data);assert.equal(sent.items[0].pack.id,sent.items[1].pack.id);assert.equal(sent.items[0].quantity,8);assert.equal(sent.items[1].quantity,16);
+ assert.equal(requests[0].headers.get('Idempotency-Key'),requests[1].headers.get('Idempotency-Key'));assert.equal(backend.orders.size,1);
+});
+test('changing package contents after review prevents stale checkout from clearing the cart',async()=>{
+ const backend=ordersBackend(),env=environment(backend.adapter),a=env.tab();
+ await a.useCartStore.getState().addPack(1,'fixed',12,[{variantId:11,quantity:12}],1);
+ const expected=a.readCartSnapshot(),payload={...body(),items:expected.items};
+ await a.useCartStore.getState().adjustPackCount(expected.items[0].pack.id,1);
+ await assert.rejects(a.submitCheckout(payload,1,a.readCartSnapshot()),/Korpa je promenjena/);
+ assert.equal(a.readCartSnapshot().items[0].quantity,24);assert.equal(backend.orders.size,0);
+});

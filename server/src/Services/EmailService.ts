@@ -101,6 +101,17 @@ export class EmailService {
         );
     }
 
+    public async sendWholesaleInvitation(email: string, token: string, connection: PoolConnection): Promise<void> {
+        const url = new URL("/b2b/aktivacija", env.CLIENT_ORIGIN);
+        url.searchParams.set("token", token);
+        const link = url.toString();
+        await this.enqueue(EmailTemplate.PASSWORD_RESET, email, `b2b-invitation/${sha256(token)}`, {
+            to: email, subject: "Vaš AnglingMaster veleprodajni nalog",
+            text: `Odobren vam je B2B nalog. Postavite lozinku: ${link}\nLink važi 24 sata i može da se iskoristi jednom.`,
+            html: this.layout("Dobrodošli u AnglingMaster veleprodaju", `<p>Odobren vam je B2B nalog. Postavite svoju lozinku, zatim se prijavite na postojeći sajt.</p>${this.button("Postavi lozinku", link)}<p>Link važi 24 sata i može da se iskoristi jednom.</p>`)
+        }, connection);
+    }
+
     public async sendPasswordReset(
         email: string,
         token: string
@@ -139,10 +150,10 @@ export class EmailService {
     ): Promise<void> {
         const total = this.money(order.totalAmount, order.currency);
         const subtotal = this.money(order.subtotal, order.currency);
-        const shipping = this.money(order.shippingCost, order.currency);
+        const shipping = this.money(order.shippingCost, order.currency) + (order.wholesale ? " (dogovorena B2B dostava)" : "");
         const address = this.deliveryAddress(order);
-        const itemsText = this.itemsText(items, order.currency);
-        const itemsHtml = this.itemsHtml(items, order.currency);
+        const itemsText = this.itemsText(items, order.currency) + this.wholesaleText(order);
+        const itemsHtml = this.itemsHtml(items, order.currency) + this.wholesaleHtml(order);
         const accessText = this.orderAccessText(order);
         const accessHtml = this.orderAccessHtml(order);
 
@@ -189,6 +200,15 @@ export class EmailService {
         );
     }
 
+    private wholesaleText(order: Order): string {
+        const b = order.wholesale;
+        if (!b) return "";
+        return `\nB2B firma: ${b.company.companyName} · PIB ${b.company.pib} · MB ${b.company.registrationNumber}\nAdresa firme: ${b.company.address}, ${b.company.city}, ${b.company.postalCode}\n` + b.packs.map(p => `${p.count} × ${p.mode === "mixed" ? "Mešoviti" : "Fiksni"} paket (${p.size} kom/paket): ` + p.contents.map(c => `${c.quantity} × ${c.productName} [${c.sku}]`).join(", ")).join("\n");
+    }
+    private wholesaleHtml(order: Order): string {
+        return order.wholesale ? `<p style="white-space:pre-wrap">${this.escape(this.wholesaleText(order))}</p>` : "";
+    }
+
     public async sendOrderApproved(
         order: Order,
         connection?: PoolConnection
@@ -233,8 +253,8 @@ export class EmailService {
         adminUrl.searchParams.set("order", String(order.id));
         const total = this.money(order.totalAmount, order.currency);
         const address = this.deliveryAddress(order);
-        const itemsText = this.itemsText(items, order.currency);
-        const itemsHtml = this.itemsHtml(items, order.currency);
+        const itemsText = this.itemsText(items, order.currency) + this.wholesaleText(order);
+        const itemsHtml = this.itemsHtml(items, order.currency) + this.wholesaleHtml(order);
 
         await this.enqueue(
             EmailTemplate.ORDER_CREATED,

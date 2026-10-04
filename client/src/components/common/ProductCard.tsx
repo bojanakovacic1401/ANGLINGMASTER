@@ -21,6 +21,8 @@ type ProductCardProps = {
   compact?: boolean;
 };
 
+import { useAuthStore } from "@/features/auth/auth.store";
+
 export function ProductCard({
   id,
   name,
@@ -42,6 +44,7 @@ export function ProductCard({
   const lightCover = coverLight ?? coverDark ?? fallbackCover;
   const darkCover = coverDark ?? coverLight ?? fallbackCover;
   const hasDistinctThemeCovers = Boolean(lightCover && darkCover && lightCover !== darkCover);
+  const wholesale = useAuthStore(s => s.user?.customerType === "wholesale");
   const hasVariants = variants.length > 0;
   const hasDiscount = discountPercent > 0 && originalPrice !== undefined && originalPrice > price;
 
@@ -117,7 +120,7 @@ export function ProductCard({
               : "mt-1.5 text-[10px] font-semibold tracking-[0.11em] opacity-60"
           }`}
         >
-          {hasVariants ? `${variants.length} varijanti` : `SKU: ${sku}`}
+          {wholesale ? "B2B · cena po komadu" : hasVariants ? `${variants.length} varijanti` : `SKU: ${sku}`}
         </p>
 
         <div className={`product-card-purchase mt-auto flex items-end justify-between ${compact ? "gap-2 pt-2.5" : "gap-3 pt-5"}`}>
@@ -158,7 +161,7 @@ export function ProductCard({
             </div>
           </div>
 
-          {hasVariants ? (
+          {hasVariants || wholesale ? (
             <Link
               to={href}
               className={

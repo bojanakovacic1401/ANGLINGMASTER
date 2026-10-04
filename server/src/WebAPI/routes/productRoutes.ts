@@ -2,6 +2,7 @@ import { RequestHandler, Router } from "express";
 import { ProductController } from "../controllers/ProductController";
 import { ProductImageController } from "../controllers/ProductImageController";
 import {
+    optionalAuth,
     requireAdmin,
     requireAuth
 } from "../../Middleware/authMiddleware";
@@ -35,6 +36,7 @@ export function createProductRoutes(
         "/",
         ...(listSearchLimiter ? [listSearchLimiter] : []),
         validateRequest(validatePagination30Request),
+        optionalAuth,
         controller.list
     );
 
@@ -42,6 +44,7 @@ export function createProductRoutes(
         "/search",
         ...(listSearchLimiter ? [listSearchLimiter] : []),
         validateRequest(validateProductSearchRequest),
+        optionalAuth,
         controller.search
     );
 
@@ -49,6 +52,7 @@ export function createProductRoutes(
         "/category/:category",
         ...(listSearchLimiter ? [listSearchLimiter] : []),
         validateRequest(validateCategoryParamRequest),
+        optionalAuth,
         controller.byCategory
     );
 
@@ -98,6 +102,7 @@ export function createProductRoutes(
     router.get(
         "/:id",
         validateRequest(validateProductIdRequest),
+        optionalAuth,
         controller.getById
     );
 

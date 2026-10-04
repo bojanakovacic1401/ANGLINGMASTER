@@ -1,0 +1,10 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { Container } from "@/components/layout/Container";
+import { Input } from "@/components/ui/Input";
+export function WholesalePage() {
+  const [form, setForm] = useState({ companyName: "", pib: "", registrationNumber: "", address: "", contact: "", email: "", phone: "" });
+  const labels = { companyName: "Naziv firme", pib: "PIB", registrationNumber: "Matični broj", address: "Adresa i grad", contact: "Kontakt osoba", email: "Email za B2B nalog", phone: "Telefon" };
+  const body = "Zahtev za veleprodajnu saradnju\n\n" + Object.entries(form).map(([key, value]) => `${labels[key as keyof typeof labels]}: ${value}`).join("\n");
+  return <Container className="max-w-3xl py-12"><h1 className="font-brand text-4xl">Postanite veleprodajni partner</h1><p className="mt-4 text-[var(--text-muted)]">Pošaljite nam podatke firme na office@anglingmaster.rs. Nakon odobrenja dobićete nalog za ovaj sajt, veleprodajne cene i kupovinu u fiksnim i mešovitim paketima.</p><form className="mt-6 space-y-4" action={`mailto:office@anglingmaster.rs?subject=${encodeURIComponent("Zahtev za B2B nalog — AnglingMaster")}&body=${encodeURIComponent(body)}`} method="get" onSubmit={e => { e.preventDefault(); window.location.href = `mailto:office@anglingmaster.rs?subject=${encodeURIComponent("Zahtev za B2B nalog — AnglingMaster")}&body=${encodeURIComponent(body)}`; }}>{Object.entries(labels).map(([key, label]) => <Input key={key} label={label} name={key} type={key === "email" ? "email" : "text"} required value={form[key as keyof typeof form]} onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))} />)}<button className="rounded-lg bg-brand-500 px-5 py-3 font-bold text-white">Otvori email sa podacima firme</button><p className="text-xs text-[var(--text-muted)]">Dugme otvara vašu email aplikaciju. Zatim pošaljite pripremljenu poruku. Ako nemate podešenu email aplikaciju, pošaljite podatke direktno na office@anglingmaster.rs.</p></form><Link className="mt-6 inline-block font-bold text-brand-500" to="/prijava">Već imate odobren nalog? Prijavite se</Link></Container>;
+}

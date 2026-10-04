@@ -17,9 +17,12 @@ import {
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { SessionClientContext } from "../../Domain/repositories/IAuthSessionRepository";
 
+import { WholesaleService } from "../../Services/WholesaleService";
+
 export class AuthController {
     public constructor(
-        private userService: UserService
+        private userService: UserService,
+        private wholesale: WholesaleService
     ) {}
 
     public register = async (
@@ -57,7 +60,7 @@ export class AuthController {
             this.writeAuthCookies(res, auth);
 
             res.status(200).json({
-                user: auth.user
+                user: await this.wholesale.publicUser(auth.user)
             });
         } catch (error) {
             next(error);
@@ -90,7 +93,7 @@ export class AuthController {
             this.writeAuthCookies(res, auth);
 
             res.status(200).json({
-                user: auth.user
+                user: await this.wholesale.publicUser(auth.user)
             });
         } catch (error) {
             clearAuthCookies(res);
@@ -139,7 +142,7 @@ export class AuthController {
             );
 
             res.status(200).json({
-                user
+                user: await this.wholesale.publicUser(user)
             });
         } catch (error) {
             next(error);

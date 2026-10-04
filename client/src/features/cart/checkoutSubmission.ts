@@ -8,7 +8,7 @@ export async function submitCheckout(payload: CheckoutPayload, accountId: number
   return withBrowserLock(CART_LOCK, async () => {
     const current = readCartSnapshot();
     useCartStore.setState(current);
-    const submittedItems = payload.items.map(item => ({ productId: item.productId, variantId: item.variantId ?? null, quantity: item.quantity }));
+    const submittedItems = payload.items.map(item => ({ productId: item.productId, variantId: item.variantId ?? null, quantity: item.quantity, ...(item.pack ? { pack: item.pack } : {}) }));
     if (JSON.stringify(submittedItems) !== JSON.stringify(current.items) || !current.items.length || current.cartId !== expected.cartId || current.revision !== expected.revision || JSON.stringify(current.items) !== JSON.stringify(expected.items)) {
       throw new Error("Korpa je promenjena ili poručena u drugom tabu. Proveri trenutno stanje pre poručivanja.");
     }

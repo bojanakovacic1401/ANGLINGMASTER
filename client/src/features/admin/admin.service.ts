@@ -57,7 +57,10 @@ export type AdminUser = {
   createdAt: string;
 };
 
+import type { WholesaleOrderSnapshot } from "@/features/wholesale/wholesale.types";
+
 export type AdminOrder = {
+  wholesale?: WholesaleOrderSnapshot | null;
   id: number;
   orderNumber: string;
   userId: number | null;
@@ -76,6 +79,7 @@ export type AdminOrder = {
 
 export type AdminOrderDetail = {
   order: {
+    wholesale?: WholesaleOrderSnapshot | null;
     id: number;
     orderNumber: string;
     userId: number | null;

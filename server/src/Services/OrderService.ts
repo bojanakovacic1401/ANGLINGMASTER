@@ -25,7 +25,11 @@ import { enqueueFiscalSaleJob } from "./FiscalJobQueue";
 import { EmailService } from "./EmailService";
 import { calculatePostaCcCodShippingMinor } from "./PostaCcShipping";
 
+import { WholesaleService } from "./WholesaleService";
+import { WholesalePack, WholesaleOrderSnapshot, validateWholesalePacks } from "../Domain/wholesale";
+
 export type CheckoutItemInput = {
+    pack?: WholesalePack;
     productId: number;
     variantId?: number | null;
     quantity: number;
@@ -120,7 +124,8 @@ export class OrderService {
         private db: Pool,
         private orderRepository: IOrderRepository,
         private orderItemRepository: IOrderItemRepository,
-        private emailService: EmailService
+        private emailService: EmailService,
+        private wholesaleService?: WholesaleService
     ) {}
 
     /**
@@ -279,6 +284,18 @@ export class OrderService {
                 }
             }
 
+            const wholesaleAccount = this.wholesaleService ? await this.wholesaleService.account(userId, connection) : null;
+            const wholesaleIds = [...new Set(normalizedItems.map(item => item.productId))].sort((a, b) => a - b);
+            if (wholesaleAccount) {
+                const [verified] = await connection.query<RowDataPacket[]>("SELECT email_verified_at FROM users WHERE user_id = ?", [userId]);
+                if (!verified[0]?.email_verified_at) throw new HttpError(403, "Potvrdite email adresu pre B2B naručivanja.");
+                if (input.paymentMethod !== PaymentMethod.CASH) throw new HttpError(400, "B2B porudžbine trenutno koriste plaćanje pri preuzimanju.");
+                // Admin rule saves use the same product -> rule lock order.
+                for (const productId of wholesaleIds) await connection.query("SELECT product_id FROM product WHERE product_id = ? FOR UPDATE", [productId]);
+            }
+            const wholesaleRules = wholesaleAccount && this.wholesaleService
+                ? await this.wholesaleService.rules(wholesaleIds, connection) : new Map();
+            validateWholesalePacks(input.items, wholesaleRules, Boolean(wholesaleAccount));
             let subtotalMinor = 0n;
 
             const orderProducts: Array<{
@@ -363,7 +380,10 @@ export class OrderService {
                 }
 
                 const regularUnitMinor = this.decimalToMinor(selectedPrice);
-                const unitMinor = this.applyDiscountMinor(regularUnitMinor, Number(product.discount_percent ?? 0));
+                const rule = wholesaleRules.get(item.productId);
+                const unitMinor = wholesaleAccount
+                    ? this.decimalToMinor(selectedVariantId ? rule!.variantPrices[String(selectedVariantId)] ?? rule!.unitPrice : rule!.unitPrice)
+                    : this.applyDiscountMinor(regularUnitMinor, Number(product.discount_percent ?? 0));
                 subtotalMinor += unitMinor * BigInt(item.quantity);
 
                 orderProducts.push({
@@ -384,7 +404,9 @@ export class OrderService {
             );
 
             const shippingMinor =
-                input.shippingMethod === ShippingMethod.IN_STORE
+                wholesaleAccount && input.shippingMethod === ShippingMethod.DELIVERY
+                    ? this.decimalToMinor(wholesaleAccount.shippingCost)
+                    : input.shippingMethod === ShippingMethod.IN_STORE
                     ? 0n
                     : input.paymentMethod === PaymentMethod.CASH
                         ? calculatePostaCcCodShippingMinor(subtotalMinor, totalWeightGrams)
@@ -596,6 +618,18 @@ export class OrderService {
                 now
             );
 
+            if (wholesaleAccount) {
+                const groups = new Map<string, WholesaleOrderSnapshot["packs"][number]>();
+                for (const line of input.items) {
+                    const pack = line.pack!;
+                    const group = groups.get(pack.id) ?? { ...pack, productId: line.productId, contents: [] };
+                    const product = orderProducts.find(p => p.productId === line.productId && p.variantId === (line.variantId ?? null))!;
+                    group.contents.push({ variantId: product.variantId, quantity: line.quantity, sku: product.sku, productName: product.productName, unitPrice: product.unitPrice });
+                    groups.set(pack.id, group);
+                }
+                order.wholesale = { company: wholesaleAccount, packs: [...groups.values()] };
+                await connection.query("INSERT INTO b2b_order_details (order_id, snapshot) VALUES (?, ?)", [orderId, JSON.stringify(order.wholesale)]);
+            }
             // Outbox rows are created in the SAME transaction as the order.
             // This guarantees that a committed order cannot silently lose its
             // initial customer/admin notification jobs.

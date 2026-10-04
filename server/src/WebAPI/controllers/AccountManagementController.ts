@@ -7,9 +7,12 @@ import { AccountService } from "../../Services/AccountService";
 import { HttpError } from "../../Middleware/errorMiddleware";
 import { clearAuthCookies } from "../../utils/cookies";
 
+import { WholesaleService } from "../../Services/WholesaleService";
+
 export class AccountManagementController {
     public constructor(
-        private accountService: AccountService
+        private accountService: AccountService,
+        private wholesale: WholesaleService
     ) {}
 
     public profile = async (
@@ -22,7 +25,7 @@ export class AccountManagementController {
                 this.userId(req)
             );
 
-            res.status(200).json({ user });
+            res.status(200).json({ user: await this.wholesale.publicUser(user) });
         } catch (error) {
             next(error);
         }
@@ -40,7 +43,7 @@ export class AccountManagementController {
                 this.auditContext(req)
             );
 
-            res.status(200).json({ user });
+            res.status(200).json({ user: await this.wholesale.publicUser(user) });
         } catch (error) {
             next(error);
         }

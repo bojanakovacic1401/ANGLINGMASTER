@@ -13,6 +13,9 @@ const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
   return { default: module[name] as ComponentType };
 });
 
+const WholesalePage = lazyNamed(() => import("@/pages/WholesalePage"), "WholesalePage");
+const WholesaleActivationPage = lazyNamed(() => import("@/pages/WholesaleActivationPage"), "WholesaleActivationPage");
+const AdminWholesalePage = lazyNamed(() => import("@/features/wholesale/AdminWholesalePage"), "AdminWholesalePage");
 const AboutPage = lazyNamed(() => import("@/pages/AboutPage"), "AboutPage");
 const AccountDetailsPage = lazyNamed(() => import("@/pages/AccountDetailsPage"), "AccountDetailsPage");
 const CartPage = lazyNamed(() => import("@/pages/CartPage"), "CartPage");
@@ -62,6 +65,7 @@ const router = createBrowserRouter([
           { path: "/admin", element: deferred(<AdminDashboardPage />) },
           { path: "/admin/proizvodi", element: deferred(<AdminProductsPage />) },
           { path: "/admin/porudzbine", element: deferred(<AdminOrdersPage />) },
+          { path: "/admin/veleprodaja", element: deferred(<AdminWholesalePage />) },
           { path: "/admin/korisnici", element: deferred(<AdminUsersPage />) },
           { path: "/admin/isporuke", element: deferred(<AdminShipmentsPage />) },
           { path: "/admin/audit", element: deferred(<AdminAuditPage />) },
@@ -78,6 +82,8 @@ const router = createBrowserRouter([
       { path: "/kategorije", element: <Navigate to="/proizvodi" replace /> },
       { path: "/proizvodi/:slug", element: deferred(<ProductDetailsPage />) },
       { path: "/o-nama", element: deferred(<AboutPage />) },
+      { path: "/veleprodaja", element: deferred(<WholesalePage />) },
+      { path: "/b2b/aktivacija", element: deferred(<WholesaleActivationPage />) },
       { path: "/kontakt", element: deferred(<ContactPage />) },
       { path: "/korpa", element: deferred(<CartPage />) },
       { path: "/porucivanje", element: deferred(<CheckoutPage />) },

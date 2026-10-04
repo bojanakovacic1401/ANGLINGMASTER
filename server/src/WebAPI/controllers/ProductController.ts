@@ -14,10 +14,13 @@ function singleParam(
     return value;
 }
 
+import { WholesaleService } from "../../Services/WholesaleService";
+
 export class ProductController {
     public constructor(
         private productService: ProductService,
-        private productImageService: ProductImageService
+        private productImageService: ProductImageService,
+        private wholesale: WholesaleService
     ) {}
 
     public list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -25,7 +28,8 @@ export class ProductController {
             const page = Number(req.query.page ?? 1);
             const pageSize = Number(req.query.pageSize ?? 30);
             const products = await this.productService.getAll(page, pageSize);
-            res.status(200).json({ products, page, pageSize });
+            res.setHeader("Cache-Control", "private, no-store");
+            res.status(200).json({ products: await this.wholesale.catalog(products, req.user?.id ?? null), page, pageSize });
         } catch (error) {
             next(error);
         }
@@ -35,7 +39,8 @@ export class ProductController {
         try {
             const id = Number(singleParam(req.params.id, "product id"));
             const product = await this.productService.getById(id);
-            res.status(200).json({ product });
+            res.setHeader("Cache-Control", "private, no-store");
+            res.status(200).json({ product: (await this.wholesale.catalog([product], req.user?.id ?? null))[0] });
         } catch (error) {
             next(error);
         }
@@ -45,7 +50,8 @@ export class ProductController {
         try {
             const query = String(req.query.q ?? "");
             const products = await this.productService.search(query);
-            res.status(200).json({ products });
+            res.setHeader("Cache-Control", "private, no-store");
+            res.status(200).json({ products: await this.wholesale.catalog(products, req.user?.id ?? null) });
         } catch (error) {
             next(error);
         }
@@ -55,7 +61,8 @@ export class ProductController {
         try {
             const category = singleParam(req.params.category, "category");
             const products = await this.productService.getByCategory(category);
-            res.status(200).json({ products });
+            res.setHeader("Cache-Control", "private, no-store");
+            res.status(200).json({ products: await this.wholesale.catalog(products, req.user?.id ?? null) });
         } catch (error) {
             next(error);
         }

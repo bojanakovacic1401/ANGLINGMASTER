@@ -10,6 +10,7 @@ import "./admin-visual.css";
 const navigation = [
   { to: "/admin", label: "Pregled", icon: Gauge, end: true, group: "Glavno" },
   { to: "/admin/porudzbine", label: "Porudžbine", icon: ClipboardList, end: false, group: "Prodaja" },
+  { to: "/admin/veleprodaja", label: "B2B veleprodaja", icon: Store, end: false, group: "Prodaja" },
   { to: "/admin/proizvodi", label: "Proizvodi", icon: Boxes, end: false, group: "Prodaja" },
   { to: "/admin/isporuke", label: "Isporuke", icon: Truck, end: false, group: "Operacije" },
   { to: "/admin/korisnici", label: "Korisnici", icon: Users, end: false, group: "Operacije" },

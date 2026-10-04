@@ -38,6 +38,9 @@ import BROWN_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE from "@/assets/product-deta
 import GREEN_PREMIUM_WAFTERS_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/green-premium-wafters-description-promo.webp";
 import PINK_PREMIUM_WAFTERS_10MM_DESCRIPTION_PROMO_IMAGE from "@/assets/product-details/pink-premium-wafters-10mm-description-promo.webp";
 
+import { WholesalePackBuilder } from "@/features/wholesale/WholesalePackBuilder";
+import { getProductsByIds } from "@/features/products/product.service";
+
 const WAFTER_DESCRIPTION_10MM = `Wafter 10 mm je pažljivo balansiran mamac koji omogućava prirodnu i izuzetno efikasnu prezentaciju na dnu. Njegova kontrolisana plovnost rasterećuje težinu udice, pa riba lakše usisava mamac, što može doprineti sigurnijoj realizaciji ugriza. Prečnik od 10 mm predstavlja odličan izbor kada želite nešto uočljiviji zalogaj, a da pritom zadržite diskretnu i prirodnu prezentaciju. Pogodan je za ribolov šarana, babuške i drugih šaranskih vrsta, kako na komercijalnim vodama, tako i na jezerima i rekama. Wafter se može koristiti na dlaci, bait spike-u ili drugim savremenim montažama, a posebno dobre rezultate pruža u method feeder i feeder ribolovu. Njegova veličina i balans čine ga odličnim izborom za ribolovce koji traže pouzdan mamac za različite uslove na vodi.`;
 
 const WAFTER_DESCRIPTION_8MM = `Wafter 8 mm je odličan izbor za ribolovce koji žele prirodnu prezentaciju mamca i bržu reakciju ribe. Njegova balansirana plovnost smanjuje težinu udice, omogućavajući mamcu da se lagano podigne i ponaša prirodno prilikom hranjenja ribe. Dimenzija od 8 mm posebno je pogodna kada je riba oprezna ili kada manji mamci daju bolje rezultate. Idealan je za method feeder i klasičan feeder ribolov, kako na komercijalnim vodama, tako i na jezerima i rekama. Kompaktan, atraktivan i jednostavan za korišćenje, Wafter 8 mm je odličan izbor za šarana, babušku, deveriku i druge vrste bele ribe. Postavite ga na dlaku ili bait spike i spremni ste za efikasnu prezentaciju direktno na hranilištu.`;
@@ -80,32 +83,14 @@ function toRecentProductCard(product: ShopProduct): RecentProductCard {
   };
 }
 
-function readRecentlyViewedProducts(): RecentProductCard[] {
-  if (typeof window === "undefined") return [];
+function readRecentlyViewedProducts(): number[] {
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_PRODUCTS_STORAGE_KEY) ?? "[]");
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is RecentProductCard => Boolean(
-        item
-        && typeof item === "object"
-        && typeof (item as RecentProductCard).id === "number"
-        && typeof (item as RecentProductCard).name === "string"
-        && typeof (item as RecentProductCard).href === "string",
-      ))
-      .slice(0, RECENT_PRODUCTS_LIMIT + 1);
-  } catch {
-    return [];
-  }
+    const saved = JSON.parse(localStorage.getItem(RECENT_PRODUCTS_STORAGE_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.map(x => typeof x === "number" ? x : x?.id).filter(x => Number.isSafeInteger(x) && x > 0).slice(0, RECENT_PRODUCTS_LIMIT + 1) : [];
+  } catch { return []; }
 }
-
-function saveRecentlyViewedProducts(products: RecentProductCard[]) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(RECENT_PRODUCTS_STORAGE_KEY, JSON.stringify(products));
-  } catch {
-    // Browsing still works if storage is unavailable.
-  }
+function saveRecentlyViewedProducts(ids: number[]) {
+  try { localStorage.setItem(RECENT_PRODUCTS_STORAGE_KEY, JSON.stringify(ids)); } catch { /* Browsing remains usable. */ }
 }
 
 export function ProductDetailsPage() {
@@ -155,13 +140,13 @@ export function ProductDetailsPage() {
       return;
     }
 
-    const stored = readRecentlyViewedProducts();
-    const previousProducts = stored
-      .filter((item) => item.id !== product.id)
-      .slice(0, RECENT_PRODUCTS_LIMIT);
-
-    setRecentlyViewed(previousProducts);
-    saveRecentlyViewedProducts([toRecentProductCard(product), ...previousProducts]);
+    const controller = new AbortController();
+    const previousIds = readRecentlyViewedProducts().filter(id => id !== product.id).slice(0, RECENT_PRODUCTS_LIMIT);
+    saveRecentlyViewedProducts([product.id, ...previousIds]);
+    void getProductsByIds(previousIds, controller.signal).then(result => {
+      if (!controller.signal.aborted) setRecentlyViewed(result.map(toRecentProductCard));
+    }).catch(() => { if (!controller.signal.aborted) setRecentlyViewed([]); });
+    return () => controller.abort();
   }, [product?.id]);
 
   useEffect(() => {
@@ -223,10 +208,10 @@ export function ProductDetailsPage() {
   const hasVariants = product.variants.length > 0;
   const baseSize = extractSizeFromProductName(product.name);
   const baseLabel = baseSize ?? "Osnovna varijanta";
-  const currentPrice = selectedVariant?.price ?? product.price;
+  const currentPrice = product.customerType === "wholesale" ? product.price : selectedVariant?.price ?? product.basePrice;
   const currentOriginalPrice = selectedVariant?.originalPrice ?? product.originalPrice;
   const hasDiscount = product.discountPercent > 0 && currentOriginalPrice > currentPrice;
-  const currentStock = selectedVariant?.stock ?? product.stock;
+  const currentStock = selectedVariant?.stock ?? product.baseStock;
   const currentSku = selectedVariant?.sku ?? product.sku;
   const currentName = productNameForVariant(product.name, selectedVariant);
   const isAvailable = currentStock > 0;
@@ -621,7 +606,7 @@ export function ProductDetailsPage() {
                 </p>
               ) : null}
 
-              {hasVariants ? (
+              {product.customerType !== "wholesale" && hasVariants ? (
                 <div className="mt-7 border-y border-[var(--border)] py-5">
                   <p className="mb-2.5 text-xs font-black uppercase tracking-[0.18em] text-[var(--text-muted)]">Varijanta</p>
                   <Select
@@ -629,7 +614,7 @@ export function ProductDetailsPage() {
                     onChange={(event) => selectVariant(event.target.value)}
                     aria-label="Izaberi varijantu proizvoda"
                   >
-                    <option value="base">{baseLabel}{product.stock <= 0 ? " — Nije na stanju" : ""}</option>
+                    <option value="base">{baseLabel}{product.baseStock <= 0 ? " — Nije na stanju" : ""}</option>
                     {product.variants.map((variant) => (
                       <option key={variant.id} value={variant.id}>
                         {variantLabel(variant)}{variant.stock <= 0 ? " — Nije na stanju" : ""}
@@ -639,7 +624,7 @@ export function ProductDetailsPage() {
                 </div>
               ) : null}
 
-              <div className="mt-7 grid gap-3 pt-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-end sm:pr-10 lg:mt-auto">
+              {product.customerType === "wholesale" ? <WholesalePackBuilder key={product.id} product={product} /> : <div className="mt-7 grid gap-3 pt-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-end sm:pr-10 lg:mt-auto">
                 <div>
                   <p className="mb-2 text-[11px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">Količina</p>
                   <div className="grid h-12 grid-cols-[32px_1fr_32px] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
@@ -649,7 +634,7 @@ export function ProductDetailsPage() {
                   </div>
                 </div>
                 <button type="button" disabled={!isAvailable} onClick={() => addItem(product.id, selectedVariant?.id ?? null, quantity)} className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-black text-[var(--bg)] transition hover:bg-brand-600 disabled:opacity-45"><ShoppingCart size={18} /> Dodaj u korpu</button>
-              </div>
+              </div>}
             </div>
         </section>
       </Container>

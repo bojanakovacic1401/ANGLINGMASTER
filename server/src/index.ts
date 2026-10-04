@@ -68,6 +68,8 @@ import { ReconciliationController } from "./WebAPI/controllers/ReconciliationCon
 import { WishlistRepository } from "./Database/repositories/WishlistRepository";
 import { createWishlistRoutes } from "./WebAPI/routes/wishlistRoutes";
 
+import { WholesaleService } from "./Services/WholesaleService";
+import { createWholesaleRoutes, createWholesaleAdminRoutes } from "./WebAPI/routes/wholesaleRoutes";
 import { createContactRoutes } from "./WebAPI/routes/contactRoutes";
 import { createAuthRoutes } from "./WebAPI/routes/authRoutes";
 import { createProductRoutes } from "./WebAPI/routes/productRoutes";
@@ -180,6 +182,8 @@ const shippingProvider =
 const emailService =
     new EmailService(emailOutboxRepository);
 
+const wholesaleService = new WholesaleService(db, emailService);
+
 const emailObligationRepairService =
     new EmailObligationRepairService(
         db,
@@ -234,7 +238,8 @@ const orderService =
         db,
         orderRepository,
         orderItemRepository,
-        emailService
+        emailService,
+        wholesaleService
     );
 
 const paymentService =
@@ -298,10 +303,10 @@ const reconciliationService =
 // ==========================
 
 const authController =
-    new AuthController(userService);
+    new AuthController(userService, wholesaleService);
 
 const productController =
-    new ProductController(productService, productImageService);
+    new ProductController(productService, productImageService, wholesaleService);
 
 const productImageController =
     new ProductImageController(productImageService);
@@ -335,7 +340,7 @@ const shippingController =
     new ShippingController(shippingService);
 
 const accountManagementController =
-    new AccountManagementController(accountService);
+    new AccountManagementController(accountService, wholesaleService);
 
 const adminController =
     new AdminController(
@@ -678,6 +683,8 @@ app.get(
 // ROUTES
 // ==========================
 
+app.use("/api/b2b", createWholesaleRoutes(wholesaleService));
+app.use("/api/admin/b2b", adminLimiter, createWholesaleAdminRoutes(wholesaleService));
 app.use("/api/contact", createContactRoutes(emailService));
 app.use("/api/wishlist", createWishlistRoutes(new WishlistRepository(db)));
 

@@ -12,7 +12,7 @@ const legalLinks = [
   ["/pravila-i-obrasci/nacin-placanja", "Način plaćanja"],
   ["/pravila-i-obrasci/obavestenja", "Obaveštenja"],
 ] as const;
-const quickLinks = [["/", "Početna"], ["/proizvodi", "Proizvodi"], ["/o-nama", "O nama"], ["/kontakt", "Kontakt"], ["/favoriti", "Favoriti"]] as const;
+const quickLinks = [["/", "Početna"], ["/proizvodi", "Proizvodi"], ["/o-nama", "O nama"], ["/kontakt", "Kontakt"], ["/veleprodaja", "Veleprodajni partneri"], ["/favoriti", "Favoriti"]] as const;
 const benefits = [
   [Trophy, "Proveren kvalitet", "Od ribolovaca za ribolovce"],
   [Truck, "Brza dostava", "Širom Srbije"],
