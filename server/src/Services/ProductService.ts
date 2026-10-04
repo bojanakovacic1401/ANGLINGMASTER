@@ -7,6 +7,7 @@ import {
 import { Product } from "../Domain/models/Product";
 import { ProductVariant } from "../Domain/models/ProductVariant";
 import { HttpError } from "../Middleware/errorMiddleware";
+import { normalizeProductSubcategories, ProductSubcategory } from "../Domain/productSubcategories";
 
 const MONEY_PATTERN = /^\d{1,10}(\.\d{1,2})?$/;
 const SKU_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/;
@@ -44,6 +45,7 @@ export class ProductService {
             shippingWeightGrams: input.shippingWeightGrams,
             category,
             categories,
+            subcategories: normalizeProductSubcategories(input.subcategories ?? [], categories),
             fiscalTaxLabel,
             isFeatured: Boolean(input.isFeatured),
             featuredSortOrder: this.normalizeFeaturedSortOrder(input.featuredSortOrder)
@@ -91,6 +93,9 @@ export class ProductService {
             : current.categories.length ? current.categories : [current.category];
         const category = categories[0];
         const price = input.price === undefined ? current.price : this.normalizeMoney(input.price);
+        const subcategories = input.subcategories !== undefined
+            ? normalizeProductSubcategories(input.subcategories, categories)
+            : normalizeProductSubcategories(current.subcategories.filter(s => categories.some(c => c.toLowerCase() === s.category.toLowerCase())), categories);
         const discountPercent = input.discountPercent === undefined ? current.discountPercent : this.normalizeDiscountPercent(input.discountPercent);
         const fiscalTaxLabel = this.normalizeFiscalTaxLabel(input.fiscalTaxLabel ?? current.fiscalTaxLabel ?? "");
         const shippingWeightGrams = input.shippingWeightGrams ?? current.shippingWeightGrams;
@@ -131,6 +136,7 @@ export class ProductService {
             categories,
             fiscalTaxLabel,
             isFeatured,
+            subcategories,
             featuredSortOrder,
             stock,
             expectedStock
@@ -159,6 +165,10 @@ export class ProductService {
         const normalized = this.normalizeCategories(categories);
         await this.productRepository.setCategories(id, normalized);
         return this.getById(id, true);
+    }
+
+    public async listSubcategories(): Promise<ProductSubcategory[]> {
+        return this.productRepository.listSubcategories();
     }
 
     public async createVariant(id: number, input: CreateProductVariantInput): Promise<ProductVariant> {

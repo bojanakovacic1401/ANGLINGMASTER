@@ -34,6 +34,7 @@ export type AdminProduct = {
   shippingWeightGrams: number;
   category: string;
   categories?: string[];
+  subcategories?: Array<{ category: string; name: string }>;
   variants?: AdminProductVariant[];
   fiscalTaxLabel: string | null;
   image: string | null;
@@ -238,6 +239,7 @@ export type ProductPayload = {
   shippingWeightGrams: number;
   category: string;
   categories?: string[];
+  subcategories?: Array<{ category: string; name: string }>;
   fiscalTaxLabel: string;
   isFeatured?: boolean;
   featuredSortOrder?: number;
@@ -419,6 +421,11 @@ export async function updateProductVariant(productId: number, variantId: number,
 
 export async function deactivateProductVariant(productId: number, variantId: number) {
   await api.delete(`/products/${productId}/variants/${variantId}`);
+}
+
+export async function getProductSubcategories() {
+  const { data } = await api.get<{ subcategories: Array<{ category: string; name: string }> }>("/products/subcategories");
+  return data.subcategories;
 }
 
 export async function getProductImages(productId: number) {

@@ -12,11 +12,25 @@ export function WholesaleRuleEditor({ productId, variants }: { productId: number
     const controller = new AbortController();
     setLoading(true);
     api.get<{ rule: WholesaleRule | null }>(`/admin/b2b/products/${productId}`, { signal: controller.signal })
-      .then(({ data }) => { if (data.rule && !controller.signal.aborted) setRule(data.rule); })
+      .then(({ data }) => { if (data.rule && !controller.signal.aborted) {
+        const allowed = [null, ...variants.filter(v => v.isActive !== false).map(v => v.id)];
+        setRule({ ...data.rule, allowedVariantIds: data.rule.allowedVariantIds.filter(id => allowed.includes(id)),
+          variantPrices: Object.fromEntries(Object.entries(data.rule.variantPrices).filter(([id]) => allowed.includes(Number(id)))) });
+      } })
       .catch(e => { if (!controller.signal.aborted) setError(authErrorMessage(e)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [productId]);
+  const variantIds = variants.filter(v => v.isActive !== false).map(v => v.id).join(",");
+  useEffect(() => {
+    const allowed: Array<number | null> = [null, ...variantIds.split(",").filter(Boolean).map(Number)];
+    setRule(current => {
+      const ids = current.allowedVariantIds.filter(id => allowed.includes(id));
+      const prices = Object.fromEntries(Object.entries(current.variantPrices).filter(([id]) => allowed.includes(Number(id))));
+      return ids.length === current.allowedVariantIds.length && Object.keys(prices).length === Object.keys(current.variantPrices).length
+        ? current : { ...current, allowedVariantIds: ids, variantPrices: prices };
+    });
+  }, [variantIds]);
   const options = [{ id: null as number | null, label: "Osnovni proizvod" }, ...variants.filter(v => v.isActive !== false).map(v => ({ id: v.id as number | null, label: [v.aroma, v.size, v.packageLabel].filter(Boolean).join(" · ") || v.sku }))];
   const cls = "w-full rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3 py-2 text-[var(--admin-text)]";
   if (loading) return <p role="status">Učitavanje veleprodajnih pravila…</p>;

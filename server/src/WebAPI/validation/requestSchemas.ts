@@ -28,6 +28,20 @@ const TOTP_PATTERN = /^\d{6}$/;
 const RECOVERY_CODE_PATTERN = /^[A-Fa-f0-9]{12}$/;
 const MOCK_PAYMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,180}$/;
 
+function optionalProductSubcategories(body: Record<string, unknown>, issues: ValidationIssue[]): void {
+    if (body.subcategories === undefined) return;
+    if (!Array.isArray(body.subcategories) || body.subcategories.length > 30) {
+        issues.push(issue("body", "subcategories", "Expected at most 30 subcategories.")); return;
+    }
+    for (const [index, value] of body.subcategories.entries()) {
+        if (!isRecord(value) || Object.keys(value).some(key => !["category", "name"].includes(key))
+            || typeof value.category !== "string" || !value.category.trim() || value.category.length > 80
+            || typeof value.name !== "string" || !value.name.trim() || value.name.length > 80) {
+            issues.push(issue("body", `subcategories.${index}`, "Expected a category and subcategory name, up to 80 characters each."));
+        }
+    }
+}
+
 function issue(
     location: ValidationLocation,
     path: string,
@@ -685,7 +699,7 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "discountPercent", "description", "shortDescription", "stock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
+        ["sku", "name", "price", "discountPercent", "description", "shortDescription", "stock", "shippingWeightGrams", "category", "categories", "subcategories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
         issues
     );
 
@@ -705,6 +719,7 @@ export const validateCreateProductRequest: RequestValidator = (req) => {
     requiredInteger("body", body, "shippingWeightGrams", issues, 1, 31_500);
     requiredString("body", body, "category", issues, { min: 1, max: 80 });
     optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
+    optionalProductSubcategories(body, issues);
     requiredString("body", body, "fiscalTaxLabel", issues, {
         pattern: FISCAL_LABEL_PATTERN
     });
@@ -724,7 +739,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     rejectUnknownKeys(
         "body",
         body,
-        ["sku", "name", "price", "discountPercent", "description", "shortDescription", "stock", "expectedStock", "shippingWeightGrams", "category", "categories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
+        ["sku", "name", "price", "discountPercent", "description", "shortDescription", "stock", "expectedStock", "shippingWeightGrams", "category", "categories", "subcategories", "fiscalTaxLabel", "isFeatured", "featuredSortOrder"],
         issues
     );
 
@@ -751,6 +766,7 @@ export const validateUpdateProductRequest: RequestValidator = (req) => {
     optionalInteger("body", body, "shippingWeightGrams", issues, 1, 31_500);
     optionalString("body", body, "category", issues, { min: 1, max: 80 });
     optionalStringArray("body", body, "categories", issues, { minItems: 1, maxItems: 12, maxLength: 80 });
+    optionalProductSubcategories(body, issues);
     optionalString("body", body, "fiscalTaxLabel", issues, {
         pattern: FISCAL_LABEL_PATTERN
     });

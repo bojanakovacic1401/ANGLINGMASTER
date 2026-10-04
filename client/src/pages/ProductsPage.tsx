@@ -9,7 +9,7 @@ import { ProductFilters } from "@/features/products/components/ProductFilters";
 import productsHeroDark from "@/assets/lifestyle/products-hero-dark.png";
 import productsHeroLight from "@/assets/lifestyle/products-hero-light.png";
 import { listAllProducts, productErrorMessage, searchProducts } from "@/features/products/product.service";
-import { normalizeCategory, type ShopProduct } from "@/features/products/products.data";
+import { normalizeCategory, subcategoryKey, type ShopProduct } from "@/features/products/products.data";
 
 type Availability = "available" | "unavailable";
 type SortOption = "newest" | "price-asc" | "price-desc" | "name";
@@ -20,12 +20,14 @@ export function ProductsPage() {
   const rawCategoryFromUrl = searchParams.get("category")?.trim() ?? "";
   const categoryFromUrl = normalizeCategory(rawCategoryFromUrl) === "prihrana" ? "Primama" : rawCategoryFromUrl;
   const query = searchParams.get("q")?.trim() ?? "";
+  const subcategoryFromUrl = searchParams.get("subcategory")?.trim() ?? "";
 
   const [sourceProducts, setSourceProducts] = useState<ShopProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<string[]>(categoryFromUrl ? [categoryFromUrl] : []);
   const [availability, setAvailability] = useState<Availability[]>([]);
+  const [subcategories, setSubcategories] = useState<string[]>([]);
   const [minPrice, setMinPrice] = useState(0);
   const [maxPrice, setMaxPrice] = useState(5000);
   const [sort, setSort] = useState<SortOption>("newest");
@@ -37,6 +39,7 @@ export function ProductsPage() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [mobileDraftCategories, setMobileDraftCategories] = useState<string[]>([]);
   const [mobileDraftAvailability, setMobileDraftAvailability] = useState<Availability[]>([]);
+  const [mobileDraftSubcategories, setMobileDraftSubcategories] = useState<string[]>([]);
   const [mobileDraftMinPrice, setMobileDraftMinPrice] = useState(0);
   const [mobileDraftMaxPrice, setMobileDraftMaxPrice] = useState(5000);
 
@@ -63,6 +66,9 @@ export function ProductsPage() {
   );
   const priceLimit = useMemo(() => Math.max(5000, Math.ceil(sourceProducts.reduce((max, product) => Math.max(max, product.price), 0) / 500) * 500), [sourceProducts]);
   const categoryCounts = useMemo(() => countBy(sourceProducts.flatMap((product) => product.categories)), [sourceProducts]);
+  const allSubcategories = useMemo(() => Array.from(new Map(sourceProducts.flatMap(p => p.subcategories).map(s => [subcategoryKey(s), s])).values())
+    .sort((a, b) => a.category.localeCompare(b.category, "sr") || a.name.localeCompare(b.name, "sr")), [sourceProducts]);
+  const subcategoryCounts = useMemo(() => countBy(sourceProducts.flatMap(p => p.subcategories.map(subcategoryKey))), [sourceProducts]);
   const availabilityCounts = useMemo(() => ({
     available: sourceProducts.filter((product) => product.available).length,
     unavailable: sourceProducts.filter((product) => !product.available).length,
@@ -76,14 +82,18 @@ export function ProductsPage() {
     const matchedCategory = availableCategories.find((category) => normalizeCategory(category) === normalizeCategory(categoryFromUrl));
     setCategories(matchedCategory ? [matchedCategory] : [categoryFromUrl]);
   }, [availableCategories, categoryFromUrl]);
+  useEffect(() => {
+    setSubcategories(categoryFromUrl && subcategoryFromUrl ? [subcategoryKey({ category: categoryFromUrl, name: subcategoryFromUrl })] : []);
+  }, [categoryFromUrl, subcategoryFromUrl]);
 
   const filteredProducts = useMemo(() => {
     const normalizedSelectedCategories = categories.map((category) => normalizeCategory(category));
     const next = sourceProducts.filter((product) => {
       const categoryMatch = normalizedSelectedCategories.length === 0 || product.categories.some((productCategory) => normalizedSelectedCategories.includes(normalizeCategory(productCategory)));
+      const subcategoryMatch = !subcategories.length || product.subcategories.some(s => subcategories.includes(subcategoryKey(s)));
       const availabilityMatch = availability.length === 0 || (availability.includes("available") && product.available) || (availability.includes("unavailable") && !product.available);
       const priceMatch = product.price >= minPrice && product.price <= maxPrice;
-      return categoryMatch && availabilityMatch && priceMatch;
+      return categoryMatch && subcategoryMatch && availabilityMatch && priceMatch;
     });
 
     return [...next].sort((a, b) => {
@@ -94,14 +104,14 @@ export function ProductsPage() {
       const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
       return bTime - aTime;
     });
-  }, [availability, categories, maxPrice, minPrice, sort, sourceProducts]);
+  }, [availability, categories, subcategories, maxPrice, minPrice, sort, sourceProducts]);
 
   const pageCount = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const visibleProducts = filteredProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const activeFilterCount = categories.length + availability.length + (minPrice > 0 ? 1 : 0) + (maxPrice < priceLimit ? 1 : 0);
+  const activeFilterCount = categories.length + subcategories.length + availability.length + (minPrice > 0 ? 1 : 0) + (maxPrice < priceLimit ? 1 : 0);
 
-  useEffect(() => { setPage(1); }, [categories, availability, minPrice, maxPrice, sort, pageSize]);
+  useEffect(() => { setPage(1); }, [categories, subcategories, availability, minPrice, maxPrice, sort, pageSize]);
   useEffect(() => {
     window.localStorage.setItem("anglingmaster-products-per-page", String(pageSize));
   }, [pageSize]);
@@ -112,6 +122,7 @@ export function ProductsPage() {
 
   const resetFilters = () => {
     setCategories([]);
+    setSubcategories([]);
     setAvailability([]);
     setMinPrice(0);
     setMaxPrice(priceLimit);
@@ -124,6 +135,7 @@ export function ProductsPage() {
 
   const openMobileFilters = () => {
     setMobileDraftCategories(categories);
+    setMobileDraftSubcategories(subcategories);
     setMobileDraftAvailability(availability);
     setMobileDraftMinPrice(minPrice);
     setMobileDraftMaxPrice(maxPrice);
@@ -136,6 +148,7 @@ export function ProductsPage() {
 
   const applyMobileFilters = () => {
     setCategories(mobileDraftCategories);
+    setSubcategories(mobileDraftSubcategories);
     setAvailability(mobileDraftAvailability);
     setMinPrice(mobileDraftMinPrice);
     setMaxPrice(mobileDraftMaxPrice);
@@ -144,6 +157,7 @@ export function ProductsPage() {
 
   const resetMobileDraftFilters = () => {
     setMobileDraftCategories([]);
+    setMobileDraftSubcategories([]);
     setMobileDraftAvailability([]);
     setMobileDraftMinPrice(0);
     setMobileDraftMaxPrice(priceLimit);
@@ -152,13 +166,27 @@ export function ProductsPage() {
   const filtersProps = {
     availableCategories,
     categories,
+    availableSubcategories: allSubcategories,
+    subcategories,
+    subcategoryCounts,
+    onToggleSubcategory: (key: string) => {
+      setSubcategories(current => toggleArrayItem(current, key));
+      const item = allSubcategories.find(s => subcategoryKey(s) === key);
+      if (item && !subcategories.includes(key) && !categories.some(c => normalizeCategory(c) === normalizeCategory(item.category))) {
+        setCategories(current => [...current, item.category]);
+      }
+    },
     availability,
     minPrice,
     maxPrice,
     priceLimit,
     categoryCounts,
     availabilityCounts,
-    onToggleCategory: (value: string) => setCategories((current) => toggleArrayItem(current, value)),
+    onToggleCategory: (value: string) => {
+      const next = toggleArrayItem(categories, value); setCategories(next);
+      const visible = allSubcategories.filter(s => next.some(c => normalizeCategory(c) === normalizeCategory(s.category))).map(subcategoryKey);
+      setSubcategories(current => current.filter(key => visible.includes(key)));
+    },
     onToggleAvailability: (value: Availability) => setAvailability((current) => toggleArrayItem(current, value)),
     onMinPriceChange: (value: number) => setMinPrice(Math.min(value, maxPrice - 50)),
     onMaxPriceChange: (value: number) => setMaxPrice(Math.max(value, minPrice + 50)),
@@ -168,13 +196,27 @@ export function ProductsPage() {
   const mobileFiltersProps = {
     availableCategories,
     categories: mobileDraftCategories,
+    availableSubcategories: allSubcategories,
+    subcategories: mobileDraftSubcategories,
+    subcategoryCounts,
+    onToggleSubcategory: (key: string) => {
+      setMobileDraftSubcategories(current => toggleArrayItem(current, key));
+      const item = allSubcategories.find(s => subcategoryKey(s) === key);
+      if (item && !mobileDraftSubcategories.includes(key) && !mobileDraftCategories.some(c => normalizeCategory(c) === normalizeCategory(item.category))) {
+        setMobileDraftCategories(current => [...current, item.category]);
+      }
+    },
     availability: mobileDraftAvailability,
     minPrice: mobileDraftMinPrice,
     maxPrice: mobileDraftMaxPrice,
     priceLimit,
     categoryCounts,
     availabilityCounts,
-    onToggleCategory: (value: string) => setMobileDraftCategories((current) => toggleArrayItem(current, value)),
+    onToggleCategory: (value: string) => {
+      const next = toggleArrayItem(mobileDraftCategories, value); setMobileDraftCategories(next);
+      const visible = allSubcategories.filter(s => next.some(c => normalizeCategory(c) === normalizeCategory(s.category))).map(subcategoryKey);
+      setMobileDraftSubcategories(current => current.filter(key => visible.includes(key)));
+    },
     onToggleAvailability: (value: Availability) => setMobileDraftAvailability((current) => toggleArrayItem(current, value)),
     onMinPriceChange: (value: number) => setMobileDraftMinPrice(Math.min(value, mobileDraftMaxPrice - 50)),
     onMaxPriceChange: (value: number) => setMobileDraftMaxPrice(Math.max(value, mobileDraftMinPrice + 50)),
@@ -234,7 +276,8 @@ export function ProductsPage() {
 
             {activeFilterCount > 0 ? (
               <div className="mb-5 flex flex-wrap items-center gap-2">
-                {categories.map((value) => <FilterChip key={value} label={value} onRemove={() => setCategories((current) => toggleArrayItem(current, value))} />)}
+                {categories.map((value) => <FilterChip key={value} label={value} onRemove={() => filtersProps.onToggleCategory(value)} />)}
+                {subcategories.map(key => <FilterChip key={key} label={allSubcategories.find(s => subcategoryKey(s) === key)?.name ?? subcategoryFromUrl} onRemove={() => setSubcategories(current => toggleArrayItem(current, key))} />)}
                 {availability.map((value) => <FilterChip key={value} label={value === "available" ? "Na stanju" : "Nije na stanju"} onRemove={() => setAvailability((current) => toggleArrayItem(current, value))} />)}
                 {minPrice > 0 || maxPrice < priceLimit ? <FilterChip label={`${minPrice}–${maxPrice} RSD`} onRemove={() => { setMinPrice(0); setMaxPrice(priceLimit); }} /> : null}
                 <button type="button" onClick={resetFilters} className="px-2 text-xs font-bold text-brand-500 hover:text-brand-600">Obriši sve</button>

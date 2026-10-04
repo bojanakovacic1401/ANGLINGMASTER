@@ -11,6 +11,7 @@ import {
   getAdminProducts,
   getProductById,
   getProductImages,
+  getProductSubcategories,
   setProductActive,
   updateProduct,
   updateProductVariant,
@@ -22,8 +23,9 @@ import {
   type ProductVariantUpdatePayload,
 } from "@/features/admin/admin.service";
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, AdminPanelHeader, AdminStatus, MetricCard } from "@/features/admin/components/AdminUi";
+import { activeProductVariants } from "@/features/admin/productEditor.helpers";
 
-const emptyForm = { sku: "", name: "", price: "", discountPercent: 0, shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], fiscalTaxLabel: "A", isFeatured: false, featuredSortOrder: 0 };
+const emptyForm = { sku: "", name: "", price: "", discountPercent: 0, shortDescription: "", description: "", stock: 0, shippingWeightGrams: 500, categories: [] as string[], subcategories: [] as Array<{ category: string; name: string }>, fiscalTaxLabel: "A", isFeatured: false, featuredSortOrder: 0 };
 type VariantDraft = Omit<AdminProductVariant, "productId" | "isActive"> & { id: number; isNew?: boolean; originalStock?: number };
 type ImageTheme = "light" | "dark" | "shared" | "featured";
 type PendingImage = { id: string; file: File; previewUrl: string; sortOrder: number; displayTheme: ImageTheme };
@@ -158,7 +160,7 @@ export function AdminProductsPage() {
       </AdminPanel>
     ) : null}
 
-    {editing ? <ProductEditor product={editing === "new" ? null : editing} knownCategories={categories} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setRefreshKey((v) => v + 1); }} /> : null}
+    {editing ? <ProductEditor product={editing === "new" ? null : editing} knownCategories={categories} onClose={() => setEditing(null)} onVariantRemoved={() => setRefreshKey(v => v + 1)} onSaved={() => { setEditing(null); setRefreshKey((v) => v + 1); }} /> : null}
   </>;
 }
 
@@ -177,9 +179,13 @@ function formatProductMoney(value: string) {
 
 import { WholesaleRuleEditor } from "@/features/wholesale/WholesaleRuleEditor";
 
-function ProductEditor({ product, knownCategories, onClose, onSaved }: { product: AdminProduct | null; knownCategories: string[]; onClose: () => void; onSaved: () => void }) {
+function ProductEditor({ product, knownCategories, onClose, onSaved, onVariantRemoved }: { product: AdminProduct | null; knownCategories: string[]; onClose: () => void; onSaved: () => void; onVariantRemoved: () => void }) {
   const [form, setForm] = useState(emptyForm);
   const [categoryInput, setCategoryInput] = useState("");
+  const [subcategoryInput, setSubcategoryInput] = useState("");
+  const [subcategoryParent, setSubcategoryParent] = useState("");
+  const [knownSubcategories, setKnownSubcategories] = useState<Array<{ category: string; name: string }>>([]);
+  const [removingVariantId, setRemovingVariantId] = useState<number | null>(null);
   const [variants, setVariants] = useState<VariantDraft[]>([]);
   const [images, setImages] = useState<ProductImageRecord[]>([]);
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
@@ -194,9 +200,9 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
     if (!product) { setForm(emptyForm); setVariants([]); setImages([]); setCreatedProductId(null); setOriginalStock(null); setLoading(false); return; }
     Promise.all([getProductById(product.id), getProductImages(product.id)])
       .then(([details, productImages]) => {
-        setForm({ sku: details.sku, name: details.name, price: details.price, discountPercent: details.discountPercent ?? 0, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], fiscalTaxLabel: details.fiscalTaxLabel ?? "A", isFeatured: details.isFeatured ?? false, featuredSortOrder: details.featuredSortOrder ?? 0 });
+        setForm({ sku: details.sku, name: details.name, price: details.price, discountPercent: details.discountPercent ?? 0, shortDescription: details.shortDescription ?? "", description: details.description ?? "", stock: details.stock, shippingWeightGrams: details.shippingWeightGrams ?? 500, categories: details.categories?.length ? details.categories : [details.category], subcategories: details.subcategories ?? [], fiscalTaxLabel: details.fiscalTaxLabel ?? "A", isFeatured: details.isFeatured ?? false, featuredSortOrder: details.featuredSortOrder ?? 0 });
         setOriginalStock(details.stock);
-        setVariants((details.variants ?? []).map((variant) => ({
+        setVariants(activeProductVariants(details.variants ?? []).map((variant) => ({
           id: variant.id,
           sku: variant.sku,
           aroma: variant.aroma,
@@ -212,6 +218,38 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
       }).catch((e) => setError(adminErrorMessage(e))).finally(() => setLoading(false));
   }, [product]);
 
+  useEffect(() => {
+    let active = true;
+    getProductSubcategories().then(values => { if (active) setKnownSubcategories(values); })
+      .catch(e => { if (active) setError(adminErrorMessage(e)); });
+    return () => { active = false; };
+  }, []);
+
+  const selectedParent = form.categories.includes(subcategoryParent) ? subcategoryParent : form.categories[0] ?? "";
+  const addSubcategory = () => {
+    const name = subcategoryInput.trim();
+    if (!name || !selectedParent) return;
+    if (name.length > 80 || form.subcategories.length >= 30) { setError("Naziv podkategorije može imati najviše 80 znakova, a proizvod najviše 30 podkategorija."); return; }
+    setForm(current => ({ ...current, subcategories: current.subcategories.some(s => s.category === selectedParent && s.name.toLowerCase() === name.toLowerCase())
+      ? current.subcategories : [...current.subcategories, { category: selectedParent, name }] }));
+    setSubcategoryInput("");
+  };
+
+  async function removeVariant(variant: VariantDraft) {
+    if (saving || removingVariantId !== null) return;
+    setRemovingVariantId(variant.id); setError("");
+    try {
+      const targetProductId = product?.id ?? createdProductId;
+      if (!variant.isNew) {
+        if (!targetProductId) throw new Error("Proizvod nije sačuvan.");
+        await deactivateProductVariant(targetProductId, variant.id);
+      }
+      setVariants(current => current.filter(item => item.id !== variant.id));
+      if (!variant.isNew) onVariantRemoved();
+    } catch (e) { setError(adminErrorMessage(e)); }
+    finally { setRemovingVariantId(null); }
+  }
+
   const addCategory = (raw = categoryInput) => {
     const value = raw.trim(); if (!value) return;
     setForm((current) => ({ ...current, categories: Array.from(new Set([...current.categories, value])) })); setCategoryInput("");
@@ -220,7 +258,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
   const updateVariantLocal = (id: number, patch: Partial<VariantDraft>) => setVariants((current) => current.map((variant) => variant.id === id ? { ...variant, ...patch } : variant));
 
   async function submit(event: FormEvent) {
-    event.preventDefault(); setSaving(true); setError("");
+    event.preventDefault(); if (saving || removingVariantId !== null) return; setSaving(true); setError("");
     try {
       if (!form.categories.length) throw new Error("Dodaj bar jednu kategoriju.");
 
@@ -237,6 +275,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           shippingWeightGrams: Number(form.shippingWeightGrams),
           category: form.categories[0],
           categories: form.categories,
+          subcategories: form.subcategories,
           fiscalTaxLabel: form.fiscalTaxLabel,
           isFeatured: form.isFeatured,
           featuredSortOrder: Number(form.featuredSortOrder),
@@ -255,6 +294,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
           shippingWeightGrams: Number(form.shippingWeightGrams),
           category: form.categories[0],
           categories: form.categories,
+          subcategories: form.subcategories,
           fiscalTaxLabel: form.fiscalTaxLabel,
           isFeatured: form.isFeatured,
           featuredSortOrder: Number(form.featuredSortOrder),
@@ -413,15 +453,26 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
         </div>
       </div>
 
-      <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4"><p className="text-sm font-black text-[var(--admin-text)]">Kategorije</p><p className="mt-1 text-xs text-[var(--admin-faint)]">Jedan proizvod može da bude u više kategorija. Prva kategorija je primarna.</p><div className="mt-3 flex flex-wrap gap-2">{form.categories.map((category) => <span key={category} className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-xs font-bold text-brand-700 dark:text-brand-300">{category}<button type="button" onClick={() => setForm((current) => ({ ...current, categories: current.categories.filter((item) => item !== category) }))}><X size={13} /></button></span>)}</div><div className="mt-3 flex gap-2"><input value={categoryInput} onChange={(e) => setCategoryInput(e.target.value)} onKeyDown={onCategoryKey} list="admin-categories" placeholder="npr. Wafters" className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 text-sm text-[var(--admin-text)] outline-none focus:border-brand-500/60" /><button type="button" onClick={() => addCategory()} className="h-11 rounded-xl border border-brand-500/35 bg-brand-500/10 px-4 text-xs font-black text-brand-400">Dodaj</button></div><datalist id="admin-categories">{knownCategories.map((category) => <option key={category} value={category} />)}</datalist></div>
+      <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4"><p className="text-sm font-black text-[var(--admin-text)]">Kategorije</p><p className="mt-1 text-xs text-[var(--admin-faint)]">Jedan proizvod može da bude u više kategorija. Prva kategorija je primarna.</p><div className="mt-3 flex flex-wrap gap-2">{form.categories.map((category) => <span key={category} className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-xs font-bold text-brand-700 dark:text-brand-300">{category}<button type="button" onClick={() => setForm((current) => ({ ...current, categories: current.categories.filter((item) => item !== category), subcategories: current.subcategories.filter(item => item.category !== category) }))}><X size={13} /></button></span>)}</div><div className="mt-3 flex gap-2"><input value={categoryInput} onChange={(e) => setCategoryInput(e.target.value)} onKeyDown={onCategoryKey} list="admin-categories" placeholder="npr. Wafters" className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 text-sm text-[var(--admin-text)] outline-none focus:border-brand-500/60" /><button type="button" onClick={() => addCategory()} className="h-11 rounded-xl border border-brand-500/35 bg-brand-500/10 px-4 text-xs font-black text-brand-400">Dodaj</button></div><datalist id="admin-categories">{knownCategories.map((category) => <option key={category} value={category} />)}</datalist></div>
 
       <div className="grid gap-4">
         <label className="block"><span className="mb-2 block text-xs font-bold text-[var(--admin-muted)]">Kratki opis</span><span className="mb-2 block text-[11px] leading-5 text-[var(--admin-faint)]">Prikazuje se odmah ispod cene na stranici proizvoda. Neka bude kratak i prodajan.</span><textarea value={form.shortDescription} onChange={(e) => setForm({ ...form, shortDescription: e.target.value.slice(0, 600) })} rows={3} maxLength={600} placeholder="Kratak opis proizvoda, namena i glavna prednost..." className="w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 py-3 text-sm leading-6 text-[var(--admin-text)] outline-none placeholder:text-[var(--admin-faint)] focus:border-brand-500/60" /><span className="mt-1 block text-right text-[10px] font-bold text-[var(--admin-faint)]">{form.shortDescription.length}/600</span></label>
         <label className="block"><span className="mb-2 block text-xs font-bold text-[var(--admin-muted)]">Pun opis</span><span className="mb-2 block text-[11px] leading-5 text-[var(--admin-faint)]">Detaljan opis koji se prikazuje u posebnom delu ispod glavnih informacija proizvoda.</span><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={7} className="w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-4 py-3 text-sm leading-6 text-[var(--admin-text)] outline-none focus:border-brand-500/60" /></label>
       </div>
 
+      <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-subtle)] p-4">
+        <p className="text-sm font-black text-[var(--admin-text)]">Podkategorije</p>
+        <p className="mt-1 text-xs text-[var(--admin-faint)]">Izaberi glavnu kategoriju i dodaj podkategoriju, na primer Wafters → Premium. Podkategorije se čuvaju zajedno sa proizvodom.</p>
+        <div className="mt-3 flex flex-wrap gap-2">{form.subcategories.map(item => <span key={JSON.stringify(item)} className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 px-3 py-1.5 text-xs text-[var(--admin-text)]">{item.category} → {item.name}<button type="button" aria-label={`Ukloni podkategoriju ${item.name}`} onClick={() => setForm(current => ({ ...current, subcategories: current.subcategories.filter(s => s.category !== item.category || s.name !== item.name) }))}><X size={13} /></button></span>)}</div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+          <select aria-label="Glavna kategorija podkategorije" value={selectedParent} onChange={e => setSubcategoryParent(e.target.value)} className="h-11 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-sm text-[var(--admin-text)]">{!form.categories.length && <option value="">Prvo dodaj glavnu kategoriju</option>}{form.categories.map(category => <option key={category} value={category}>{category}</option>)}</select>
+          <input aria-label="Naziv podkategorije" maxLength={80} list="admin-subcategories" value={subcategoryInput} onChange={e => setSubcategoryInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addSubcategory(); } }} placeholder="npr. Premium" className="h-11 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 text-sm text-[var(--admin-text)]" />
+          <button type="button" disabled={!selectedParent || saving} onClick={addSubcategory} className="h-11 rounded-xl border border-brand-500/35 px-4 text-xs font-black text-brand-400 disabled:opacity-50">Dodaj podkategoriju</button>
+        </div>
+        <datalist id="admin-subcategories">{knownSubcategories.filter(item => item.category === selectedParent).map(item => <option key={JSON.stringify(item)} value={item.name} />)}</datalist>
+      </div>
       <div className="rounded-xl border border-brand-500/20 bg-brand-500/[0.045] p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-black text-[var(--admin-text)]">Varijante</p><p className="mt-1 text-xs text-[var(--admin-faint)]">Svaka aroma / veličina / pakovanje može da ima svoj SKU, cenu i lager. Ako proizvod ima varijante, dodaj i originalnu opciju kao varijantu (npr. 10mm), ne samo novu 8mm opciju.</p></div><button type="button" onClick={() => setVariants((current) => [...current, emptyVariant()])} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-500 px-3 text-xs font-black text-black"><Plus size={15} /> Dodaj varijantu</button></div>
-        <div className="mt-4 space-y-3">{variants.map((variant, index) => <div key={variant.id} className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><AdminField label="SKU varijante" value={variant.sku} onChange={(value) => updateVariantLocal(variant.id, { sku: value })} required /><AdminField label="Aroma" value={variant.aroma ?? ""} onChange={(value) => updateVariantLocal(variant.id, { aroma: value || null })} placeholder="Pineapple Banana" /><AdminField label="Veličina" value={variant.size ?? ""} onChange={(value) => updateVariantLocal(variant.id, { size: value || null })} placeholder="8mm" /><AdminField label="Pakovanje" value={variant.packageLabel ?? ""} onChange={(value) => updateVariantLocal(variant.id, { packageLabel: value || null })} placeholder="50g" /><AdminField label="Cena (RSD)" value={variant.price} onChange={(value) => updateVariantLocal(variant.id, { price: value })} required /><AdminField label="Lager" type="number" value={String(variant.stock)} onChange={(value) => updateVariantLocal(variant.id, { stock: Math.max(0, Number(value || 0)) })} required /></div><div className="mt-3 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--admin-faint)]">Varijanta {index + 1}</span><button type="button" onClick={async () => { const targetProductId = product?.id ?? createdProductId; if (!variant.isNew && targetProductId) await deactivateProductVariant(targetProductId, variant.id); setVariants((current) => current.filter((item) => item.id !== variant.id)); }} className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-400 hover:text-rose-300"><Trash2 size={14} /> Ukloni</button></div></div>)}</div>
+        <div className="mt-4 space-y-3">{variants.map((variant, index) => <div key={variant.id} className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><AdminField label="SKU varijante" value={variant.sku} onChange={(value) => updateVariantLocal(variant.id, { sku: value })} required /><AdminField label="Aroma" value={variant.aroma ?? ""} onChange={(value) => updateVariantLocal(variant.id, { aroma: value || null })} placeholder="Pineapple Banana" /><AdminField label="Veličina" value={variant.size ?? ""} onChange={(value) => updateVariantLocal(variant.id, { size: value || null })} placeholder="8mm" /><AdminField label="Pakovanje" value={variant.packageLabel ?? ""} onChange={(value) => updateVariantLocal(variant.id, { packageLabel: value || null })} placeholder="50g" /><AdminField label="Cena (RSD)" value={variant.price} onChange={(value) => updateVariantLocal(variant.id, { price: value })} required /><AdminField label="Lager" type="number" value={String(variant.stock)} onChange={(value) => updateVariantLocal(variant.id, { stock: Math.max(0, Number(value || 0)) })} required /></div><div className="mt-3 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--admin-faint)]">Varijanta {index + 1}</span><button type="button" disabled={saving || removingVariantId !== null} onClick={() => { void removeVariant(variant); }} className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-400 hover:text-rose-300"><Trash2 size={14} /> {removingVariantId === variant.id ? "Uklanjanje…" : "Ukloni"}</button></div></div>)}</div>
       </div>
 
       {product?.id ? <WholesaleRuleEditor productId={product.id} variants={variants.filter(v => !v.isNew)} /> : <p className="text-sm text-[var(--admin-muted)]">Prvo sačuvajte proizvod i varijante, zatim ga ponovo otvorite da podesite B2B cene i pakovanja.</p>}
@@ -499,7 +550,7 @@ function ProductEditor({ product, knownCategories, onClose, onSaved }: { product
         ) : null}
       </div>
 
-      <div className="flex justify-end gap-3 border-t border-[var(--admin-border)] pt-5"><button type="button" onClick={onClose} className="h-11 rounded-xl border border-[var(--admin-border)] px-5 text-sm font-bold text-[var(--admin-muted)]">Otkaži</button><button type="submit" disabled={saving} className="h-11 rounded-xl bg-brand-500 px-6 text-sm font-black text-black hover:bg-brand-600 disabled:opacity-50">{saving ? "Čuvanje..." : "Sačuvaj proizvod"}</button></div>
+      <div className="flex justify-end gap-3 border-t border-[var(--admin-border)] pt-5"><button type="button" onClick={onClose} className="h-11 rounded-xl border border-[var(--admin-border)] px-5 text-sm font-bold text-[var(--admin-muted)]">Otkaži</button><button type="submit" disabled={saving || removingVariantId !== null} className="h-11 rounded-xl bg-brand-500 px-6 text-sm font-black text-black hover:bg-brand-600 disabled:opacity-50">{saving ? "Čuvanje..." : "Sačuvaj proizvod"}</button></div>
     </form>}
   </aside></div>;
 }

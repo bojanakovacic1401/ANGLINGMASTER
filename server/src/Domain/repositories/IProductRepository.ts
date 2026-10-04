@@ -1,5 +1,6 @@
 import { Product } from "../models/Product";
 import { ProductVariant } from "../models/ProductVariant";
+import { ProductSubcategory } from "../productSubcategories";
 
 export type CreateProductInput = {
     sku: string;
@@ -13,6 +14,7 @@ export type CreateProductInput = {
     shippingWeightGrams: number;
     category: string;
     categories?: string[];
+    subcategories?: ProductSubcategory[];
     fiscalTaxLabel: string;
     isFeatured?: boolean;
     featuredSortOrder?: number;
@@ -29,6 +31,7 @@ export type UpdateProductDetailsInput = {
     shippingWeightGrams: number;
     category: string;
     categories?: string[];
+    subcategories?: ProductSubcategory[];
     fiscalTaxLabel: string;
     isFeatured: boolean;
     featuredSortOrder: number;
@@ -62,6 +65,7 @@ export interface IProductRepository {
     updateDetails(id: number, product: UpdateProductDetailsInput): Promise<StockAwareUpdateResult>;
     updateStock(id: number, stock: number, expectedStock: number): Promise<StockAwareUpdateResult>;
     setCategories(id: number, categories: string[]): Promise<void>;
+    listSubcategories(): Promise<ProductSubcategory[]>;
     createVariant(productId: number, variant: CreateProductVariantInput): Promise<ProductVariant>;
     updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<StockAwareUpdateResult>;
     deactivateVariant(productId: number, variantId: number): Promise<boolean>;

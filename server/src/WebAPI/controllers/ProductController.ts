@@ -147,6 +147,11 @@ export class ProductController {
         }
     };
 
+    public listSubcategories = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try { res.json({ subcategories: await this.productService.listSubcategories() }); }
+        catch (error) { next(error); }
+    };
+
 
     public removePermanently = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {

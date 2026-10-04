@@ -10,6 +10,7 @@ import {
 import { Product } from "../../Domain/models/Product";
 import { ProductVariant } from "../../Domain/models/ProductVariant";
 import { searchTerms } from "../../utils/searchTerms";
+import { ProductSubcategory } from "../../Domain/productSubcategories";
 
 type ProductRow = RowDataPacket & {
     product_id: number;
@@ -66,6 +67,7 @@ export class ProductRepository implements IProductRepository {
                 [product.sku, product.name, product.price, product.discountPercent, product.description, product.shortDescription, product.image, product.stock, product.shippingWeightGrams, product.category, product.fiscalTaxLabel, product.isFeatured ?? false, product.featuredSortOrder ?? 0]
             );
             await this.setCategoriesWithConnection(connection, result.insertId, product.categories?.length ? product.categories : [product.category]);
+            await this.setSubcategoriesWithConnection(connection, result.insertId, product.subcategories ?? []);
             await connection.commit();
             const created = await this.findById(result.insertId, true);
             if (!created) throw new Error("Created product could not be loaded.");
@@ -158,6 +160,7 @@ export class ProductRepository implements IProductRepository {
             if (product.categories?.length) {
                 await this.setCategoriesWithConnection(connection, id, product.categories);
             }
+            if (product.subcategories !== undefined) await this.setSubcategoriesWithConnection(connection, id, product.subcategories);
             await connection.commit();
             return "updated";
         } catch (error) {
@@ -245,6 +248,13 @@ export class ProductRepository implements IProductRepository {
             [result.insertId]
         );
         return this.mapVariant(rows[0]);
+    }
+
+    public async listSubcategories(): Promise<ProductSubcategory[]> {
+        const [rows] = await this.db.query<RowDataPacket[]>(`SELECT pc.name AS category, sc.name
+            FROM product_subcategories sc JOIN product_categories pc ON pc.category_id = sc.category_id
+            ORDER BY pc.name, sc.name`);
+        return rows.map(row => ({ category: row.category, name: row.name }));
     }
 
     public async updateVariant(productId: number, variantId: number, variant: UpdateProductVariantInput): Promise<StockAwareUpdateResult> {
@@ -337,11 +347,15 @@ export class ProductRepository implements IProductRepository {
                     LOCATE(LOWER(?), LOWER(COALESCE(pv_search.size_label, ''))) > 0 OR
                     LOCATE(LOWER(?), LOWER(COALESCE(pv_search.package_label, ''))) > 0
                   )
+            ) OR EXISTS (
+                SELECT 1 FROM product_subcategory_map psm_search
+                JOIN product_subcategories sc_search ON sc_search.subcategory_id = psm_search.subcategory_id
+                WHERE psm_search.product_id = p.product_id AND LOCATE(LOWER(?), LOWER(sc_search.name)) > 0
             )
         )`;
 
         const searchClause = terms.map(() => termCondition).join(" AND ");
-        const params = terms.flatMap((term) => Array(9).fill(term));
+        const params = terms.flatMap((term) => Array(10).fill(term));
 
         const [rows] = await this.db.query<ProductRow[]>(
             `SELECT p.product_id, p.sku, p.product_name, p.product_price, p.discount_percent, p.product_description, p.product_short_description,
@@ -410,7 +424,12 @@ export class ProductRepository implements IProductRepository {
              ORDER BY product_id, sort_order, variant_id`,
             [...ids, includeInactiveVariants]
         );
+        const [subcategoryRows] = await this.db.query<RowDataPacket[]>(`SELECT psm.product_id, pc.name AS category, sc.name
+            FROM product_subcategory_map psm JOIN product_subcategories sc ON sc.subcategory_id = psm.subcategory_id
+            JOIN product_categories pc ON pc.category_id = sc.category_id
+            WHERE psm.product_id IN (${placeholders}) ORDER BY psm.product_id, pc.name, sc.name`, ids);
         const byId = new Map(products.map((product) => [product.id, product]));
+        for (const row of subcategoryRows) byId.get(row.product_id)?.subcategories.push({ category: row.category, name: row.name });
         for (const row of categoryRows) {
             const product = byId.get(row.product_id);
             if (product && !product.categories.includes(row.name)) product.categories.push(row.name);
@@ -443,6 +462,23 @@ export class ProductRepository implements IProductRepository {
                 `INSERT INTO product_category_map (product_id, category_id, is_primary) VALUES (?, ?, ?)`,
                 [productId, rows[0].category_id, index === 0]
             );
+        }
+        await connection.query(`DELETE psm FROM product_subcategory_map psm
+            JOIN product_subcategories sc ON sc.subcategory_id = psm.subcategory_id
+            LEFT JOIN product_category_map pcm ON pcm.product_id = psm.product_id AND pcm.category_id = sc.category_id
+            WHERE psm.product_id = ? AND pcm.category_id IS NULL`, [productId]);
+    }
+
+    private async setSubcategoriesWithConnection(connection: PoolConnection, productId: number, subcategories: ProductSubcategory[]): Promise<void> {
+        await connection.query("DELETE FROM product_subcategory_map WHERE product_id = ?", [productId]);
+        for (const item of subcategories) {
+            const [categories] = await connection.query<RowDataPacket[]>(`SELECT pc.category_id FROM product_categories pc
+                JOIN product_category_map pcm ON pcm.category_id = pc.category_id WHERE pcm.product_id = ? AND pc.name = ? LIMIT 1`, [productId, item.category]);
+            if (!categories[0]) throw new Error("Podkategorija nema roditeljsku kategoriju proizvoda.");
+            const categoryId = categories[0].category_id;
+            await connection.query("INSERT INTO product_subcategories (category_id, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [categoryId, item.name]);
+            const [children] = await connection.query<RowDataPacket[]>("SELECT subcategory_id FROM product_subcategories WHERE category_id = ? AND name = ? LIMIT 1", [categoryId, item.name]);
+            await connection.query("INSERT INTO product_subcategory_map (product_id, subcategory_id) VALUES (?, ?)", [productId, children[0].subcategory_id]);
         }
     }
 

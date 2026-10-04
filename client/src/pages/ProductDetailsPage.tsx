@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/Select";
 import { useCartStore } from "@/features/cart/cart.store";
 import { getProduct, listProductsByCategory, productErrorMessage } from "@/features/products/product.service";
 import type { ShopProduct } from "@/features/products/products.data";
-import { categoryHref, extractSizeFromProductName, productNameForVariant, variantLabel } from "@/features/products/products.data";
+import { categoryHref, subcategoryHref, subcategoryKey, extractSizeFromProductName, productNameForVariant, variantLabel } from "@/features/products/products.data";
 import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import { useTheme } from "@/hooks/useTheme";
 import { formatPrice } from "@/utils/formatPrice";
@@ -575,7 +575,7 @@ export function ProductDetailsPage() {
             <div className="flex min-h-0 flex-col px-1 py-2 sm:px-2 sm:py-3 lg:px-0 lg:py-4">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <div className="flex flex-wrap gap-2">{product.categories.map((category) => <Link key={category} to={categoryHref(category)} className="inline-flex rounded border border-brand-500/45 bg-brand-500/8 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">{category}</Link>)}</div>
+                  <div className="flex flex-wrap gap-2">{product.categories.map((category) => <Link key={category} to={categoryHref(category)} className="inline-flex rounded border border-brand-500/45 bg-brand-500/8 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-brand-500">{category}</Link>)}{product.subcategories.map(item => <Link key={subcategoryKey(item)} to={subcategoryHref(item)} className="inline-flex rounded border border-[var(--border)] px-2.5 py-1 text-[10px] font-bold text-[var(--text-muted)]">{item.category} → {item.name}</Link>)}</div>
                   <h1 className="font-brand mt-3 text-3xl leading-[0.98] text-[var(--text)] sm:text-4xl lg:text-[2.65rem]">{currentName}</h1>
                 </div>
                 <WishlistButton productId={product.id} name={product.name} />

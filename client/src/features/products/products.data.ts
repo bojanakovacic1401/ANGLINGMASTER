@@ -30,6 +30,7 @@ export type ApiProduct = {
   shippingWeightGrams: number;
   category: string;
   categories?: string[];
+  subcategories?: Array<{ category: string; name: string }>;
   variants?: ApiProductVariant[];
   fiscalTaxLabel: string | null;
   isFeatured: boolean;
@@ -81,6 +82,7 @@ export type ShopProduct = {
   shippingWeightGrams: number;
   category: string;
   categories: string[];
+  subcategories: Array<{ category: string; name: string }>;
   variants: ShopProductVariant[];
   fiscalTaxLabel: string | null;
   isFeatured: boolean;
@@ -191,6 +193,7 @@ export function toShopProduct(product: ApiProduct, images: ProductImage[] = []):
     shippingWeightGrams: product.shippingWeightGrams,
     category: categories[0] ?? product.category,
     categories,
+    subcategories: product.subcategories ?? [],
     variants,
     fiscalTaxLabel: product.fiscalTaxLabel,
     isFeatured: Boolean(product.isFeatured),
@@ -235,4 +238,12 @@ export function normalizeCategory(value: string) {
 
 export function categoryHref(category: string) {
   return `/proizvodi?category=${encodeURIComponent(category)}`;
+}
+
+export function subcategoryKey(item: { category: string; name: string }) {
+  return JSON.stringify([normalizeCategory(item.category), normalizeCategory(item.name)]);
+}
+
+export function subcategoryHref(item: { category: string; name: string }) {
+  return `${categoryHref(item.category)}&subcategory=${encodeURIComponent(item.name)}`;
 }

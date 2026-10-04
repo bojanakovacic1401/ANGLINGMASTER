@@ -99,6 +99,8 @@ export function createProductRoutes(
         imageController.remove
     );
 
+    router.get("/subcategories", ...(listSearchLimiter ? [listSearchLimiter] : []), controller.listSubcategories);
+
     router.get(
         "/:id",
         validateRequest(validateProductIdRequest),

@@ -1,6 +1,8 @@
 import { ProductVariant } from "./ProductVariant";
+import { ProductSubcategory } from "../productSubcategories";
 
 export class Product {
+    public subcategories: ProductSubcategory[] = [];
     public constructor(
         public id: number = 0,
         public sku: string = "",

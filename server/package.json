@@ -23,6 +23,7 @@
     "test:security": "node tests/run-integration.mjs",
     "test": "npm run test:security",
     "start:test": "node --import tsx src/index.ts",
-    "test:b2b": "node tests/run-wholesale.mjs"
+    "test:b2b": "node tests/run-wholesale.mjs",
+    "test:catalog": "node tests/run-catalog.mjs"
   }
 }
