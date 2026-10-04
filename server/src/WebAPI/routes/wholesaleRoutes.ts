@@ -38,6 +38,10 @@ export function createWholesaleAdminRoutes(service: WholesaleService): Router {
         const input = body(req, ["email", "name", "lastname", "companyName", "pib", "registrationNumber", "address", "city", "postalCode", "phone", "shippingCost"]);
         res.status(201).json(await service.approve(input, req.user!.id));
     }));
+    router.put("/accounts/:id", wrap(async (req, res) => {
+        const input = body(req, ["email", "name", "lastname", "companyName", "pib", "registrationNumber", "address", "city", "postalCode", "phone", "shippingCost"]);
+        res.json(await service.updateAccount(id(req.params.id), input, req.user!.id));
+    }));
     router.patch("/accounts/:id", wrap(async (req, res) => {
         const input = body(req, ["active"]);
         if (typeof input.active !== "boolean") throw new HttpError(400, "Status mora biti da/ne.");
