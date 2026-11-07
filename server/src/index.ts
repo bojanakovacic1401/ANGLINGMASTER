@@ -786,8 +786,7 @@ app.use(
 app.use((req: Request, res: Response, next: NextFunction) => {
     if (
         req.method !== "GET" ||
-        req.path.startsWith("/api") ||
-        req.path.startsWith("/uploads") ||
+        /^\/(?:api|uploads)(?:\/|$)/i.test(req.path) ||
         !req.accepts("html")
     ) {
         next();

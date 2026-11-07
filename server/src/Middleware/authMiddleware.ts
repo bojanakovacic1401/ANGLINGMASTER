@@ -43,7 +43,10 @@ async function authenticateSession(req: Request, optional: boolean): Promise<voi
     const bearerToken = authHeader?.startsWith("Bearer ")
         ? authHeader.slice(7).trim()
         : null;
-    const token = cookieToken ?? bearerToken;
+    if (cookieToken.kind === "invalid" || (cookieToken.kind === "value" && !cookieToken.value)) {
+        throw new HttpError(401, "Invalid authentication cookie.");
+    }
+    const token = cookieToken.kind === "value" ? cookieToken.value : bearerToken;
 
     if (!token) {
         if (optional) return;

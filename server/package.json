@@ -7,7 +7,7 @@
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.24.4",
-    "sharp": "0.35.4"
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
@@ -24,6 +24,8 @@
     "test": "npm run test:security",
     "start:test": "node --import tsx src/index.ts",
     "test:b2b": "node tests/run-wholesale.mjs",
-    "test:catalog": "node tests/run-catalog.mjs"
+    "test:catalog": "node tests/run-catalog.mjs",
+    "test:transactions": "node --import tsx --test tests/transaction.test.ts",
+    "test:images": "node --import tsx --test tests/product-image-content.test.ts"
   }
 }

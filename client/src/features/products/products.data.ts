@@ -220,7 +220,7 @@ export function productNameForVariant(name: string, variant: Pick<ShopProductVar
   const baseSize = extractSizeFromProductName(name);
   if (!variant?.size || !baseSize) return name;
   const escaped = baseSize.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
-  return name.replace(new RegExp(escaped, "i"), variant.size);
+  return name.replace(new RegExp(escaped, "i"), () => variant.size!);
 }
 
 export function variantLabel(variant: ShopProductVariant) {

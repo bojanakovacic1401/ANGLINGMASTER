@@ -1,7 +1,8 @@
 import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
-import sharp from "sharp";
+import { encodeProductImage } from "./productImageContent";
+import { ImageContentError } from "../../Domain/errors/ImageContentError";
 import { env } from "../../config/env";
 import {
     FinalizedProductImage,
@@ -51,7 +52,7 @@ export class LocalStorageProvider implements IStorageProvider {
         const extension = CONTENT_TYPE_EXTENSIONS[input.contentType];
 
         if (!extension) {
-            throw new Error("Unsupported product image content type.");
+            throw new ImageContentError("Unsupported product image content type.");
         }
 
         if (!Number.isInteger(input.contentLength) || input.contentLength < 1 || input.contentLength > env.PRODUCT_IMAGE_MAX_BYTES) {
@@ -80,20 +81,20 @@ export class LocalStorageProvider implements IStorageProvider {
         bytes: Buffer;
     }): Promise<void> {
         if (!/^[0-9a-f-]{36}$/i.test(input.uploadId)) {
-            throw new Error("Invalid local upload id.");
+            throw new ImageContentError("Invalid local upload id.");
         }
 
         const extension = CONTENT_TYPE_EXTENSIONS[input.contentType];
         if (!extension) {
-            throw new Error("Unsupported product image content type.");
+            throw new ImageContentError("Unsupported product image content type.");
         }
 
         if (!Buffer.isBuffer(input.bytes) || input.bytes.byteLength < 1 || input.bytes.byteLength > env.PRODUCT_IMAGE_MAX_BYTES) {
-            throw new Error("Invalid product image body.");
+            throw new ImageContentError("Invalid product image body.");
         }
 
         if (!matchesMagicBytes(input.contentType, input.bytes.subarray(0, 32))) {
-            throw new Error("Uploaded file content does not match its image type.");
+            throw new ImageContentError("Uploaded file content does not match its image type.");
         }
 
         const tempKey = `tmp/product-images/${input.uploadId}.${extension}`;
@@ -103,84 +104,24 @@ export class LocalStorageProvider implements IStorageProvider {
     }
 
     public async promoteProductImage(input: {
-        tempKey: string;
-        finalKey: string;
-        expectedContentType: string;
-        expectedContentLength: number;
+        tempKey: string; finalKey: string; expectedContentType: string; expectedContentLength: number;
     }): Promise<FinalizedProductImage> {
         const tempPath = this.resolveKey(input.tempKey, "tmp/product-images/");
         const finalPath = this.resolveKey(input.finalKey, "products/");
-
         try {
-            const sourceBytes = await fs.readFile(tempPath);
-            const contentLength = sourceBytes.byteLength;
-
-            if (contentLength !== input.expectedContentLength) {
-                throw new Error("Uploaded image size does not match the upload intent.");
+            let source: Buffer;
+            try { source = await fs.readFile(tempPath); }
+            catch (error) {
+                if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new ImageContentError("Temporary upload is missing. Request a new upload intent.", 409);
+                throw error;
             }
-
-            if (contentLength < 1 || contentLength > env.PRODUCT_IMAGE_MAX_BYTES) {
-                throw new Error("Uploaded image exceeds the configured size limit.");
-            }
-
-            if (!CONTENT_TYPE_EXTENSIONS[input.expectedContentType]) {
-                throw new Error("Uploaded image content type is not supported.");
-            }
-
-            if (!matchesMagicBytes(input.expectedContentType, sourceBytes.subarray(0, 32))) {
-                throw new Error("Uploaded file content does not match its image type.");
-            }
-
-            const decoder = sharp(sourceBytes, {
-                failOn: "error",
-                limitInputPixels: env.PRODUCT_IMAGE_MAX_PIXELS,
-                animated: false
-            });
-
-            const metadata = await decoder.metadata();
-            const width = metadata.width ?? 0;
-            const height = metadata.height ?? 0;
-            const pages = metadata.pages ?? 1;
-
-            if (!width || !height) {
-                throw new Error("Uploaded image dimensions could not be determined.");
-            }
-
-            if (pages > 1) {
-                throw new Error("Animated or multi-page product images are not allowed.");
-            }
-
-            if (
-                width > env.PRODUCT_IMAGE_MAX_WIDTH ||
-                height > env.PRODUCT_IMAGE_MAX_HEIGHT ||
-                width * height > env.PRODUCT_IMAGE_MAX_PIXELS
-            ) {
-                throw new Error("Uploaded image dimensions exceed the configured limit.");
-            }
-
-            const encoded = await sharp(sourceBytes, {
-                failOn: "error",
-                limitInputPixels: env.PRODUCT_IMAGE_MAX_PIXELS,
-                animated: false
-            })
-                .rotate()
-                .webp({ quality: env.PRODUCT_IMAGE_WEBP_QUALITY, effort: 4 })
-                .toBuffer({ resolveWithObject: true });
-
-            if (encoded.data.byteLength < 1 || encoded.data.byteLength > env.PRODUCT_IMAGE_MAX_BYTES) {
-                throw new Error("Re-encoded image exceeds the configured size limit.");
-            }
-
+            if (source.length !== input.expectedContentLength) throw new ImageContentError("Uploaded image size does not match the upload intent.");
+            const encoded = await encodeProductImage(source, input.expectedContentType);
             await fs.mkdir(path.dirname(finalPath), { recursive: true });
-            await fs.writeFile(finalPath, encoded.data, { flag: "wx" });
-
-            const apiBase = env.API_PUBLIC_URL.replace(/\/+$/, "");
-            return {
-                storageKey: input.finalKey,
-                publicUrl: `${apiBase}/uploads/${encodePublicKey(input.finalKey)}`,
-                contentType: "image/webp",
-                contentLength: encoded.data.byteLength
-            };
+            await fs.writeFile(finalPath, encoded, { flag: "wx" });
+            return { storageKey: input.finalKey,
+                publicUrl: `${env.API_PUBLIC_URL.replace(/\/+$/, "")}/uploads/${encodePublicKey(input.finalKey)}`,
+                contentType: "image/webp", contentLength: encoded.length };
         } finally {
             await fs.rm(tempPath, { force: true }).catch(() => undefined);
         }

@@ -1,3 +1,4 @@
+import { runTransaction } from "../transaction";
 import {
     Pool,
     ResultSetHeader,
@@ -235,7 +236,7 @@ export class UserRepository implements IUserRepository {
                  email_verified_at,
                  CURRENT_TIMESTAMP
              )
-             WHERE user_id = ?`,
+             WHERE user_id = ? AND is_active = TRUE`,
             [id]
         );
 
@@ -245,16 +246,20 @@ export class UserRepository implements IUserRepository {
     public async deactivate(
         id: number
     ): Promise<boolean> {
-        const [result] = await this.db.query<ResultSetHeader>(
-            `UPDATE users
-             SET is_active = FALSE,
-                 deactivated_at = CURRENT_TIMESTAMP
-             WHERE user_id = ?
-               AND is_active = TRUE`,
-            [id]
-        );
-
-        return result.affectedRows === 1;
+        return runTransaction(this.db, async connection => {
+            const [rows] = await connection.query<RowDataPacket[]>(
+                "SELECT user_id FROM users WHERE user_id = ? AND is_active = TRUE FOR UPDATE", [id]);
+            if (!rows.length) return false;
+            await connection.query(`UPDATE users SET is_active = FALSE, deactivated_at = CURRENT_TIMESTAMP,
+                auth_version = auth_version + 1 WHERE user_id = ?`, [id]);
+            await connection.query("UPDATE account_tokens SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL", [id]);
+            await connection.query("UPDATE email_change_requests SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL", [id]);
+            await connection.query("UPDATE b2b_invitations SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL", [id]);
+            await connection.query("DELETE FROM admin_email_login_codes WHERE user_id = ?", [id]);
+            await connection.query(`UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP),
+                revoked_reason = 'account_deactivated' WHERE user_id = ? AND revoked_at IS NULL`, [id]);
+            return true;
+        });
     }
 
     public async beginMfaSetup(expected: User, encryptedSecret: string): Promise<boolean> {

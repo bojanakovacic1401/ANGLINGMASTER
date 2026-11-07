@@ -91,7 +91,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   );
   const calculatedShipping = isWholesale ? Number(user!.wholesale!.shippingCost) : calculatePostaCcCodShipping(subtotal, totalWeightGrams);
   const shipping = calculatedShipping ?? 0;
-  const shippingUnavailable = subtotal > 0 && calculatedShipping === null;
+  const shippingUnavailable = cartProducts.length > 0 && calculatedShipping === null;
   const hasPackProblem = cartProducts.some(line => isWholesale
     ? !line.pack || !line.product.wholesale?.enabled || line.pack.size !== line.product.wholesale.packSize || !line.product.wholesale.allowedVariantIds.includes(line.variantId) || (line.product.wholesale.mode !== "both" && line.pack.mode !== line.product.wholesale.mode)
     : Boolean(line.pack));
@@ -100,7 +100,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
   ), [cartProducts, hasPackProblem]);
 
   useEffect(() => {
-    if (!isCheckoutRoute || completedOrder || cartLoading || cartError || missingItems.length) return;
+    if (!isCheckoutRoute || completedOrder || submitting || submittingRef.current || cartLoading || cartError || missingItems.length) return;
     const state = useCheckoutStore.getState();
     if (!state.scopeReady) return;
 
@@ -108,7 +108,7 @@ export function CheckoutFlowPage({ initialStep = 1 }: { initialStep?: number }) 
     if (validationError) {
       navigate("/korpa", { replace: true });
     }
-  }, [cartError, cartLoading, completedOrder, hasStockProblem, isCheckoutRoute, items.length, missingItems.length, navigate, subtotal, totalWeightGrams, isWholesale]);
+  }, [cartError, cartLoading, completedOrder, submitting, hasStockProblem, isCheckoutRoute, items.length, missingItems.length, navigate, subtotal, totalWeightGrams, isWholesale]);
 
   const prepareCheckout = () => {
     setSubmitError(null);

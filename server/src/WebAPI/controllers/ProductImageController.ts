@@ -49,12 +49,14 @@ export class ProductImageController {
                 throw new HttpError(400, "Product ids are required.");
             }
 
-            const ids = Array.from(new Set(
-                rawIds
-                    .split(",")
-                    .map((value) => Number(value.trim()))
-                    .filter((value) => Number.isInteger(value) && value > 0)
-            ));
+            const parts = rawIds.split(",");
+            // Whitespace around decimal components is accepted for compatibility;
+            // coercible numeric forms and dropped malformed members are not.
+            if (parts.some(part => !/^[0-9]+$/.test(part.trim()) ||
+                !Number.isSafeInteger(Number(part.trim())) || Number(part.trim()) < 1 || Number(part.trim()) > 4_294_967_295)) {
+                throw new HttpError(400, "Every product id must be a positive decimal integer.");
+            }
+            const ids = [...new Set(parts.map(part => Number(part.trim())))];
 
             if (ids.length === 0 || ids.length > 100) {
                 throw new HttpError(400, "Between 1 and 100 product ids are required.");

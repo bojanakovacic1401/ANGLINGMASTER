@@ -26,7 +26,7 @@ function baseCodPackageMinor(weightGrams: number): bigint {
 }
 
 export function calculatePostaCcCodShippingMinor(subtotalMinor: bigint, weightGrams: number): bigint {
-    if (subtotalMinor <= 0n) return 0n;
+    if (subtotalMinor < 0n) throw new HttpError(409, "Invalid parcel value.");
     if (subtotalMinor > MAX_DECLARED_VALUE_MINOR) {
         throw new HttpError(409, "Pošta Srbije CC/otkupni paket supports a declared value up to 50,000 RSD.");
     }
@@ -35,6 +35,7 @@ export function calculatePostaCcCodShippingMinor(subtotalMinor: bigint, weightGr
     // Free shipping changes what the buyer pays; it does not expand the
     // carrier limits for weight or declared value.
     const base = baseCodPackageMinor(weightGrams);
+    if (subtotalMinor === 0n) return 0n;
     if (subtotalMinor >= POSTA_CC_FREE_SHIPPING_THRESHOLD_MINOR) return 0n;
 
     const declaredValueFee = subtotalMinor <= 650_000n ? 65n * RSD : percentOneCeil(subtotalMinor);

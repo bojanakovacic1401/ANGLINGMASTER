@@ -31,6 +31,11 @@ export function AccountDetailsPage() {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [profileState, setProfileState] = useState<"loading" | "ready" | "error">("loading");
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const dirtyFields = useRef(new Set<string>());
+  const profileAccount = useRef<number | null | undefined>(undefined);
+  const profileReady = useRef(false);
 
   const [mfaPassword, setMfaPassword] = useState("");
   const [mfaSetup, setMfaSetup] = useState<MfaSetupResponse | null>(null);
@@ -61,24 +66,32 @@ export function AccountDetailsPage() {
     const controller = new AbortController();
     let active = true;
 
-    // Account-bound forms must never survive a login/logout performed in a
-    // different tab. Clear both ordinary form state and MFA secrets first.
-    setStatus(null);
+    const accountChanged = profileAccount.current !== accountId;
+    profileReady.current = false;
+    setProfileState("loading");
     setError(null);
-    setLoading(false);
-    setMfaPassword("");
-    setMfaSetup(null);
-    setMfaCode("");
-    setMfaLoading(false);
-    setMfaError(null);
-    setCopiedSecret(false);
-    setShowRecoveryRegeneration(false);
-    setRecoveryPassword("");
-    setRecoveryMfaCode("");
-    setRecoveryLoading(false);
-    setRecoveryError(null);
-    setRegeneratedCodes([]);
-    setCopiedRecoveryCodes(false);
+    if (accountChanged) {
+      profileAccount.current = accountId;
+      dirtyFields.current.clear();
+      // Account-bound forms must never survive a login/logout performed in a
+      // different tab. Clear both ordinary form state and MFA secrets first.
+      setStatus(null);
+      setError(null);
+      setLoading(false);
+      setMfaPassword("");
+      setMfaSetup(null);
+      setMfaCode("");
+      setMfaLoading(false);
+      setMfaError(null);
+      setCopiedSecret(false);
+      setShowRecoveryRegeneration(false);
+      setRecoveryPassword("");
+      setRecoveryMfaCode("");
+      setRecoveryLoading(false);
+      setRecoveryError(null);
+      setRegeneratedCodes([]);
+      setCopiedRecoveryCodes(false);
+    }
 
     if (!accountId || !storedUser) {
       setName("");
@@ -100,10 +113,12 @@ export function AccountDetailsPage() {
 
     preserveRecoveryCodesOnLogoutRef.current = false;
     setRecoveryCodes([]);
-    setName(storedUser.name);
-    setLastname(storedUser.lastname);
-    setUsername(storedUser.username);
-    setAvatarUrl(storedUser.avatarUrl ?? "");
+    if (accountChanged) {
+      setName(storedUser.name);
+      setLastname(storedUser.lastname);
+      setUsername(storedUser.username);
+      setAvatarUrl(storedUser.avatarUrl ?? "");
+    }
 
     const expectedAccountId = accountId;
     void getProfileForAccount(expectedAccountId, controller.signal)
@@ -111,14 +126,17 @@ export function AccountDetailsPage() {
         if (!active || controller.signal.aborted) return;
         if (useAuthStore.getState().user?.id !== expectedAccountId) return;
         setUser(user);
-        setName(user.name);
-        setLastname(user.lastname);
-        setUsername(user.username);
-        setAvatarUrl(user.avatarUrl ?? "");
+        if (!dirtyFields.current.has("name")) setName(user.name);
+        if (!dirtyFields.current.has("lastname")) setLastname(user.lastname);
+        if (!dirtyFields.current.has("username")) setUsername(user.username);
+        if (!dirtyFields.current.has("avatarUrl")) setAvatarUrl(user.avatarUrl ?? "");
+        profileReady.current = true;
+        setProfileState("ready");
       })
       .catch((reason) => {
         if (!active || controller.signal.aborted) return;
         if (useAuthStore.getState().user?.id !== expectedAccountId) return;
+        setProfileState("error");
         setError(accountErrorMessage(reason));
       });
 
@@ -126,10 +144,11 @@ export function AccountDetailsPage() {
       active = false;
       controller.abort();
     };
-  }, [accountId, navigate, setUser]);
+  }, [accountId, navigate, setUser, profileAttempt]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (loading || !profileReady.current || profileAccount.current !== accountId) return;
     setLoading(true);
     setError(null);
     setStatus(null);
@@ -151,11 +170,16 @@ export function AccountDetailsPage() {
         return;
       }
       setUser(user);
+      setName(user.name);
+      setLastname(user.lastname);
+      setUsername(user.username);
+      setAvatarUrl(user.avatarUrl ?? "");
+      dirtyFields.current.clear();
       setStatus("Podaci su sačuvani.");
     } catch (reason) {
-      setError(accountErrorMessage(reason));
+      if (useAuthStore.getState().user?.id === expectedAccountId) setError(accountErrorMessage(reason));
     } finally {
-      setLoading(false);
+      if (useAuthStore.getState().user?.id === expectedAccountId) setLoading(false);
     }
   }
 
@@ -278,10 +302,10 @@ export function AccountDetailsPage() {
 
         <form onSubmit={submit} className="mx-auto max-w-3xl rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-soft dark:shadow-soft-dark sm:p-8">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="Ime" value={name} onChange={(e) => setName(e.target.value)} required />
-            <Input label="Prezime" value={lastname} onChange={(e) => setLastname(e.target.value)} required />
-            <Input label="Korisničko ime" value={username} onChange={(e) => setUsername(e.target.value)} required />
-            <Input label="Avatar URL" type="url" value={avatarUrl} onChange={(e) => setAvatarUrl(e.target.value)} placeholder="https://..." />
+            <Input label="Ime" value={name} disabled={loading} onChange={(e) => { dirtyFields.current.add("name"); setName(e.target.value); }} required />
+            <Input label="Prezime" value={lastname} disabled={loading} onChange={(e) => { dirtyFields.current.add("lastname"); setLastname(e.target.value); }} required />
+            <Input label="Korisničko ime" value={username} disabled={loading} onChange={(e) => { dirtyFields.current.add("username"); setUsername(e.target.value); }} required />
+            <Input label="Avatar URL" type="url" value={avatarUrl} disabled={loading} onChange={(e) => { dirtyFields.current.add("avatarUrl"); setAvatarUrl(e.target.value); }} placeholder="https://..." />
           </div>
           <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--text-muted)]">
             Email se zbog bezbednosti menja posebnim email-confirmation flow-om. Trenutni email:{" "}
@@ -289,8 +313,10 @@ export function AccountDetailsPage() {
           </div>
           {status ? <p className="mt-4 text-sm font-semibold text-emerald-500">{status}</p> : null}
           {error ? <p className="mt-4 text-sm font-semibold text-rose-500">{error}</p> : null}
+          {profileState === "loading" ? <p role="status" className="mt-4 text-sm">Učitavanje profila...</p> : null}
+          {profileState === "error" ? <button type="button" onClick={() => setProfileAttempt(n => n + 1)} className="mt-3 text-sm font-bold text-brand-500">Pokušaj ponovo</button> : null}
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button type="submit" disabled={loading}>{loading ? "Čuvanje..." : "Sačuvaj izmene"}</Button>
+            <Button type="submit" disabled={loading || profileState !== "ready"}>{loading ? "Čuvanje..." : "Sačuvaj izmene"}</Button>
             <Link to="/nalog" className="inline-flex h-11 items-center rounded-xl border border-[var(--border)] px-5 text-sm font-bold text-[var(--text)]">Nazad na nalog</Link>
           </div>
         </form>

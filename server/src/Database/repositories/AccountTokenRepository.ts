@@ -1,3 +1,4 @@
+import { runTransaction } from "../transaction";
 import { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { AccountTokenType } from "../../Domain/enums/AccountTokenType";
 import { AccountTokenRecord, IAccountTokenRepository } from "../../Domain/repositories/IAccountTokenRepository";
@@ -47,6 +48,28 @@ export class AccountTokenRepository implements IAccountTokenRepository {
         } finally {
             connection.release();
         }
+    }
+
+    public async confirmEmailVerification(tokenHash: string): Promise<boolean> {
+        const [candidates] = await this.db.query<TokenRow[]>(
+            "SELECT user_id FROM account_tokens WHERE token_hash = ? AND token_type = ? LIMIT 1",
+            [tokenHash, AccountTokenType.EMAIL_VERIFICATION]);
+        if (!candidates.length) return false;
+        const userId = candidates[0].user_id;
+        return runTransaction(this.db, async connection => {
+            const [users] = await connection.query<RowDataPacket[]>(
+                "SELECT user_id FROM users WHERE user_id = ? AND is_active = TRUE FOR UPDATE", [userId]);
+            if (!users.length) return false;
+            const [tokens] = await connection.query<TokenRow[]>(
+                `SELECT token_id FROM account_tokens WHERE token_hash = ? AND user_id = ?
+                 AND token_type = ? AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP FOR UPDATE`,
+                [tokenHash, userId, AccountTokenType.EMAIL_VERIFICATION]);
+            if (!tokens.length) return false;
+            await connection.query("UPDATE account_tokens SET used_at = CURRENT_TIMESTAMP WHERE token_id = ?", [tokens[0].token_id]);
+            const [updated] = await connection.query<ResultSetHeader>(
+                "UPDATE users SET email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP) WHERE user_id = ? AND is_active = TRUE", [userId]);
+            return updated.affectedRows === 1;
+        });
     }
 
     public async revokeActiveForUser(userId: number, tokenType: AccountTokenType): Promise<void> {

@@ -357,6 +357,9 @@ export class EmailService {
         refundId: number
     ): Promise<void> {
         const orderUrl = this.orderUrl(order);
+        const instructions = order.paymentMethod === "card"
+            ? "Vreme kada će sredstva biti vidljiva na kartici zavisi od banke izdavaoca kartice."
+            : "Ručni povraćaj sredstava je potvrđen. Za dodatne informacije obratite se našoj podršci.";
 
         await this.enqueue(
             EmailTemplate.ORDER_STATUS,
@@ -367,14 +370,14 @@ export class EmailService {
                 subject: `Povraćaj sredstava: ${order.orderNumber}`,
                 text:
                     `Povraćaj sredstava za porudžbinu ${order.orderNumber} je odobren.\n` +
-                    `Iznos: ${this.money(amount, order.currency)}` +
+                    `Iznos: ${this.money(amount, order.currency)}\n${instructions}` +
                     this.optionalTextLink(orderUrl),
                 html: this.layout(
                     "Povraćaj sredstava je odobren",
                     `
                     <p>Odobren je povraćaj sredstava za porudžbinu <strong>${this.escape(order.orderNumber)}</strong>.</p>
                     <p>Iznos povraćaja: <strong>${this.escape(this.money(amount, order.currency))}</strong></p>
-                    <p class="muted">Vreme kada će sredstva biti vidljiva na kartici zavisi od banke izdavaoca kartice.</p>
+                    <p class="muted">${this.escape(instructions)}</p>
                     ${this.optionalButton("Pregled porudžbine", orderUrl)}
                     ${this.guestOrderNote(order)}
                     `

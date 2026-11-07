@@ -16,9 +16,9 @@ function baseCodPackageRsd(weightGrams: number) {
 }
 
 export function calculatePostaCcCodShipping(subtotalRsd: number, weightGrams: number) {
-  if (subtotalRsd <= 0) return 0;
+  if (!Number.isFinite(subtotalRsd) || subtotalRsd < 0 || !Number.isInteger(weightGrams)) return null;
   if (weightGrams < 1 || weightGrams > POSTA_CC_MAX_WEIGHT_GRAMS || subtotalRsd > POSTA_CC_MAX_VALUE_RSD) return null;
-  if (subtotalRsd >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD) return 0;
+  if (subtotalRsd === 0 || subtotalRsd >= POSTA_CC_FREE_SHIPPING_THRESHOLD_RSD) return 0;
 
   const base = baseCodPackageRsd(weightGrams);
   const declaredValueFee = subtotalRsd <= 6_500 ? 65 : onePercentCeilRsd(subtotalRsd);

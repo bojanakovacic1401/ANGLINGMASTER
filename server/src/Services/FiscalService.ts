@@ -141,7 +141,7 @@ export class FiscalService {
             );
         }
 
-        await enqueueFiscalSaleJob(this.db, orderId);
+        await enqueueFiscalSaleJob(this.db, orderId, { manualRetry: true });
     }
 
     public async retryRefund(
@@ -195,7 +195,7 @@ export class FiscalService {
             );
         }
 
-        await enqueueFiscalRefundJob(this.db, orderId, refundId);
+        await enqueueFiscalRefundJob(this.db, orderId, refundId, { manualRetry: true });
     }
 
     public async processPendingJobs(limit = 10): Promise<number> {

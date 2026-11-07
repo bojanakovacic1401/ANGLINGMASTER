@@ -366,7 +366,7 @@ export class OrderService {
                     selectedStock = variant.stock;
                     const baseSizePattern = /\b\d+(?:[.,]\d+)?\s*mm\b/i;
                     const sizedName = variant.size_label && baseSizePattern.test(product.product_name)
-                        ? product.product_name.replace(baseSizePattern, variant.size_label)
+                        ? product.product_name.replace(baseSizePattern, () => variant.size_label!)
                         : product.product_name;
                     const extraLabel = [variant.aroma, variant.package_label].filter(Boolean).join(" · ");
                     selectedName = extraLabel ? `${sizedName} – ${extraLabel}` : sizedName;

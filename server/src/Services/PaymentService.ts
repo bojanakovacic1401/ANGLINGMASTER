@@ -1,3 +1,4 @@
+import { runTransaction } from "../Database/transaction";
 import {
     createHmac,
     randomUUID
@@ -155,79 +156,47 @@ export class PaymentService {
         await this.startPaymentReservationWindow(orderId);
         await this.ensureActiveReservation(orderId);
 
-        const byKey = await this.payments.findByIdempotencyKey(
-            idempotencyKey
-        );
-
-        if (byKey) {
-            if (byKey.orderId !== orderId) {
-                throw new HttpError(
-                    409,
-                    "Idempotency key is already used for another order."
-                );
+        const leaseToken = randomUUID();
+        const selected = await runTransaction(this.db, async connection => {
+            // All paths deciding whether to create a pending payment serialize
+            // on the order. No provider call is made while this lock is held.
+            const [locked] = await connection.query<RowDataPacket[]>(
+                "SELECT order_id, user_id, status, payment_status FROM orders WHERE order_id = ? FOR UPDATE", [orderId]);
+            if (!locked.length || (!isAdmin && locked[0].user_id !== requesterUserId)) throw new HttpError(404, "Order not found.");
+            if (locked[0].status === OrderStatus.CANCELLED) throw new HttpError(409, "Cancelled order cannot start a payment.");
+            const [keys] = await connection.query<RowDataPacket[]>(
+                "SELECT * FROM payments WHERE idempotency_key = ? LIMIT 1 FOR UPDATE", [idempotencyKey]);
+            if (keys.length && keys[0].order_id !== orderId) throw new HttpError(409, "Idempotency key is already used for another order.");
+            let row = keys[0];
+            if (!row) {
+                const [latest] = await connection.query<RowDataPacket[]>(
+                    "SELECT * FROM payments WHERE order_id = ? AND status IN ('paid', 'pending') ORDER BY payment_id DESC LIMIT 1 FOR UPDATE", [orderId]);
+                row = latest[0];
             }
-
-            return this.resumeExistingPayment(order, byKey);
-        }
-
-        const latest = await this.payments.findByOrderId(orderId);
-
-        if (latest?.status === PaymentStatus.PAID) {
-            return {
-                payment: this.toView(latest),
-                checkout: null
-            };
-        }
-
-        if (latest?.status === PaymentStatus.PENDING) {
-            return this.resumeExistingPayment(order, latest);
-        }
-
-        let payment: PaymentRecord;
-
-        try {
-            payment = await this.payments.create({
-                orderId,
-                provider: this.gateway.name,
-                idempotencyKey,
-                amount: order.totalAmount,
-                currency: order.currency,
-                status: PaymentStatus.PENDING
-            });
-        } catch (error) {
-            if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
-                const raced = await this.payments.findByIdempotencyKey(
-                    idempotencyKey
-                );
-
-                if (raced && raced.orderId === orderId) {
-                    return this.resumeExistingPayment(order, raced);
-                }
+            if (!row) {
+                const [created] = await connection.query<ResultSetHeader>(
+                    `INSERT INTO payments (order_id, provider, idempotency_key, amount, currency, status)
+                     VALUES (?, ?, ?, ?, ?, 'pending')`, [orderId, this.gateway.name, idempotencyKey, order.totalAmount, order.currency]);
+                row = { payment_id: created.insertId, status: 'pending', checkout_json: null } as RowDataPacket;
             }
-
-            throw error;
+            if (row.status !== PaymentStatus.PENDING || this.parseCheckout(row.checkout_json)) return { id: Number(row.payment_id), initialize: false };
+            const [lease] = await connection.query<ResultSetHeader>(
+                `UPDATE payments SET initialization_token = ?, initialization_expires_at = DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 1 MINUTE),
+                    provider_order_reference = COALESCE(provider_order_reference, ?)
+                 WHERE payment_id = ? AND (initialization_token IS NULL OR initialization_expires_at IS NULL OR initialization_expires_at <= CURRENT_TIMESTAMP)`,
+                [leaseToken, `AM-${orderId}-${row.payment_id}`, row.payment_id]);
+            if (lease.affectedRows !== 1) throw new HttpError(409, "Payment checkout is being initialized. Retry with the same Idempotency-Key.");
+            await connection.query("UPDATE orders SET payment_status = 'pending' WHERE order_id = ? AND payment_status <> 'paid'", [orderId]);
+            return { id: Number(row.payment_id), initialize: true };
+        });
+        const payment = await this.payments.findById(selected.id);
+        if (!payment) throw new Error("Payment could not be reloaded.");
+        try { return await this.resumeExistingPayment(order, payment); }
+        finally {
+            if (selected.initialize) await this.db.query(
+                "UPDATE payments SET initialization_token = NULL, initialization_expires_at = NULL WHERE payment_id = ? AND initialization_token = ?",
+                [selected.id, leaseToken]);
         }
-
-        const providerOrderReference =
-            this.buildProviderOrderReference(payment);
-
-        await this.payments.setProviderOrderReference(
-            payment.paymentId,
-            providerOrderReference
-        );
-
-        const refreshed = await this.payments.findById(payment.paymentId);
-
-        if (!refreshed) {
-            throw new Error("Payment could not be reloaded.");
-        }
-
-        await this.orders.updatePaymentStatus(
-            orderId,
-            PaymentStatus.PENDING
-        );
-
-        return this.initializeProviderPayment(order, refreshed);
     }
 
     public async getPaymentForOrder(

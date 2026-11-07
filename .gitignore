@@ -3,3 +3,9 @@ dist/
 .env
 *.log
 /AnglingMaster.sql
+
+# Local QA reports
+/qa-results/
+
+# Generated frontend deployment build and runtime uploads
+/server/public/

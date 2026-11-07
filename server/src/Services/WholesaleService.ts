@@ -1,3 +1,4 @@
+import { runTransaction } from "../Database/transaction";
 import { randomBytes, randomUUID, createHash } from "crypto";
 import bcrypt from "bcryptjs";
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
@@ -82,56 +83,55 @@ export class WholesaleService {
         const address = text(input.address, "adresa", 255), city = text(input.city, "grad", 120);
         const postalCode = text(input.postalCode, "poštanski broj", 20), phone = text(input.phone, "telefon", 30);
         const shippingCost = money(input.shippingCost, true);
-        const connection = await this.db.getConnection();
         try {
-            await connection.beginTransaction();
-            const editing = targetUserId !== undefined;
-            const [users] = await connection.query<RowDataPacket[]>(editing
-                ? "SELECT user_id, role, is_active, email FROM users WHERE user_id = ? LIMIT 1 FOR UPDATE"
-                : "SELECT user_id, role, is_active FROM users WHERE email = ? LIMIT 1 FOR UPDATE", [editing ? targetUserId : email]);
-            let userId = users[0]?.user_id as number | undefined;
-            if (editing && !userId) throw new HttpError(404, "B2B nalog nije pronađen.");
-            const created = !userId;
-            if (users[0] && (users[0].role !== "user" || !Boolean(users[0].is_active))) throw new HttpError(409, "B2B pristup se dodeljuje aktivnom korisniku bez administratorskih prava.");
-            let emailChanged = false;
-            if (editing) {
-                const [accounts] = await connection.query<RowDataPacket[]>("SELECT user_id FROM b2b_accounts WHERE user_id = ? FOR UPDATE", [userId]);
-                if (!accounts[0]) throw new HttpError(404, "B2B nalog nije pronađen.");
-                const [taken] = await connection.query<RowDataPacket[]>("SELECT user_id FROM users WHERE email = ? AND user_id <> ? LIMIT 1", [email, userId]);
-                if (taken.length) throw new HttpError(409, "Ovaj email već koristi drugi nalog. Unesite slobodan email.");
-                emailChanged = String(users[0].email).toLowerCase() !== email;
-                await connection.query(`UPDATE users SET name = ?, lastname = ?, email = ?${emailChanged ? ", email_verified_at = NULL, auth_version = auth_version + 1" : ""} WHERE user_id = ?`, [name, lastname, email, userId]);
-                if (emailChanged) {
-                    await connection.query("UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP), revoked_reason = 'b2b_email_changed' WHERE user_id = ? AND revoked_at IS NULL", [userId]);
-                    await connection.query("UPDATE account_tokens SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL", [userId]);
-                    await connection.query("UPDATE email_change_requests SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL", [userId]);
+            return await runTransaction(this.db, async connection => {
+                const editing = targetUserId !== undefined;
+                const [users] = await connection.query<RowDataPacket[]>(editing
+                    ? "SELECT user_id, role, is_active, email FROM users WHERE user_id = ? LIMIT 1 FOR UPDATE"
+                    : "SELECT user_id, role, is_active FROM users WHERE email = ? LIMIT 1 FOR UPDATE", [editing ? targetUserId : email]);
+                let userId = users[0]?.user_id as number | undefined;
+                if (editing && !userId) throw new HttpError(404, "B2B nalog nije pronađen.");
+                const created = !userId;
+                if (users[0] && (users[0].role !== "user" || !Boolean(users[0].is_active))) throw new HttpError(409, "B2B pristup se dodeljuje aktivnom korisniku bez administratorskih prava.");
+                let emailChanged = false;
+                if (editing) {
+                    const [accounts] = await connection.query<RowDataPacket[]>("SELECT user_id FROM b2b_accounts WHERE user_id = ? FOR UPDATE", [userId]);
+                    if (!accounts[0]) throw new HttpError(404, "B2B nalog nije pronađen.");
+                    const [taken] = await connection.query<RowDataPacket[]>("SELECT user_id FROM users WHERE email = ? AND user_id <> ? LIMIT 1", [email, userId]);
+                    if (taken.length) throw new HttpError(409, "Ovaj email već koristi drugi nalog. Unesite slobodan email.");
+                    emailChanged = String(users[0].email).toLowerCase() !== email;
+                    await connection.query(`UPDATE users SET name = ?, lastname = ?, email = ?${emailChanged ? ", email_verified_at = NULL, auth_version = auth_version + 1" : ""} WHERE user_id = ?`, [name, lastname, email, userId]);
+                    if (emailChanged) {
+                        await connection.query("UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP), revoked_reason = 'b2b_email_changed' WHERE user_id = ? AND revoked_at IS NULL", [userId]);
+                        await connection.query("UPDATE account_tokens SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL", [userId]);
+                        await connection.query("UPDATE email_change_requests SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL", [userId]);
+                    }
                 }
-            }
-            if (!userId) {
-                const passwordHash = await bcrypt.hash(randomBytes(48).toString("base64url"), 12);
-                const [insert] = await connection.query<ResultSetHeader>(
-                    "INSERT INTO users (name, lastname, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, 'user')",
-                    [name, lastname, `b2b_${randomUUID().replaceAll("-", "").slice(0, 24)}`, email, passwordHash]);
-                userId = insert.insertId;
-            }
-            await connection.query(
-                `INSERT INTO b2b_accounts (user_id, company_name, pib, registration_number, address, city, postal_code, phone, shipping_cost, approved_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE company_name = VALUES(company_name), pib = VALUES(pib), registration_number = VALUES(registration_number),
-                    address = VALUES(address), city = VALUES(city), postal_code = VALUES(postal_code), phone = VALUES(phone),
-                    shipping_cost = VALUES(shipping_cost), ${editing ? "" : "is_active = TRUE,"} approved_by = VALUES(approved_by)`,
-                [userId, companyName, pib, registrationNumber, address, city, postalCode, phone, shippingCost, actor]);
-            if (created || emailChanged) await this.invite(connection, userId, email);
-            await connection.commit();
-            return { userId, created, invitationSent: created || emailChanged };
+                if (!userId) {
+                    const passwordHash = await bcrypt.hash(randomBytes(48).toString("base64url"), 12);
+                    const [insert] = await connection.query<ResultSetHeader>(
+                        "INSERT INTO users (name, lastname, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, 'user')",
+                        [name, lastname, `b2b_${randomUUID().replaceAll("-", "").slice(0, 24)}`, email, passwordHash]);
+                    userId = insert.insertId;
+                }
+                await connection.query(
+                    `INSERT INTO b2b_accounts (user_id, company_name, pib, registration_number, address, city, postal_code, phone, shipping_cost, approved_by)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE company_name = VALUES(company_name), pib = VALUES(pib), registration_number = VALUES(registration_number),
+                        address = VALUES(address), city = VALUES(city), postal_code = VALUES(postal_code), phone = VALUES(phone),
+                        shipping_cost = VALUES(shipping_cost), ${editing ? "" : "is_active = TRUE,"} approved_by = VALUES(approved_by)`,
+                    [userId, companyName, pib, registrationNumber, address, city, postalCode, phone, shippingCost, actor]);
+                if (created || emailChanged) await this.invite(connection, userId, email);
+                return { userId: userId!, created, invitationSent: created || emailChanged };
+            });
         } catch (error) {
-            await connection.rollback();
             if ((error as { code?: string }).code === "ER_DUP_ENTRY") throw new HttpError(409, targetUserId === undefined
                 ? "Nalog je upravo promenjen. Osvežite spisak i pokušajte ponovo."
                 : "Ovaj email već koristi drugi nalog. Unesite slobodan email.");
             throw error;
-        } finally { connection.release(); }
+        }
     }
+
     public async setActive(userId: number, active: boolean): Promise<void> {
         const connection = await this.db.getConnection();
         try {

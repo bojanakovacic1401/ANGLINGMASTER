@@ -31,7 +31,13 @@ export function createWholesaleAdminRoutes(service: WholesaleService): Router {
     const router = Router();
     router.use(requireAuth, requireAdmin);
     router.get("/accounts", wrap(async (req, res) => {
-        const page = req.query.page === undefined ? 1 : id(req.query.page);
+        const keys = Object.keys(req.query);
+        const raw = req.query.page;
+        if (keys.some(key => key !== "page") || (raw !== undefined && (typeof raw !== "string" || !/^[0-9]+$/.test(raw)))) {
+            throw new HttpError(400, "Only a single decimal page query is supported.");
+        }
+        const page = raw === undefined ? 1 : Number(raw);
+        if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) throw new HttpError(400, "Invalid page.");
         res.json({ accounts: await service.listAccounts(page), page });
     }));
     router.post("/accounts", wrap(async (req, res) => {

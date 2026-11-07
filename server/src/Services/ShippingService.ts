@@ -1,3 +1,4 @@
+import { runTransaction } from "../Database/transaction";
 import {
     Pool,
     ResultSetHeader,
@@ -165,206 +166,206 @@ export class ShippingService {
             ? ShipmentStatus.IN_TRANSIT
             : ShipmentStatus.LABEL_CREATED;
 
-        const connection = await this.db.getConnection();
         let shipmentId = 0;
         let createdEventId = 0;
         let createdNew = false;
 
         try {
-            await connection.beginTransaction();
+            await runTransaction(this.db, async connection => {
+                shipmentId = 0;
+                createdEventId = 0;
+                createdNew = false;
 
-            const [lockedOrders] = await connection.query<LockedOrderRow[]>(
-                `
-                SELECT
-                    order_id,
-                    order_number,
-                    user_id,
-                    customer_name,
-                    customer_phone,
-                    address_line,
-                    city,
-                    postal_code,
-                    country_code,
-                    total_amount,
-                    currency,
-                    status,
-                    payment_status,
-                    payment_method,
-                    shipping_method
-                FROM orders
-                WHERE order_id = ?
-                FOR UPDATE
-                `,
-                [orderId]
-            );
+                const [lockedOrders] = await connection.query<LockedOrderRow[]>(
+                    `
+                    SELECT
+                        order_id,
+                        order_number,
+                        user_id,
+                        customer_name,
+                        customer_phone,
+                        address_line,
+                        city,
+                        postal_code,
+                        country_code,
+                        total_amount,
+                        currency,
+                        status,
+                        payment_status,
+                        payment_method,
+                        shipping_method
+                    FROM orders
+                    WHERE order_id = ?
+                    FOR UPDATE
+                    `,
+                    [orderId]
+                );
 
-            if (lockedOrders.length === 0) {
-                throw new HttpError(404, "Order not found.");
-            }
+                if (lockedOrders.length === 0) {
+                    throw new HttpError(404, "Order not found.");
+                }
 
-            const lockedOrder = lockedOrders[0];
-            this.assertOrderCanHaveShipment(
-                lockedOrder.shipping_method,
-                lockedOrder.status
-            );
-            this.assertPaymentAllowsShipment(
-                lockedOrder.payment_method,
-                lockedOrder.payment_status
-            );
+                const lockedOrder = lockedOrders[0];
+                const [idempotentRows] = await connection.query<ShipmentIdempotencyRow[]>(
+                    `
+                    SELECT shipment_id, order_id
+                    FROM shipments
+                    WHERE idempotency_key = ?
+                    LIMIT 1 FOR UPDATE
+                    `,
+                    [idempotencyKey]
+                );
 
-            const [idempotentRows] = await connection.query<ShipmentIdempotencyRow[]>(
-                `
-                SELECT shipment_id, order_id
-                FROM shipments
-                WHERE idempotency_key = ?
-                LIMIT 1
-                `,
-                [idempotencyKey]
-            );
+                if (idempotentRows.length > 0) {
+                    if (idempotentRows[0].order_id !== orderId) {
+                        throw new HttpError(
+                            409,
+                            "Idempotency key was already used for another order."
+                        );
+                    }
 
-            if (idempotentRows.length > 0) {
-                if (idempotentRows[0].order_id !== orderId) {
+                    shipmentId = idempotentRows[0].shipment_id;
+                    return;
+                }
+
+                this.assertOrderCanHaveShipment(
+                    lockedOrder.shipping_method,
+                    lockedOrder.status
+                );
+                this.assertPaymentAllowsShipment(
+                    lockedOrder.payment_method,
+                    lockedOrder.payment_status
+                );
+
+                const [currentRows] = await connection.query<IdRow[]>(
+                    `
+                    SELECT shipment_id
+                    FROM shipments
+                    WHERE order_id = ?
+                      AND is_current = TRUE
+                    LIMIT 1
+                    FOR UPDATE
+                    `,
+                    [orderId]
+                );
+
+                if (currentRows.length > 0) {
                     throw new HttpError(
                         409,
-                        "Idempotency key was already used for another order."
+                        "Order already has a current shipment."
                     );
                 }
 
-                shipmentId = idempotentRows[0].shipment_id;
-                await connection.commit();
-                return this.getShipmentWithEvents(shipmentId);
-            }
+                const occurredAt = new Date();
 
-            const [currentRows] = await connection.query<IdRow[]>(
-                `
-                SELECT shipment_id
-                FROM shipments
-                WHERE order_id = ?
-                  AND is_current = TRUE
-                LIMIT 1
-                FOR UPDATE
-                `,
-                [orderId]
-            );
-
-            if (currentRows.length > 0) {
-                throw new HttpError(
-                    409,
-                    "Order already has a current shipment."
+                const [result] = await connection.query<ResultSetHeader>(
+                    `
+                    INSERT INTO shipments
+                    (
+                        order_id,
+                        provider,
+                        provider_shipment_id,
+                        idempotency_key,
+                        carrier,
+                        tracking_number,
+                        tracking_url,
+                        cash_on_delivery_amount,
+                        currency,
+                        status,
+                        is_current,
+                        last_event_at,
+                        shipped_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, TRUE, ?, ?)
+                    `,
+                    [
+                        orderId,
+                        this.shippingProvider.name,
+                        providerShipment.providerShipmentId,
+                        idempotencyKey,
+                        providerShipment.carrier,
+                        providerShipment.trackingNumber,
+                        providerShipment.trackingUrl,
+                        cashOnDeliveryAmount,
+                        initialStatus,
+                        occurredAt,
+                        initialStatus === ShipmentStatus.IN_TRANSIT ? occurredAt : null
+                    ]
                 );
-            }
 
-            const occurredAt = new Date();
+                shipmentId = result.insertId;
+                createdNew = true;
 
-            const [result] = await connection.query<ResultSetHeader>(
-                `
-                INSERT INTO shipments
-                (
-                    order_id,
-                    provider,
-                    provider_shipment_id,
-                    idempotency_key,
-                    carrier,
-                    tracking_number,
-                    tracking_url,
-                    cash_on_delivery_amount,
-                    currency,
-                    status,
-                    is_current,
-                    last_event_at,
-                    shipped_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RSD', ?, TRUE, ?, ?)
-                `,
-                [
-                    orderId,
-                    this.shippingProvider.name,
-                    providerShipment.providerShipmentId,
-                    idempotencyKey,
-                    providerShipment.carrier,
-                    providerShipment.trackingNumber,
-                    providerShipment.trackingUrl,
-                    cashOnDeliveryAmount,
-                    initialStatus,
-                    occurredAt,
-                    initialStatus === ShipmentStatus.IN_TRANSIT ? occurredAt : null
-                ]
-            );
+                const [eventResult] = await connection.query<ResultSetHeader>(
+                    `
+                    INSERT INTO shipment_events
+                    (
+                        shipment_id,
+                        idempotency_key,
+                        status,
+                        description,
+                        location,
+                        occurred_at
+                    )
+                    VALUES (?, ?, ?, ?, NULL, ?)
+                    `,
+                    [
+                        shipmentId,
+                        `shipment-created:${shipmentId}`,
+                        initialStatus,
+                        initialStatus === ShipmentStatus.IN_TRANSIT
+                            ? "Tracking number saved; parcel marked as sent."
+                            : "Shipment record created.",
+                        occurredAt
+                    ]
+                );
+                createdEventId = eventResult.insertId;
 
-            shipmentId = result.insertId;
-            createdNew = true;
+                await connection.query<ResultSetHeader>(
+                    `
+                    UPDATE orders
+                    SET
+                        status = CASE
+                            WHEN ? = ? THEN ?
+                            WHEN status = ? THEN ?
+                            ELSE status
+                        END,
+                        shipped_at = CASE
+                            WHEN ? = ? THEN COALESCE(shipped_at, ?)
+                            ELSE shipped_at
+                        END,
+                        carrier = ?,
+                        tracking_number = ?,
+                        tracking_url = ?
+                    WHERE order_id = ?
+                    `,
+                    [
+                        initialStatus,
+                        ShipmentStatus.IN_TRANSIT,
+                        OrderStatus.SHIPPED,
+                        OrderStatus.CONFIRMED,
+                        OrderStatus.PROCESSING,
+                        initialStatus,
+                        ShipmentStatus.IN_TRANSIT,
+                        occurredAt,
+                        providerShipment.carrier,
+                        providerShipment.trackingNumber,
+                        providerShipment.trackingUrl,
+                        orderId
+                    ]
+                );
 
-            const [eventResult] = await connection.query<ResultSetHeader>(
-                `
-                INSERT INTO shipment_events
-                (
-                    shipment_id,
-                    idempotency_key,
-                    status,
-                    description,
-                    location,
-                    occurred_at
-                )
-                VALUES (?, ?, ?, ?, NULL, ?)
-                `,
-                [
-                    shipmentId,
-                    `shipment-created:${shipmentId}`,
-                    initialStatus,
-                    initialStatus === ShipmentStatus.IN_TRANSIT
-                        ? "Tracking number saved; parcel marked as sent."
-                        : "Shipment record created.",
-                    occurredAt
-                ]
-            );
-            createdEventId = eventResult.insertId;
+                if (
+                    initialStatus === ShipmentStatus.IN_TRANSIT &&
+                    env.FISCAL_COD_SALE_TRIGGER === "dispatch" &&
+                    lockedOrder.payment_method === PaymentMethod.CASH &&
+                    lockedOrder.shipping_method === ShippingMethod.DELIVERY
+                ) {
+                    await enqueueFiscalSaleJob(connection, orderId);
+                }
 
-            await connection.query<ResultSetHeader>(
-                `
-                UPDATE orders
-                SET
-                    status = CASE
-                        WHEN ? = ? THEN ?
-                        WHEN status = ? THEN ?
-                        ELSE status
-                    END,
-                    shipped_at = CASE
-                        WHEN ? = ? THEN COALESCE(shipped_at, ?)
-                        ELSE shipped_at
-                    END,
-                    carrier = ?,
-                    tracking_number = ?,
-                    tracking_url = ?
-                WHERE order_id = ?
-                `,
-                [
-                    initialStatus,
-                    ShipmentStatus.IN_TRANSIT,
-                    OrderStatus.SHIPPED,
-                    OrderStatus.CONFIRMED,
-                    OrderStatus.PROCESSING,
-                    initialStatus,
-                    ShipmentStatus.IN_TRANSIT,
-                    occurredAt,
-                    providerShipment.carrier,
-                    providerShipment.trackingNumber,
-                    providerShipment.trackingUrl,
-                    orderId
-                ]
-            );
-
-            if (
-                initialStatus === ShipmentStatus.IN_TRANSIT &&
-                env.FISCAL_COD_SALE_TRIGGER === "dispatch" &&
-                lockedOrder.payment_method === PaymentMethod.CASH &&
-                lockedOrder.shipping_method === ShippingMethod.DELIVERY
-            ) {
-                await enqueueFiscalSaleJob(connection, orderId);
-            }
-
-            await connection.commit();
+            });
         } catch (error) {
-            await connection.rollback();
 
             if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
                 const duplicate = await this.findByCreateIdempotencyKey(
@@ -384,8 +385,6 @@ export class ShippingService {
             }
 
             throw error;
-        } finally {
-            connection.release();
         }
 
         const createdShipment = await this.getShipmentWithEvents(shipmentId);
@@ -469,251 +468,263 @@ export class ShippingService {
             return this.getShipmentWithEvents(shipmentId);
         }
 
-        const connection = await this.db.getConnection();
+        const [targets] = await this.db.query<(RowDataPacket & { order_id: number })[]>(
+            "SELECT order_id FROM shipments WHERE shipment_id = ?", [shipmentId]);
+        if (!targets.length) throw new HttpError(404, "Shipment not found.");
         let orderId = 0;
         let eventId = 0;
         let changed = false;
 
         try {
-            await connection.beginTransaction();
+            await runTransaction(this.db, async connection => {
+                orderId = targets[0].order_id;
+                eventId = 0;
+                changed = false;
 
-            const [shipmentRows] = await connection.query<LockedShipmentRow[]>(
-                `
-                SELECT
-                    shipment_id,
-                    order_id,
-                    status,
-                    is_current,
-                    created_at
-                FROM shipments
-                WHERE shipment_id = ?
-                FOR UPDATE
-                `,
-                [shipmentId]
-            );
-
-            if (shipmentRows.length === 0) {
-                throw new HttpError(404, "Shipment not found.");
-            }
-
-            const shipment = shipmentRows[0];
-            orderId = shipment.order_id;
-
-            const [orderRows] = await connection.query<LockedOrderRow[]>(
-                `
-                SELECT
-                    order_id,
-                    order_number,
-                    user_id,
-                    customer_name,
-                    customer_phone,
-                    address_line,
-                    city,
-                    postal_code,
-                    country_code,
-                    total_amount,
-                    currency,
-                    status,
-                    payment_status,
-                    payment_method,
-                    shipping_method
-                FROM orders
-                WHERE order_id = ?
-                FOR UPDATE
-                `,
-                [orderId]
-            );
-
-            if (orderRows.length === 0) {
-                throw new HttpError(404, "Order not found.");
-            }
-
-            if (orderRows[0].status === OrderStatus.CANCELLED) {
-                throw new HttpError(
-                    409,
-                    "Cancelled order cannot receive shipping updates."
-                );
-            }
-
-            if (!Boolean(shipment.is_current)) {
-                throw new HttpError(
-                    409,
-                    "Historical shipment cannot receive new status updates."
-                );
-            }
-
-            this.assertStatusTransition(shipment.status, status);
-
-            if (
-                occurredAt.getTime() <
-                shipment.created_at.getTime() - 5 * 60 * 1000
-            ) {
-                throw new HttpError(
-                    400,
-                    "Shipment event cannot be before shipment creation."
-                );
-            }
-
-            const [eventResult] = await connection.query<ResultSetHeader>(
-                `
-                INSERT INTO shipment_events
-                (
-                    shipment_id,
-                    idempotency_key,
-                    status,
-                    description,
-                    location,
-                    occurred_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?)
-                `,
-                [
-                    shipmentId,
-                    idempotencyKey,
-                    status,
-                    description,
-                    location,
-                    occurredAt
-                ]
-            );
-
-            eventId = eventResult.insertId;
-            changed = true;
-
-            const isTerminalInactive =
-                status === ShipmentStatus.CANCELLED ||
-                status === ShipmentStatus.RETURNED;
-
-            await connection.query<ResultSetHeader>(
-                `
-                UPDATE shipments
-                SET
-                    status = ?,
-                    is_current = ?,
-                    last_event_at = ?,
-                    shipped_at = CASE
-                        WHEN ? IN ('in_transit','out_for_delivery','delivered','exception','returned')
-                            THEN COALESCE(shipped_at, ?)
-                        ELSE shipped_at
-                    END,
-                    delivered_at = CASE
-                        WHEN ? = 'delivered' THEN COALESCE(delivered_at, ?)
-                        ELSE delivered_at
-                    END,
-                    cancelled_at = CASE
-                        WHEN ? = 'cancelled' THEN COALESCE(cancelled_at, ?)
-                        ELSE cancelled_at
-                    END
-                WHERE shipment_id = ?
-                `,
-                [
-                    status,
-                    !isTerminalInactive,
-                    occurredAt,
-                    status,
-                    occurredAt,
-                    status,
-                    occurredAt,
-                    status,
-                    occurredAt,
-                    shipmentId
-                ]
-            );
-
-            if (
-                status === ShipmentStatus.IN_TRANSIT ||
-                status === ShipmentStatus.OUT_FOR_DELIVERY ||
-                status === ShipmentStatus.EXCEPTION
-            ) {
-                await connection.query<ResultSetHeader>(
+                const [orderRows] = await connection.query<LockedOrderRow[]>(
                     `
-                    UPDATE orders
-                    SET
-                        status = ?,
-                        shipped_at = COALESCE(shipped_at, ?)
+                    SELECT
+                        order_id,
+                        order_number,
+                        user_id,
+                        customer_name,
+                        customer_phone,
+                        address_line,
+                        city,
+                        postal_code,
+                        country_code,
+                        total_amount,
+                        currency,
+                        status,
+                        payment_status,
+                        payment_method,
+                        shipping_method
+                    FROM orders
                     WHERE order_id = ?
-                      AND status <> ?
+                    FOR UPDATE
+                    `,
+                    [orderId]
+                );
+
+                if (orderRows.length === 0) {
+                    throw new HttpError(404, "Order not found.");
+                }
+
+                const [shipmentRows] = await connection.query<LockedShipmentRow[]>(
+                    `
+                    SELECT
+                        shipment_id,
+                        order_id,
+                        status,
+                        is_current,
+                        created_at
+                    FROM shipments
+                    WHERE shipment_id = ?
+                    FOR UPDATE
+                    `,
+                    [shipmentId]
+                );
+
+                if (shipmentRows.length === 0) {
+                    throw new HttpError(404, "Shipment not found.");
+                }
+
+                const shipment = shipmentRows[0];
+                orderId = shipment.order_id;
+
+                const [replays] = await connection.query<(RowDataPacket & { shipment_id: number })[]>(
+                    "SELECT shipment_id FROM shipment_events WHERE idempotency_key = ? LIMIT 1 FOR UPDATE", [idempotencyKey]);
+                if (replays.length) {
+                    if (replays[0].shipment_id !== shipmentId) throw new HttpError(409, "Idempotency key was already used for another shipment.");
+                    return;
+                }
+
+                if (orderRows[0].status === OrderStatus.CANCELLED) {
+                    throw new HttpError(
+                        409,
+                        "Cancelled order cannot receive shipping updates."
+                    );
+                }
+
+                if (!Boolean(shipment.is_current)) {
+                    throw new HttpError(
+                        409,
+                        "Historical shipment cannot receive new status updates."
+                    );
+                }
+
+                this.assertStatusTransition(shipment.status, status);
+
+                if (
+                    occurredAt.getTime() <
+                    shipment.created_at.getTime() - 5 * 60 * 1000
+                ) {
+                    throw new HttpError(
+                        400,
+                        "Shipment event cannot be before shipment creation."
+                    );
+                }
+
+                const [eventResult] = await connection.query<ResultSetHeader>(
+                    `
+                    INSERT INTO shipment_events
+                    (
+                        shipment_id,
+                        idempotency_key,
+                        status,
+                        description,
+                        location,
+                        occurred_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
                     `,
                     [
-                        OrderStatus.SHIPPED,
-                        occurredAt,
-                        orderId,
-                        OrderStatus.DELIVERED
+                        shipmentId,
+                        idempotencyKey,
+                        status,
+                        description,
+                        location,
+                        occurredAt
                     ]
                 );
-            } else if (status === ShipmentStatus.RETURNED) {
+
+                eventId = eventResult.insertId;
+                changed = true;
+
+                const isTerminalInactive =
+                    status === ShipmentStatus.CANCELLED ||
+                    status === ShipmentStatus.RETURNED;
+
                 await connection.query<ResultSetHeader>(
                     `
-                    UPDATE orders
+                    UPDATE shipments
                     SET
                         status = ?,
-                        shipped_at = COALESCE(shipped_at, ?),
-                        carrier = NULL,
-                        tracking_number = NULL,
-                        tracking_url = NULL
-                    WHERE order_id = ?
+                        is_current = ?,
+                        last_event_at = GREATEST(COALESCE(last_event_at, ?), ?),
+                        shipped_at = CASE
+                            WHEN ? IN ('in_transit','out_for_delivery','delivered','exception','returned')
+                                THEN COALESCE(shipped_at, ?)
+                            ELSE shipped_at
+                        END,
+                        delivered_at = CASE
+                            WHEN ? = 'delivered' THEN COALESCE(delivered_at, ?)
+                            ELSE delivered_at
+                        END,
+                        cancelled_at = CASE
+                            WHEN ? = 'cancelled' THEN COALESCE(cancelled_at, ?)
+                            ELSE cancelled_at
+                        END
+                    WHERE shipment_id = ?
                     `,
                     [
-                        OrderStatus.PROCESSING,
+                        status,
+                        !isTerminalInactive,
                         occurredAt,
-                        orderId
+                        occurredAt,
+                        status,
+                        occurredAt,
+                        status,
+                        occurredAt,
+                        status,
+                        occurredAt,
+                        shipmentId
                     ]
                 );
-            } else if (status === ShipmentStatus.DELIVERED) {
-                await connection.query<ResultSetHeader>(
-                    `
-                    UPDATE orders
-                    SET
-                        status = ?,
-                        shipped_at = COALESCE(shipped_at, ?),
-                        delivered_at = COALESCE(delivered_at, ?)
-                    WHERE order_id = ?
-                    `,
-                    [
-                        OrderStatus.DELIVERED,
-                        occurredAt,
-                        occurredAt,
-                        orderId
-                    ]
-                );
-            } else if (status === ShipmentStatus.CANCELLED) {
-                await connection.query<ResultSetHeader>(
-                    `
-                    UPDATE orders
-                    SET
-                        status = ?,
-                        carrier = NULL,
-                        tracking_number = NULL,
-                        tracking_url = NULL
-                    WHERE order_id = ?
-                    `,
-                    [OrderStatus.PROCESSING, orderId]
-                );
-            }
 
-            // COD fiscal timing is an explicit compliance/business setting.
-            // Different approved ESIR/accounting setups can require the sale to
-            // be queued at dispatch or only when delivery is confirmed. Never
-            // couple fiscalization to later carrier remittance. Queueing itself
-            // is idempotent per order.
-            const reachedCodFiscalTrigger =
-                env.FISCAL_COD_SALE_TRIGGER === "dispatch"
-                    ? status === ShipmentStatus.IN_TRANSIT ||
-                      status === ShipmentStatus.OUT_FOR_DELIVERY ||
-                      status === ShipmentStatus.DELIVERED
-                    : status === ShipmentStatus.DELIVERED;
+                if (
+                    status === ShipmentStatus.IN_TRANSIT ||
+                    status === ShipmentStatus.OUT_FOR_DELIVERY ||
+                    status === ShipmentStatus.EXCEPTION
+                ) {
+                    await connection.query<ResultSetHeader>(
+                        `
+                        UPDATE orders
+                        SET
+                            status = ?,
+                            shipped_at = COALESCE(shipped_at, ?)
+                        WHERE order_id = ?
+                          AND status <> ?
+                        `,
+                        [
+                            OrderStatus.SHIPPED,
+                            occurredAt,
+                            orderId,
+                            OrderStatus.DELIVERED
+                        ]
+                    );
+                } else if (status === ShipmentStatus.RETURNED) {
+                    await connection.query<ResultSetHeader>(
+                        `
+                        UPDATE orders
+                        SET
+                            status = ?,
+                            shipped_at = COALESCE(shipped_at, ?),
+                            carrier = NULL,
+                            tracking_number = NULL,
+                            tracking_url = NULL
+                        WHERE order_id = ?
+                        `,
+                        [
+                            OrderStatus.PROCESSING,
+                            occurredAt,
+                            orderId
+                        ]
+                    );
+                } else if (status === ShipmentStatus.DELIVERED) {
+                    await connection.query<ResultSetHeader>(
+                        `
+                        UPDATE orders
+                        SET
+                            status = ?,
+                            shipped_at = COALESCE(shipped_at, ?),
+                            delivered_at = COALESCE(delivered_at, ?)
+                        WHERE order_id = ?
+                        `,
+                        [
+                            OrderStatus.DELIVERED,
+                            occurredAt,
+                            occurredAt,
+                            orderId
+                        ]
+                    );
+                } else if (status === ShipmentStatus.CANCELLED) {
+                    await connection.query<ResultSetHeader>(
+                        `
+                        UPDATE orders
+                        SET
+                            status = ?,
+                            carrier = NULL,
+                            tracking_number = NULL,
+                            tracking_url = NULL
+                        WHERE order_id = ?
+                        `,
+                        [OrderStatus.PROCESSING, orderId]
+                    );
+                }
 
-            if (
-                reachedCodFiscalTrigger &&
-                orderRows[0].payment_method === PaymentMethod.CASH &&
-                orderRows[0].shipping_method === ShippingMethod.DELIVERY
-            ) {
-                await enqueueFiscalSaleJob(connection, orderId);
-            }
+                // COD fiscal timing is an explicit compliance/business setting.
+                // Different approved ESIR/accounting setups can require the sale to
+                // be queued at dispatch or only when delivery is confirmed. Never
+                // couple fiscalization to later carrier remittance. Queueing itself
+                // is idempotent per order.
+                const reachedCodFiscalTrigger =
+                    env.FISCAL_COD_SALE_TRIGGER === "dispatch"
+                        ? status === ShipmentStatus.IN_TRANSIT ||
+                          status === ShipmentStatus.OUT_FOR_DELIVERY ||
+                          status === ShipmentStatus.DELIVERED
+                        : status === ShipmentStatus.DELIVERED;
 
-            await connection.commit();
+                if (
+                    reachedCodFiscalTrigger &&
+                    orderRows[0].payment_method === PaymentMethod.CASH &&
+                    orderRows[0].shipping_method === ShippingMethod.DELIVERY
+                ) {
+                    await enqueueFiscalSaleJob(connection, orderId);
+                }
+
+            });
         } catch (error) {
-            await connection.rollback();
 
             if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
                 const duplicateShipmentId =
@@ -727,8 +738,6 @@ export class ShippingService {
             }
 
             throw error;
-        } finally {
-            connection.release();
         }
 
         const result = await this.getShipmentWithEvents(shipmentId);

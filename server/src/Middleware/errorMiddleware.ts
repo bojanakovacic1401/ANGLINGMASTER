@@ -1,3 +1,4 @@
+import { ImageContentError } from "../Domain/errors/ImageContentError";
 import { NextFunction, Request, Response } from "express";
 import { env } from "../config/env";
 import { RequestValidationError } from "./validateRequest";
@@ -31,11 +32,31 @@ export function errorHandler(
     res: Response,
     _next: NextFunction
 ): void {
+    if (error instanceof ImageContentError) {
+        res.status(error.statusCode).json({ message: error.message, requestId: req.requestId ?? null });
+        return;
+    }
     if (error instanceof RequestValidationError) {
         res.status(400).json({
             message: "Request validation failed.",
             requestId: req.requestId ?? null,
             errors: error.issues
+        });
+        return;
+    }
+
+    const parser = error as Error & { type?: string; status?: number };
+    const parserStatuses: Record<string, number> = {
+        "entity.parse.failed": 400, "entity.too.large": 413,
+        "encoding.unsupported": 415, "charset.unsupported": 415,
+        "request.aborted": 400, "request.size.invalid": 400
+    };
+    const parserStatus = parser.type ? parserStatuses[parser.type] : undefined;
+    if (parserStatus) {
+        console.warn(`[requestId=${req.requestId ?? "unknown"}] rejected body: ${parser.type}`);
+        res.status(parserStatus).json({
+            message: parserStatus === 413 ? "Request body is too large." : parserStatus === 415 ? "Unsupported request encoding." : "Invalid JSON body.",
+            requestId: req.requestId ?? null
         });
         return;
     }

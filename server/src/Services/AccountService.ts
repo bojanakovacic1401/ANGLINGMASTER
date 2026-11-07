@@ -85,27 +85,8 @@ export class AccountService {
             );
         }
 
-        const record = await this.tokens.consume(
-            sha256(token),
-            AccountTokenType.EMAIL_VERIFICATION
-        );
-
-        if (!record) {
-            throw new HttpError(
-                400,
-                "Verification token is invalid or expired."
-            );
-        }
-
-        const updated = await this.users.markEmailVerified(
-            record.userId
-        );
-
-        if (!updated) {
-            throw new HttpError(
-                400,
-                "Verification token is invalid or expired."
-            );
+        if (!await this.tokens.confirmEmailVerification(sha256(token))) {
+            throw new HttpError(400, "Verification token is invalid or expired.");
         }
     }
 

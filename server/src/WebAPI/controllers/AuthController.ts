@@ -78,7 +78,7 @@ export class AuthController {
                 REFRESH_COOKIE_NAME
             );
 
-            if (!refreshToken) {
+            if (refreshToken.kind !== "value" || !refreshToken.value) {
                 throw new HttpError(
                     401,
                     "Refresh session is required."
@@ -86,7 +86,7 @@ export class AuthController {
             }
 
             const auth = await this.userService.refresh(
-                refreshToken,
+                refreshToken.value,
                 this.clientContext(req)
             );
 
@@ -113,7 +113,7 @@ export class AuthController {
             );
 
             await this.userService.logout(
-                refreshToken
+                refreshToken.kind === "value" ? refreshToken.value : null
             );
 
             clearAuthCookies(res);

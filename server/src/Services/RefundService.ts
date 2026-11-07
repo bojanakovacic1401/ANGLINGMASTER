@@ -1,3 +1,4 @@
+import { runTransaction } from "../Database/transaction";
 import { randomUUID } from "crypto";
 import {
     Pool,
@@ -150,170 +151,202 @@ export class RefundService {
             );
         }
 
-        const connection = await this.db.getConnection();
-        let refundId: number;
+        let refundId!: number;
         let providerPaymentId: string | null = null;
-        let providerName: string;
-        let orderPaymentMethod: PaymentMethod;
-        let executionMode: "automatic" | "manual";
-        let amount: string;
-        let currency: string;
-        let providerRequestId: string;
+        let providerName!: string;
+        let orderPaymentMethod!: PaymentMethod;
+        let executionMode!: "automatic" | "manual";
+        let amount!: string;
+        let currency!: string;
+        let providerRequestId!: string;
 
         try {
-            await connection.beginTransaction();
+            await runTransaction(this.db, async connection => {
+                await connection.query("SELECT order_id FROM orders WHERE order_id = ? FOR UPDATE", [orderId]);
 
-            const [paymentRows] = await connection.query<PaymentContextRow[]>(
-                `
-                SELECT
-                    p.payment_id,
-                    p.provider,
-                    p.provider_payment_id,
-                    p.amount AS payment_amount,
-                    p.currency AS payment_currency,
-                    p.status AS payment_status,
-                    o.order_id,
-                    o.order_number,
-                    o.payment_method AS order_payment_method,
-                    o.shipping_cost AS order_shipping_cost
-                FROM orders o
-                INNER JOIN payments p
-                    ON p.order_id = o.order_id
-                WHERE o.order_id = ?
-                  AND p.status IN (?, ?, ?)
-                ORDER BY p.payment_id DESC
-                LIMIT 1
-                FOR UPDATE
-                `,
-                [
-                    orderId,
-                    PaymentStatus.PAID,
-                    PaymentStatus.PARTIALLY_REFUNDED,
-                    PaymentStatus.REFUNDED
-                ]
-            );
-
-            if (paymentRows.length === 0) {
-                throw new HttpError(
-                    409,
-                    "Order does not have a refundable successful payment."
-                );
-            }
-
-            const payment = paymentRows[0];
-            orderPaymentMethod = payment.order_payment_method;
-
-            if (payment.order_payment_method === PaymentMethod.CARD) {
-                executionMode = this.gateway.refundExecutionMode;
-
-                if (payment.provider !== this.gateway.name) {
-                    throw new HttpError(
-                        409,
-                        "The active payment gateway does not match the original payment provider."
-                    );
-                }
-
-                if (!payment.provider_payment_id) {
-                    throw new HttpError(
-                        409,
-                        "Payment provider transaction id is missing."
-                    );
-                }
-            } else if (payment.order_payment_method === PaymentMethod.CASH) {
-                executionMode = "manual";
-
-                if (payment.provider !== "cash") {
-                    throw new HttpError(
-                        409,
-                        "Cash payment ledger entry is missing or invalid."
-                    );
-                }
-
-                if (operation === RefundOperation.VOID) {
-                    throw new HttpError(
-                        409,
-                        "Cash-on-delivery refunds use the return operation, not payment void."
-                    );
-                }
-            } else {
-                throw new HttpError(409, "Unsupported payment method for refund.");
-            }
-
-            if (payment.payment_status === PaymentStatus.REFUNDED) {
-                throw new HttpError(409, "Payment is already fully refunded.");
-            }
-
-            const orderItemIds = normalizedItems.map(
-                (item) => item.orderItemId
-            );
-
-            const itemRows = await this.loadOrderItemsForUpdate(
-                connection,
-                orderId,
-                orderItemIds
-            );
-
-            if (itemRows.length !== orderItemIds.length) {
-                throw new HttpError(
-                    400,
-                    "One or more refund items do not belong to this order."
-                );
-            }
-
-            const reservedQuantities = await this.loadReservedQuantities(
-                connection,
-                payment.payment_id,
-                orderItemIds
-            );
-
-            let itemsMinor = 0n;
-            const itemMap = new Map(
-                itemRows.map((row) => [row.order_item_id, row])
-            );
-
-            for (const requested of normalizedItems) {
-                const item = itemMap.get(requested.orderItemId);
-
-                if (!item) {
-                    throw new HttpError(400, "Invalid refund item.");
-                }
-
-                const alreadyReserved =
-                    reservedQuantities.get(requested.orderItemId) ?? 0;
-
-                if (
-                    requested.quantity >
-                    item.quantity - alreadyReserved
-                ) {
-                    throw new HttpError(
-                        409,
-                        `Refund quantity exceeds the refundable quantity for order item ${requested.orderItemId}.`
-                    );
-                }
-
-                itemsMinor +=
-                    decimalToMinor(item.unit_price) *
-                    BigInt(requested.quantity);
-            }
-
-            const shippingMinor = refundShipping
-                ? decimalToMinor(payment.order_shipping_cost)
-                : 0n;
-
-            if (refundShipping && shippingMinor === 0n) {
-                throw new HttpError(
-                    409,
-                    "This order does not have a refundable delivery charge."
-                );
-            }
-
-            if (refundShipping) {
-                const [shippingRows] = await connection.query<SumAmountRow[]>(
+                const [paymentRows] = await connection.query<PaymentContextRow[]>(
                     `
-                    SELECT COALESCE(SUM(r.shipping_amount), 0) AS total_amount
-                    FROM refunds r
-                    WHERE r.payment_id = ?
-                      AND r.status IN (?, ?)
+                    SELECT
+                        p.payment_id,
+                        p.provider,
+                        p.provider_payment_id,
+                        p.amount AS payment_amount,
+                        p.currency AS payment_currency,
+                        p.status AS payment_status,
+                        o.order_id,
+                        o.order_number,
+                        o.payment_method AS order_payment_method,
+                        o.shipping_cost AS order_shipping_cost
+                    FROM orders o
+                    INNER JOIN payments p
+                        ON p.order_id = o.order_id
+                    WHERE o.order_id = ?
+                      AND p.status IN (?, ?, ?)
+                    ORDER BY p.payment_id DESC
+                    LIMIT 1
+                    FOR UPDATE
+                    `,
+                    [
+                        orderId,
+                        PaymentStatus.PAID,
+                        PaymentStatus.PARTIALLY_REFUNDED,
+                        PaymentStatus.REFUNDED
+                    ]
+                );
+
+                if (paymentRows.length === 0) {
+                    throw new HttpError(
+                        409,
+                        "Order does not have a refundable successful payment."
+                    );
+                }
+
+                const payment = paymentRows[0];
+                orderPaymentMethod = payment.order_payment_method;
+
+                if (payment.order_payment_method === PaymentMethod.CARD) {
+                    executionMode = this.gateway.refundExecutionMode;
+
+                    if (payment.provider !== this.gateway.name) {
+                        throw new HttpError(
+                            409,
+                            "The active payment gateway does not match the original payment provider."
+                        );
+                    }
+
+                    if (!payment.provider_payment_id) {
+                        throw new HttpError(
+                            409,
+                            "Payment provider transaction id is missing."
+                        );
+                    }
+                } else if (payment.order_payment_method === PaymentMethod.CASH) {
+                    executionMode = "manual";
+
+                    if (payment.provider !== "cash") {
+                        throw new HttpError(
+                            409,
+                            "Cash payment ledger entry is missing or invalid."
+                        );
+                    }
+
+                    if (operation === RefundOperation.VOID) {
+                        throw new HttpError(
+                            409,
+                            "Cash-on-delivery refunds use the return operation, not payment void."
+                        );
+                    }
+                } else {
+                    throw new HttpError(409, "Unsupported payment method for refund.");
+                }
+
+                if (payment.payment_status === PaymentStatus.REFUNDED) {
+                    throw new HttpError(409, "Payment is already fully refunded.");
+                }
+
+                const orderItemIds = normalizedItems.map(
+                    (item) => item.orderItemId
+                );
+
+                const itemRows = await this.loadOrderItemsForUpdate(
+                    connection,
+                    orderId,
+                    orderItemIds
+                );
+
+                if (itemRows.length !== orderItemIds.length) {
+                    throw new HttpError(
+                        400,
+                        "One or more refund items do not belong to this order."
+                    );
+                }
+
+                const reservedQuantities = await this.loadReservedQuantities(
+                    connection,
+                    payment.payment_id,
+                    orderItemIds
+                );
+
+                let itemsMinor = 0n;
+                const itemMap = new Map(
+                    itemRows.map((row) => [row.order_item_id, row])
+                );
+
+                for (const requested of normalizedItems) {
+                    const item = itemMap.get(requested.orderItemId);
+
+                    if (!item) {
+                        throw new HttpError(400, "Invalid refund item.");
+                    }
+
+                    const alreadyReserved =
+                        reservedQuantities.get(requested.orderItemId) ?? 0;
+
+                    if (
+                        requested.quantity >
+                        item.quantity - alreadyReserved
+                    ) {
+                        throw new HttpError(
+                            409,
+                            `Refund quantity exceeds the refundable quantity for order item ${requested.orderItemId}.`
+                        );
+                    }
+
+                    itemsMinor +=
+                        decimalToMinor(item.unit_price) *
+                        BigInt(requested.quantity);
+                }
+
+                const shippingMinor = refundShipping
+                    ? decimalToMinor(payment.order_shipping_cost)
+                    : 0n;
+
+                if (refundShipping && shippingMinor === 0n) {
+                    throw new HttpError(
+                        409,
+                        "This order does not have a refundable delivery charge."
+                    );
+                }
+
+                if (refundShipping) {
+                    const [shippingRows] = await connection.query<SumAmountRow[]>(
+                        `
+                        SELECT COALESCE(SUM(r.shipping_amount), 0) AS total_amount
+                        FROM refunds r
+                        WHERE r.payment_id = ?
+                          AND r.status IN (?, ?)
+                        `,
+                        [
+                            payment.payment_id,
+                            RefundStatus.PENDING,
+                            RefundStatus.SUCCEEDED
+                        ]
+                    );
+
+                    const alreadyReservedShipping = decimalToMinor(
+                        shippingRows[0]?.total_amount ?? "0.00"
+                    );
+
+                    if (alreadyReservedShipping > 0n) {
+                        throw new HttpError(
+                            409,
+                            "Delivery charge has already been included in another refund."
+                        );
+                    }
+                }
+
+                const refundMinor = itemsMinor + shippingMinor;
+
+                if (refundMinor <= 0n) {
+                    throw new HttpError(400, "Refund amount must be positive.");
+                }
+
+                const [reservedRows] = await connection.query<SumAmountRow[]>(
+                    `
+                    SELECT COALESCE(SUM(amount), 0) AS total_amount
+                    FROM refunds
+                    WHERE payment_id = ?
+                      AND status IN (?, ?)
                     `,
                     [
                         payment.payment_id,
@@ -322,165 +355,115 @@ export class RefundService {
                     ]
                 );
 
-                const alreadyReservedShipping = decimalToMinor(
-                    shippingRows[0]?.total_amount ?? "0.00"
+                const paymentMinor = decimalToMinor(payment.payment_amount);
+                const alreadyReservedMinor = decimalToMinor(
+                    reservedRows[0]?.total_amount ?? "0.00"
                 );
+                const remainingMinor = paymentMinor - alreadyReservedMinor;
 
-                if (alreadyReservedShipping > 0n) {
+                if (refundMinor > remainingMinor) {
                     throw new HttpError(
                         409,
-                        "Delivery charge has already been included in another refund."
+                        "Refund amount exceeds the remaining refundable payment amount."
                     );
                 }
-            }
 
-            const refundMinor = itemsMinor + shippingMinor;
-
-            if (refundMinor <= 0n) {
-                throw new HttpError(400, "Refund amount must be positive.");
-            }
-
-            const [reservedRows] = await connection.query<SumAmountRow[]>(
-                `
-                SELECT COALESCE(SUM(amount), 0) AS total_amount
-                FROM refunds
-                WHERE payment_id = ?
-                  AND status IN (?, ?)
-                `,
-                [
-                    payment.payment_id,
-                    RefundStatus.PENDING,
-                    RefundStatus.SUCCEEDED
-                ]
-            );
-
-            const paymentMinor = decimalToMinor(payment.payment_amount);
-            const alreadyReservedMinor = decimalToMinor(
-                reservedRows[0]?.total_amount ?? "0.00"
-            );
-            const remainingMinor = paymentMinor - alreadyReservedMinor;
-
-            if (refundMinor > remainingMinor) {
-                throw new HttpError(
-                    409,
-                    "Refund amount exceeds the remaining refundable payment amount."
-                );
-            }
-
-            if (
-                operation === RefundOperation.VOID &&
-                (alreadyReservedMinor !== 0n || refundMinor !== paymentMinor)
-            ) {
-                throw new HttpError(
-                    409,
-                    "A void must reverse the complete original payment and cannot follow another refund."
-                );
-            }
-
-            providerRequestId = randomUUID();
-            amount = minorToDecimal(refundMinor);
-            currency = payment.payment_currency;
-            providerPaymentId = payment.provider_payment_id;
-            providerName = payment.provider;
-
-            let result: ResultSetHeader;
-
-            try {
-                [result] = await connection.query<ResultSetHeader>(
-                    `
-                    INSERT INTO refunds
-                    (
-                        payment_id,
-                        idempotency_key,
-                        provider_request_id,
-                        operation,
-                        execution_mode,
-                        fiscalization_required,
-                        items_amount,
-                        shipping_amount,
-                        amount,
-                        currency,
-                        reason,
-                        buyer_id,
-                        status,
-                        failure_reason
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    `,
-                    [
-                        payment.payment_id,
-                        idempotencyKey,
-                        providerRequestId,
-                        operation,
-                        executionMode,
-                        fiscalizationRequired,
-                        minorToDecimal(itemsMinor),
-                        minorToDecimal(shippingMinor),
-                        amount,
-                        currency,
-                        reason,
-                        buyerId,
-                        RefundStatus.PENDING,
-                        executionMode === "manual"
-                            ? payment.order_payment_method === PaymentMethod.CASH
-                                ? "Return the money to the customer by bank transfer, then confirm the manual COD refund."
-                                : "Manual provider action is required before confirmation."
-                            : null
-                    ]
-                );
-            } catch (error) {
-                if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
-                    await connection.rollback();
-
-                    const raced = await this.refunds.findByIdempotencyKey(
-                        idempotencyKey
+                if (
+                    operation === RefundOperation.VOID &&
+                    (alreadyReservedMinor !== 0n || refundMinor !== paymentMinor)
+                ) {
+                    throw new HttpError(
+                        409,
+                        "A void must reverse the complete original payment and cannot follow another refund."
                     );
-
-                    if (raced && raced.orderId === orderId) {
-                        return this.toView(raced);
-                    }
                 }
 
-                throw error;
-            }
+                providerRequestId = randomUUID();
+                amount = minorToDecimal(refundMinor);
+                currency = payment.payment_currency;
+                providerPaymentId = payment.provider_payment_id;
+                providerName = payment.provider;
 
-            refundId = result.insertId;
+                const [result] = await connection.query<ResultSetHeader>(
+                        `
+                        INSERT INTO refunds
+                        (
+                            payment_id,
+                            idempotency_key,
+                            provider_request_id,
+                            operation,
+                            execution_mode,
+                            fiscalization_required,
+                            items_amount,
+                            shipping_amount,
+                            amount,
+                            currency,
+                            reason,
+                            buyer_id,
+                            status,
+                            failure_reason
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        `,
+                        [
+                            payment.payment_id,
+                            idempotencyKey,
+                            providerRequestId,
+                            operation,
+                            executionMode,
+                            fiscalizationRequired,
+                            minorToDecimal(itemsMinor),
+                            minorToDecimal(shippingMinor),
+                            amount,
+                            currency,
+                            reason,
+                            buyerId,
+                            RefundStatus.PENDING,
+                            executionMode === "manual"
+                                ? payment.order_payment_method === PaymentMethod.CASH
+                                    ? "Return the money to the customer by bank transfer, then confirm the manual COD refund."
+                                    : "Manual provider action is required before confirmation."
+                                : null
+                        ]
+                    );
+                refundId = result.insertId;
 
-            for (const requested of normalizedItems) {
-                const item = itemMap.get(requested.orderItemId)!;
+                for (const requested of normalizedItems) {
+                    const item = itemMap.get(requested.orderItemId)!;
 
-                await connection.query<ResultSetHeader>(
-                    `
-                    INSERT INTO refund_items
-                    (
-                        refund_id,
-                        order_item_id,
-                        sku,
-                        product_name,
-                        quantity,
-                        unit_price,
-                        fiscal_tax_label
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    `,
-                    [
-                        refundId,
-                        item.order_item_id,
-                        item.sku,
-                        item.product_name,
-                        requested.quantity,
-                        item.unit_price,
-                        item.fiscal_tax_label
-                    ]
-                );
-            }
+                    await connection.query<ResultSetHeader>(
+                        `
+                        INSERT INTO refund_items
+                        (
+                            refund_id,
+                            order_item_id,
+                            sku,
+                            product_name,
+                            quantity,
+                            unit_price,
+                            fiscal_tax_label
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        `,
+                        [
+                            refundId,
+                            item.order_item_id,
+                            item.sku,
+                            item.product_name,
+                            requested.quantity,
+                            item.unit_price,
+                            item.fiscal_tax_label
+                        ]
+                    );
+                }
 
-            await connection.commit();
+            });
         } catch (error) {
-            await connection.rollback();
+            if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
+                const raced = await this.refunds.findByIdempotencyKey(idempotencyKey);
+                if (raced && raced.orderId === orderId) return this.toView(raced);
+            }
             throw error;
-        } finally {
-            connection.release();
         }
 
         if (executionMode === "manual") {
@@ -794,10 +777,15 @@ export class RefundService {
         providerRefundId: string,
         manualConfirmedBy: number | null = null
     ): Promise<void> {
-        const connection = await this.db.getConnection();
-
-        try {
-            await connection.beginTransaction();
+        const [targets] = await this.db.query<RowDataPacket[]>(
+            "SELECT p.payment_id, p.order_id FROM refunds r JOIN payments p ON p.payment_id = r.payment_id WHERE r.refund_id = ?", [refundId]);
+        if (!targets.length) throw new Error("Refund not found during finalization.");
+        await runTransaction(this.db, async connection => {
+            await connection.query("SELECT order_id FROM orders WHERE order_id = ? FOR UPDATE", [targets[0].order_id]);
+            const [paymentRows] = await connection.query<(RowDataPacket & { payment_id: number; order_id: number; amount: string })[]>(
+                "SELECT payment_id, order_id, amount FROM payments WHERE payment_id = ? FOR UPDATE", [targets[0].payment_id]);
+            if (!paymentRows.length) throw new Error("Payment not found during refund finalization.");
+            const payment = paymentRows[0];
 
             const [refundRows] = await connection.query<RefundLockRow[]>(
                 `
@@ -817,7 +805,6 @@ export class RefundService {
             const lockedRefund = refundRows[0];
 
             if (lockedRefund.status === RefundStatus.SUCCEEDED) {
-                await connection.commit();
                 return;
             }
 
@@ -843,29 +830,6 @@ export class RefundService {
                     refundId
                 ]
             );
-
-            const [paymentRows] = await connection.query<
-                (RowDataPacket & {
-                    payment_id: number;
-                    order_id: number;
-                    amount: string;
-                })[]
-            >(
-                `
-                SELECT payment_id, order_id, amount
-                FROM payments
-                WHERE payment_id = ?
-                LIMIT 1
-                FOR UPDATE
-                `,
-                [lockedRefund.payment_id]
-            );
-
-            if (paymentRows.length === 0) {
-                throw new Error("Payment not found during refund finalization.");
-            }
-
-            const payment = paymentRows[0];
 
             const [sumRows] = await connection.query<SumAmountRow[]>(
                 `
@@ -932,13 +896,7 @@ export class RefundService {
                 );
             }
 
-            await connection.commit();
-        } catch (error) {
-            await connection.rollback();
-            throw error;
-        } finally {
-            connection.release();
-        }
+        });
     }
 
     private async afterRefundSuccess(
